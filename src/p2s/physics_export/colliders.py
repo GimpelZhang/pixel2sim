@@ -24,6 +24,7 @@ import numpy as np
 import trimesh
 
 from p2s.dsl.spec import Link, Pose, Solid
+from p2s.physics_export.mesh_integrity import safe_convex_hull
 
 PASSTHROUGH = ("box", "cylinder", "sphere")
 DEFAULT_PARAMS = {"threshold": 0.03, "max_convex_hull": 20, "max_ch_vertex": 64}
@@ -111,7 +112,8 @@ def _mesh_volume(mesh: trimesh.Trimesh) -> float:
     try:
         if mesh.is_watertight:
             return abs(float(mesh.volume))
-        return abs(float(mesh.convex_hull.volume))
+        from p2s.physics_export.mesh_integrity import safe_convex_hull
+        return abs(float(safe_convex_hull(mesh).volume))
     except Exception:
         return 0.0
 
@@ -147,7 +149,7 @@ def check_decomposition(original: trimesh.Trimesh, hulls: list[trimesh.Trimesh])
 def _is_convex(shell: trimesh.Trimesh) -> bool:
     if not shell.is_watertight or len(shell.faces) == 0:
         return False
-    hull_volume = float(shell.convex_hull.volume)
+    hull_volume = float(safe_convex_hull(shell).volume)
     volume = abs(float(shell.volume))
     return hull_volume > 1e-12 and abs(volume - hull_volume) / hull_volume < 1e-4
 
@@ -168,7 +170,7 @@ def _decompose_shells(mesh: trimesh.Trimesh,
         if len(shell.faces) == 0:
             continue
         if _is_convex(shell):
-            hulls.append(shell.convex_hull)
+            hulls.append(safe_convex_hull(shell))
         else:
             hulls.extend(_run_coacd(shell, params))
     return hulls

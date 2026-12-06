@@ -32,8 +32,11 @@ def _dataset_collision_volume(spec, run_dir: Path) -> float:
                 path = run_dir / path
             if path.exists():
                 mesh = load_mesh(path)
-                total += abs(float(mesh.volume)) if mesh.is_watertight \
-                    else abs(float(mesh.convex_hull.volume))
+                if mesh.is_watertight:
+                    total += abs(float(mesh.volume))
+                else:
+                    from p2s.physics_export.mesh_integrity import safe_convex_hull
+                    total += abs(float(safe_convex_hull(mesh).volume))
     return total
 
 
@@ -77,7 +80,8 @@ def _hulls_with_timeout(mesh, params, timeout: float = 45.0):
         process.kill()
         process.join(2)
     if not data:
-        return [mesh.convex_hull]
+        from p2s.physics_export.mesh_integrity import safe_convex_hull
+        return [safe_convex_hull(mesh)]
     return [trimesh.Trimesh(vertices=np.asarray(v), faces=np.asarray(f), process=False)
             for v, f in data]
 
@@ -134,6 +138,9 @@ def write_markdown(path: str | Path, result: dict[str, Any]) -> Path:
     lines = ["# T6 碰撞体对比（10 个参考资产）", "",
              "用视觉网格重新生成 CoACD 凸包（阈值 0.03、20 个凸包、64 顶点），",
              "与数据集自带的 `collisions/*.obj` 体积对比。比值 = 生成体积 / 数据集体积。",
+             "",
+             "说明：生成体积是各凸包体积之和（不是布尔并集），且数据集碰撞体受 20 凸包/64 顶点"
+             "预算限制，因此比值普遍大于 1 属于预期；本表只记录，不设门禁。",
              "", "| 资产 | Link 数 | 数据集体积 (m³) | 生成体积 (m³) | 比值 |",
              "| :--- | ---: | ---: | ---: | ---: |"]
     for row in result["rows"]:

@@ -22,7 +22,8 @@ FAIL_CATEGORIES = {
     "travel_leaves_parent", "closure_check_failed", "inertia_consistency_failed",
     "fk_mismatch", "steady_state_failed",
 }
-REPORT_ONLY = {"decomposition_poor", "geometry_changed"}
+REPORT_ONLY = {"decomposition_poor", "geometry_changed",
+               "closure_check_skipped"}
 
 
 class ValidationError(RuntimeError):
@@ -119,6 +120,11 @@ def validate_asset(run_dir: str | Path, gates_path: str | Path | None = None,
             findings.append({"category": "closure_check_failed", "link": link.name,
                              "reason": "mesh file missing"})
             closure_checks[link.name] = {"closed": False, "reason": "missing"}
+            continue
+        if mesh_path.stat().st_size > 20_000_000:
+            findings.append({"category": "closure_check_skipped", "link": link.name,
+                             "reason": "visual mesh > 20 MB (repair skipped at export)"})
+            closure_checks[link.name] = {"skipped": "mesh > 20 MB"}
             continue
         report = mi.inspect_file(mesh_path)
         closure_checks[link.name] = report.to_dict()

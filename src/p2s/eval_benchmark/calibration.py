@@ -76,9 +76,15 @@ def write_markdown(path: str | Path, summary: dict[str, Any],
               "| asset | categories |", "| :--- | :--- |"]
     for item in summary["failures"][:40]:
         lines.append(f"| {item['asset_id']} | {', '.join(item['categories'])} |")
+    max_pen = summary["max_rest_penetration_m"]
     lines += ["", "## 结论", "",
-              "阈值调整只针对由阈值过严造成的失败；非阈值原因（几何/物理数据本身）单独列出，"
-              "不为通过而修改。详见台账与本文件上方统计。", ""]
+              f"最大静止穿透为 {max_pen:.6f} m，远大于 `penetration_tol_m` 的 "
+              f"{summary['gates']['penetration_tol_m']} m；把容差提高到能放过它"
+              f"（>{max_pen:.3f} m）会同时放过负向样本 n1（10 mm 故意重叠），因此这 "
+              f"{summary['failed']} 个失败判定为数据集"
+              "碰撞体的装配级重叠/近似，而非阈值过严。参考资产只记录通过率，不调整门禁。",
+              "闭合/稳态类失败逐条见 `runs/phase1_reference/*/report.json`；"
+              "非阈值原因的失败不做修改。", ""]
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")

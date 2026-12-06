@@ -57,7 +57,10 @@ def collider_volume(collider: col.Collider, base_dir: Path) -> float:
     mesh = _collider_mesh(collider, base_dir)
     if mesh is None:
         return 0.0
-    return abs(float(mesh.volume)) if mesh.is_watertight else abs(float(mesh.convex_hull.volume))
+    if mesh.is_watertight:
+        return abs(float(mesh.volume))
+    from p2s.physics_export.mesh_integrity import safe_convex_hull
+    return abs(float(safe_convex_hull(mesh).volume))
 
 
 def _primitive_inertia(collider: col.Collider, mass: float) -> tuple[np.ndarray, np.ndarray]:

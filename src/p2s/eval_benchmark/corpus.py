@@ -99,7 +99,11 @@ def _mesh_volume(path: Path) -> float | None:
         mesh = trimesh.load(path, force="mesh")
         if not isinstance(mesh, trimesh.Trimesh):
             return None
-        volume = abs(float(mesh.volume)) if mesh.is_watertight else abs(float(mesh.convex_hull.volume))
+        if mesh.is_watertight:
+            volume = abs(float(mesh.volume))
+        else:
+            from p2s.physics_export.mesh_integrity import safe_convex_hull
+            volume = abs(float(safe_convex_hull(mesh).volume))
         return volume if volume > 0 else None
     except Exception:
         return None

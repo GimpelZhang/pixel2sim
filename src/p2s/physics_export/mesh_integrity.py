@@ -337,7 +337,7 @@ def _step_d(mesh: trimesh.Trimesh) -> tuple[trimesh.Trimesh, dict[str, Any]]:
 
 
 def _step_e(mesh: trimesh.Trimesh) -> tuple[trimesh.Trimesh, dict[str, Any]]:
-    hull = mesh.convex_hull
+    hull = safe_convex_hull(mesh)
     return hull, {"action": "E: convex-hull replacement (geometry changed)"}
 
 
@@ -366,7 +366,7 @@ def repair(mesh: trimesh.Trimesh) -> tuple[trimesh.Trimesh, RepairLog]:
             # Huge open shell: the A->D path (networkx winding walk, solidify
             # copies) is minutes long.  The plan's E fallback is the pragmatic
             # choice here; it is reported as geometry_changed.
-            current = current.convex_hull
+            current = safe_convex_hull(current)
             log.geometry_changed = True
             log.steps.append({"shell": index, "step": "E",
                               "closed": inspect(current).closed,
@@ -415,7 +415,7 @@ def repair(mesh: trimesh.Trimesh) -> tuple[trimesh.Trimesh, RepairLog]:
     result = _weld_within_components(result)
     log.after = inspect(result)
     if not log.after.closed and len(result.faces):
-        hull = result.convex_hull
+        hull = safe_convex_hull(result)
         if len(hull.faces):
             result = hull
             log.after = inspect(result)
@@ -427,6 +427,21 @@ def repair(mesh: trimesh.Trimesh) -> tuple[trimesh.Trimesh, RepairLog]:
     if log.geometry_changed:
         log.notes.append("geometry_changed: vertices were modified by step D/E")
     return result, log
+
+
+def safe_convex_hull(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
+    """Convex hull, or a thin bounding box for degenerate (flat) meshes."""
+    try:
+        hull = mesh.convex_hull
+        if hull is not None and len(hull.faces):
+            return hull
+    except Exception:
+        pass
+    bounds = np.asarray(mesh.bounds, dtype=float)
+    extents = np.maximum(bounds[1] - bounds[0], 1e-3)
+    box = trimesh.creation.box(extents=extents)
+    box.apply_translation((bounds[0] + bounds[1]) / 2.0)
+    return box
 
 
 def _weld_within_components(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
@@ -454,7 +469,7 @@ def _weld_within_components(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
     return trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
 
 
-def load_mesh(path: str | Path) -> trimesh.Trimesh:
+def load_mesh(path: str | Path, weld: bool = True) -> trimesh.Trimesh:
     loaded = trimesh.load(path, force="mesh")
     if not isinstance(loaded, trimesh.Trimesh):
         raise ValueError(f"expected a mesh, got {type(loaded)} from {path}")
@@ -462,7 +477,7 @@ def load_mesh(path: str | Path) -> trimesh.Trimesh:
     # only, and splitting a textured mesh deep-copies every image.
     mesh = trimesh.Trimesh(vertices=np.asarray(loaded.vertices),
                            faces=np.asarray(loaded.faces), process=False)
-    return _weld_within_components(mesh)
+    return _weld_within_components(mesh) if weld else mesh
 
 
 def inspect_file(path: str | Path) -> IntegrityReport:

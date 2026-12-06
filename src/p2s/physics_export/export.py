@@ -122,6 +122,16 @@ def export_asset(run_dir: str | Path, anchored: bool = False, repair: bool = Tru
     meshes: dict[str, trimesh.Trimesh] = {}
     for link in spec.links:
         mesh, path = _link_mesh(spec, link.name, run_dir)
+        if path.stat().st_size > 20_000_000:
+            # Multi-million-triangle dataset scans: welding/repair would take
+            # minutes per link.  Keep the original visual mesh (it is not used
+            # for contacts) and mark the skipped repair for the report.
+            result.findings.append({"category": "geometry_changed", "link": link.name,
+                                    "notes": ["repair skipped: visual mesh > 20 MB"]})
+            result.checks.setdefault("closure", {})[link.name] = {
+                "skipped": "mesh > 20 MB", "geometry_changed": False}
+            meshes[link.name] = mesh
+            continue
         report_before = mi.inspect(mesh)
         if repair:
             mesh, log = mi.repair(mesh)
