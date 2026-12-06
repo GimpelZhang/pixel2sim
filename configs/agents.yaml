@@ -1,0 +1,7 @@
+# Agent role registry (Phase 1: registration only, never called).
+# Credentials/endpoints are NOT stored in the repo; Phase 3 supplies them via env.
+agents:
+  scene_coordinator:   # Scene Coordinator / Scene Author
+    model: gpt-6-luna
+  object_author:       # Object-level / articulated-object author
+    model: glm-5.3

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "p2s"
+version = "0.1.0"
+description = "pixel2sim Phase 1: deterministic code-to-MuJoCo backend"
+requires-python = ">=3.11"
+dependencies = [
+  "mujoco>=4.1,<5",
+  "trimesh>=4.0",
+  "manifold3d>=3.0",
+  "coacd>=1.0",
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "pydantic>=2.5",
+  "pyyaml>=6.0",
+  "huggingface_hub>=0.23",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+p2s = "p2s.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]
