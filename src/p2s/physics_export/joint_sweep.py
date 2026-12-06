@@ -18,7 +18,10 @@ used to prune pairs that cannot possibly be close.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+import re
 
 import mujoco
 import numpy as np
@@ -97,8 +100,23 @@ def sweep(model_path_or_model, spec: AssetSpec,
     pen_distmax = max(2.0 * tol, 0.005)
     gap_distmax = max(2.0 * gap_max, 0.02)
 
-    model = (model_path_or_model if isinstance(model_path_or_model, mujoco.MjModel)
-             else mujoco.MjModel.from_xml_path(str(model_path_or_model)))
+    if isinstance(model_path_or_model, mujoco.MjModel):
+        model = model_path_or_model
+        excludes_removed = False
+    else:
+        path = Path(str(model_path_or_model))
+        text = path.read_text(encoding="utf-8")
+        stripped = re.sub(r"<contact>.*?</contact>", "", text, flags=re.S)
+        tmp = path.with_name(".sweep_object.xml")
+        tmp.write_text(stripped, encoding="utf-8")
+        try:
+            model = mujoco.MjModel.from_xml_path(str(tmp))
+        finally:
+            tmp.unlink(missing_ok=True)
+        excludes_removed = True
+    # Parent-child contacts are filtered by default; the sweep needs them, and
+    # MuJoCo's C collision pass is far faster than per-hull distance queries.
+    model.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_FILTERPARENT)
     data = mujoco.MjData(model)
     geoms = _link_geoms(model)
     links = [link.name for link in spec.links if link.name in geoms]
@@ -111,6 +129,9 @@ def sweep(model_path_or_model, spec: AssetSpec,
     movable = [j for j in spec.joints if j.type != "fixed"]
     q0 = {j.name: j.q0 for j in spec.joints}
     link_pairs = [(a, b) for i, a in enumerate(links) for b in links[i + 1:]]
+    adjacent = {frozenset((j.parent, j.child)) for j in spec.joints}
+    fixed_pairs = {frozenset((j.parent, j.child))
+                   for j in spec.joints if j.type == "fixed"}
 
     def scan_state(values: dict[str, float], state_label: str,
                    check_links: set[str], allow_combined: bool,
@@ -119,6 +140,13 @@ def sweep(model_path_or_model, spec: AssetSpec,
         stats["states"] += 1
         rbound = model.geom_rbound
         xpos = data.geom_xpos
+        contacts: dict[tuple[int, int], float] = {}
+        for ci in range(data.ncon):
+            contact = data.contact[ci]
+            key = tuple(sorted((int(contact.geom1), int(contact.geom2))))
+            dist = float(contact.dist)
+            if key not in contacts or dist < contacts[key]:
+                contacts[key] = dist
         if len(check_links) == 1:
             focus = next(iter(check_links))
             pairs = [(a, b) for a, b in link_pairs if a == focus or b == focus]
@@ -129,13 +157,31 @@ def sweep(model_path_or_model, spec: AssetSpec,
                     continue
                 pair = frozenset((a, b))
                 best = None
-                for g1 in geoms[a]:
-                    for g2 in geoms[b]:
-                        center_dist = float(np.linalg.norm(xpos[g1] - xpos[g2]))
-                        if center_dist - (rbound[g1] + rbound[g2]) > pen_distmax:
-                            continue
-                        d = _distance(model, data, g1, g2, pen_distmax)
-                        best = d if best is None else min(best, d)
+                if pair in fixed_pairs:
+                    for g1 in geoms[a]:
+                        for g2 in geoms[b]:
+                            center_dist = float(np.linalg.norm(xpos[g1] - xpos[g2]))
+                            if center_dist - (rbound[g1] + rbound[g2]) > pen_distmax:
+                                continue
+                            d = _distance(model, data, g1, g2, pen_distmax)
+                            best = d if best is None else min(best, d)
+                elif excludes_removed or pair in adjacent:
+                    for g1 in geoms[a]:
+                        for g2 in geoms[b]:
+                            key = tuple(sorted((g1, g2)))
+                            if key in contacts:
+                                d = contacts[key]
+                                best = d if best is None else min(best, d)
+                else:
+                    # A pre-compiled model keeps its <exclude> list; query
+                    # those pairs directly.
+                    for g1 in geoms[a]:
+                        for g2 in geoms[b]:
+                            center_dist = float(np.linalg.norm(xpos[g1] - xpos[g2]))
+                            if center_dist - (rbound[g1] + rbound[g2]) > pen_distmax:
+                                continue
+                            d = _distance(model, data, g1, g2, pen_distmax)
+                            best = d if best is None else min(best, d)
                 if best is None:
                     continue
                 depth = -best
