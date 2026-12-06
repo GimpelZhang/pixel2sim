@@ -1,0 +1,7 @@
+user_access_methods.txt
+.omc/
+runs/
+__pycache__/
+*.pyc
+.pytest_cache/
+configs/secrets.local.*
