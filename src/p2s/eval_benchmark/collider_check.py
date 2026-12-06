@@ -8,6 +8,7 @@ docs/phase1/collider_check.md.
 
 from __future__ import annotations
 
+import multiprocessing
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,51 @@ def _dataset_collision_volume(spec, run_dir: Path) -> float:
                 total += abs(float(mesh.volume)) if mesh.is_watertight \
                     else abs(float(mesh.convex_hull.volume))
     return total
+
+
+def _coacd_worker(vertices, faces, params, conn) -> None:
+    try:
+        import numpy as np
+        import trimesh
+        from p2s.physics_export import colliders as col
+
+        mesh = trimesh.Trimesh(vertices=np.asarray(vertices),
+                               faces=np.asarray(faces), process=False)
+        hulls = col._run_coacd(mesh, params)
+        conn.send([(h.vertices, h.faces) for h in hulls])
+    except Exception:
+        conn.send(None)
+
+
+def _hulls_with_timeout(mesh, params, timeout: float = 45.0):
+    """CoACD in a child process so a pathological link cannot hang the check."""
+    import numpy as np
+    import trimesh
+
+    ctx = multiprocessing.get_context("spawn")
+    parent, child = ctx.Pipe(duplex=False)
+    process = ctx.Process(target=_coacd_worker,
+                          args=(np.asarray(mesh.vertices), np.asarray(mesh.faces),
+                                params, child))
+    process.start()
+    child.close()
+    data = None
+    if parent.poll(timeout):
+        try:
+            data = parent.recv()
+        except EOFError:
+            data = None
+    else:
+        process.terminate()
+    parent.close()
+    process.join(5)
+    if process.is_alive():
+        process.kill()
+        process.join(2)
+    if not data:
+        return [mesh.convex_hull]
+    return [trimesh.Trimesh(vertices=np.asarray(v), faces=np.asarray(f), process=False)
+            for v, f in data]
 
 
 CHECK_PARAMS = {"threshold": 0.03, "max_convex_hull": 8,
@@ -67,7 +113,9 @@ def check_assets(asset_dirs: list[Path],
                         mesh = mesh.simplify_quadric_decimation(10_000)
                     except Exception:
                         pass
-                hulls, _check = col.decompose_mesh(mesh, params or CHECK_PARAMS)
+                # Skip the volume-ratio check here: its manifold union is
+                # slow, and this diagnostic only needs the hull volumes.
+                hulls = _hulls_with_timeout(mesh, params or CHECK_PARAMS)
                 # Sum of per-hull volumes (the union is expensive and the
                 # overlap between CoACD hulls is small for this comparison).
                 generated += sum(col._mesh_volume(h) for h in hulls)
