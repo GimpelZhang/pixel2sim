@@ -1,0 +1,10 @@
+# Gate thresholds (T9). Calibrated against the 80-asset reference corpus;
+# see docs/phase1/gate_calibration.md.
+penetration_tol_m: 0.002          # 2 mm
+closure_gap_max_m: 0.005          # 5 mm
+settle_drift_m: 0.002             # 2 mm root drift between 1 s and 2 s
+settle_joint_drift_prismatic_m: 0.002
+settle_joint_drift_revolute_rad: 0.02
+steady_max_speed_m_s: 5.0
+steady_steps: 1000                # 1000 * 0.002 s = 2 s
+steady_timestep_s: 0.002

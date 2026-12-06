@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -56,8 +57,9 @@ def build(program_path: str | Path, out_dir: str | Path,
     (job_dir / "request.json").write_text(json.dumps(request, indent=2),
                                           encoding="utf-8")
 
+    container_name = f"p2s-blender-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     cmd = [
-        docker, "run", "--rm", "--network", "none",
+        docker, "run", "--rm", "--name", container_name, "--network", "none",
         "--user", f"{os.getuid()}:{os.getgid()}",
         "-e", "HOME=/tmp", "-e", "PYTHONDONTWRITEBYTECODE=1",
         "-v", f"{repo_root / 'src' / 'p2s'}:/opt/p2s/src/p2s:ro",
@@ -72,9 +74,21 @@ def build(program_path: str | Path, out_dir: str | Path,
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               timeout=timeout)
     except subprocess.TimeoutExpired as exc:
-        raise BlenderError(f"Blender timed out after {timeout:g}s", str(exc)) from exc
+        # SIGKILLing the docker CLI does not stop the container: remove it.
+        subprocess.run([docker, "rm", "-f", container_name],
+                       capture_output=True, text=True)
+        partial = b""
+        for stream in (exc.stdout, exc.stderr):
+            if stream:
+                partial += stream if isinstance(stream, bytes) else stream.encode()
+        raise BlenderError(f"Blender timed out after {timeout:g}s",
+                           _tail(partial.decode("utf-8", "replace"))) from exc
     except FileNotFoundError as exc:
         raise BlenderError(f"docker not found: {exc}") from exc
+    finally:
+        # No orphaned containers, even if the CLI was killed by a supervisor.
+        subprocess.run([docker, "rm", "-f", container_name],
+                       capture_output=True, text=True)
 
     log = (proc.stdout or "") + (proc.stderr or "")
     result_path = out_dir / "result.json"

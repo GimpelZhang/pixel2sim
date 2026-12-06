@@ -174,6 +174,86 @@ def cmd_export(args: argparse.Namespace) -> int:
 
 
 # --------------------------------------------------------------------------
+# validate / run-all
+# --------------------------------------------------------------------------
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    from p2s.physics_export.validate import ValidationError, validate_asset
+
+    try:
+        report = validate_asset(args.run_dir, gates_path=args.gates,
+                                expect_path=args.expect)
+    except ValidationError as exc:
+        print(f"validate failed: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        _print(report)
+    else:
+        counts: dict[str, int] = {}
+        for finding in report["findings"]:
+            counts[finding["category"]] = counts.get(finding["category"], 0) + 1
+        print(f"{report['asset_id']}: passed={report['passed']} "
+              f"findings={counts or 'none'} duration={report['duration_s']}s")
+    return 0 if report["passed"] else 1
+
+
+def cmd_run_all(args: argparse.Namespace) -> int:
+    from p2s.eval_benchmark.run_all import (
+        entries_from_directory, entries_from_samples, run_all,
+    )
+
+    if args.samples:
+        entries = entries_from_samples(args.samples, data_root=args.data_root)
+    elif args.target:
+        entries = entries_from_directory(args.target)
+    else:
+        print("run-all needs a directory or --samples", file=sys.stderr)
+        return 2
+    if not entries:
+        print("run-all: no entries found", file=sys.stderr)
+        return 2
+    summary = run_all(entries, args.out, repair_default=not args.no_repair,
+                      workers=args.workers, timeout=args.timeout,
+                      data_root=args.data_root)
+    print(f"[run-all] {summary['passed']}/{summary['total']} passed -> "
+          f"{Path(args.out) / 'summary.json'}")
+    for entry in summary["entries"]:
+        if not entry["passed"]:
+            print(f"  FAIL {entry['name']}: {entry.get('error') or entry.get('missing')}")
+    return 0 if summary["passed"] == summary["total"] else 1
+
+
+def cmd_analyze_colliders(args: argparse.Namespace) -> int:
+    from p2s.data import hf
+    from p2s.eval_benchmark import collider_check
+
+    dataset = _dataset_dir(args.root)
+    samples = hf.load_samples(args.samples or dataset / "phase1_samples.jsonl")
+    ordered = sorted(samples, key=lambda r: (r.get("joint_count", 0),
+                                            r["object_id"]))[:args.n]
+    asset_dirs = [dataset / "objects" / row["object_id"] for row in ordered]
+    result = collider_check.check_assets(asset_dirs)
+    collider_check.write_markdown(args.out, result)
+    ratios = [r["ratio"] for r in result["rows"] if r["ratio"] is not None]
+    print(f"checked {result['assets']} assets -> {args.out}; "
+          f"ratio median {sorted(ratios)[len(ratios)//2] if ratios else 'n/a'}")
+    return 0
+
+
+def cmd_analyze_calibration(args: argparse.Namespace) -> int:
+    from p2s.eval_benchmark import calibration
+
+    summary = calibration.summarize(args.runs)
+    calibration.write_markdown(args.out, summary)
+    if args.json:
+        Path(args.json).write_text(json.dumps(summary, indent=2) + "\n",
+                                   encoding="utf-8")
+    print(f"reference corpus: {summary['passed']}/{summary['assets']} passed; "
+          f"failures={summary['category_counts']} -> {args.out}")
+    return 0
+
+
+# --------------------------------------------------------------------------
 # parser / dispatch
 # --------------------------------------------------------------------------
 
@@ -224,6 +304,19 @@ def build_parser() -> argparse.ArgumentParser:
     acorpus.add_argument("--priors", default=None)
     acorpus.set_defaults(func=cmd_analyze_corpus)
 
+    acol = asub.add_parser("colliders", help="CoACD vs dataset hull volume check")
+    acol.add_argument("--samples", default=None)
+    acol.add_argument("--root", default=None)
+    acol.add_argument("--n", type=int, default=10)
+    acol.add_argument("--out", default="docs/phase1/collider_check.md")
+    acol.set_defaults(func=cmd_analyze_colliders)
+
+    acal = asub.add_parser("calibration", help="reference corpus pass/fail summary")
+    acal.add_argument("--runs", required=True)
+    acal.add_argument("--out", default="docs/phase1/gate_calibration.md")
+    acal.add_argument("--json", default=None)
+    acal.set_defaults(func=cmd_analyze_calibration)
+
     exp = sub.add_parser("export", help="repair meshes, build colliders, write MJCF/URDF")
     exp.add_argument("run_dir")
     exp.add_argument("--anchored", action="store_true",
@@ -240,6 +333,24 @@ def build_parser() -> argparse.ArgumentParser:
     bld.add_argument("--image", default="p2s-blender:4.2.9")
     bld.add_argument("--render", action="store_true")
     bld.set_defaults(func=cmd_build)
+
+    val = sub.add_parser("validate", help="run all gates and write report.json")
+    val.add_argument("run_dir")
+    val.add_argument("--gates", default=None)
+    val.add_argument("--expect", default=None)
+    val.add_argument("--json", action="store_true")
+    val.set_defaults(func=cmd_validate)
+
+    run = sub.add_parser("run-all", help="build/import -> export -> validate")
+    run.add_argument("target", nargs="?", default=None,
+                     help="directory of program folders")
+    run.add_argument("--samples", default=None, help="samples jsonl (reference assets)")
+    run.add_argument("--out", required=True)
+    run.add_argument("--data-root", default=None)
+    run.add_argument("--workers", type=int, default=None)
+    run.add_argument("--timeout", type=float, default=120.0)
+    run.add_argument("--no-repair", action="store_true")
+    run.set_defaults(func=cmd_run_all)
     return parser
 
 

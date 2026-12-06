@@ -36,7 +36,10 @@ def _collider_mesh(collider: col.Collider, base_dir: Path) -> trimesh.Trimesh | 
             path = base_dir / path
         if path.exists():
             try:
-                return trimesh.load(path, force="mesh")
+                mesh = trimesh.load(path, force="mesh")
+                if isinstance(mesh, trimesh.Trimesh):
+                    mesh.merge_vertices()
+                return mesh
             except Exception:
                 return None
     return None

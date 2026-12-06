@@ -396,6 +396,19 @@ def repair(mesh: trimesh.Trimesh) -> tuple[trimesh.Trimesh, RepairLog]:
     return result, log
 
 
-def inspect_file(path: str | Path) -> IntegrityReport:
+def load_mesh(path: str | Path) -> trimesh.Trimesh:
+    """Load a mesh and merge exactly-coincident vertices.
+
+    OBJ exporters split vertices per face normal/UV, which would make a
+    topologically perfect cube look like 12 disconnected triangles.  Merging
+    coincident vertices restores the intended edge topology without moving any
+    geometry; repair step C then handles genuinely near-coincident vertices.
+    """
     mesh = trimesh.load(path, force="mesh")
-    return inspect(mesh)
+    if isinstance(mesh, trimesh.Trimesh):
+        mesh.merge_vertices(merge_norm=True, merge_tex=True)
+    return mesh
+
+
+def inspect_file(path: str | Path) -> IntegrityReport:
+    return inspect(load_mesh(path))

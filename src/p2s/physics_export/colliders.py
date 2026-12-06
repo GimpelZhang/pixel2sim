@@ -90,6 +90,10 @@ def imported_colliders(link: Link) -> list[Collider] | None:
 def _run_coacd(mesh: trimesh.Trimesh, params: dict[str, Any]) -> list[trimesh.Trimesh]:
     import coacd
 
+    try:
+        coacd.set_log_level("error")
+    except Exception:
+        pass
     cm = coacd.Mesh(np.asarray(mesh.vertices, dtype=np.float64),
                     np.asarray(mesh.faces, dtype=np.int32))
     parts = coacd.run_coacd(cm, **params)
@@ -140,16 +144,46 @@ def check_decomposition(original: trimesh.Trimesh, hulls: list[trimesh.Trimesh])
     }
 
 
+def _is_convex(shell: trimesh.Trimesh) -> bool:
+    if not shell.is_watertight or len(shell.faces) == 0:
+        return False
+    hull_volume = float(shell.convex_hull.volume)
+    volume = abs(float(shell.volume))
+    return hull_volume > 1e-12 and abs(volume - hull_volume) / hull_volume < 1e-4
+
+
+def _decompose_shells(mesh: trimesh.Trimesh,
+                      params: dict[str, Any]) -> list[trimesh.Trimesh]:
+    """Decompose each connected shell separately (plan: per solid).
+
+    A shell that is already convex becomes its own hull without CoACD; this
+    avoids the expensive preprocessing of self-intersecting multi-box links
+    (e.g. a cabinet shell made of five overlapping boards).
+    """
+    shells = mesh.split(only_watertight=False, repair=False)
+    if not shells:
+        return []
+    hulls: list[trimesh.Trimesh] = []
+    for shell in shells:
+        if len(shell.faces) == 0:
+            continue
+        if _is_convex(shell):
+            hulls.append(shell.convex_hull)
+        else:
+            hulls.extend(_run_coacd(shell, params))
+    return hulls
+
+
 def decompose_mesh(mesh: trimesh.Trimesh,
                    params: dict[str, Any] | None = None) -> tuple[list[trimesh.Trimesh], dict[str, Any]]:
     params = {**DEFAULT_PARAMS, **(params or {})}
-    hulls = _run_coacd(mesh, params)
+    hulls = _decompose_shells(mesh, params)
     check = check_decomposition(mesh, hulls)
     used_threshold = params["threshold"]
     retried = False
     if not check["within_bounds"]:
         retry = dict(params, threshold=RETRY_THRESHOLD)
-        hulls = _run_coacd(mesh, retry)
+        hulls = _decompose_shells(mesh, retry)
         check = check_decomposition(mesh, hulls)
         used_threshold = RETRY_THRESHOLD
         retried = True
@@ -247,7 +281,7 @@ def write_colliders(colliders: dict[str, list[Collider]], out_dir: str | Path) -
                 continue
             path = out_dir / f"{link_name}_{index:02d}.obj"
             collider.mesh.export(path)
-            collider.path = path.as_posix()
+            collider.path = f"meshes/collision/{path.name}"
             paths.append(collider.path)
         written[link_name] = paths
     return written

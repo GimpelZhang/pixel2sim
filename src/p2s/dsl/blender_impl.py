@@ -137,12 +137,16 @@ def _primitive_extrude(params: dict[str, Any]) -> bpy.types.Object:
     bottom_faces = [f for f in filled if isinstance(f, bmesh.types.BMFace)]
     if not bottom_faces:
         raise ValueError("extrude: could not fill the profile (check winding/holes)")
-    # Top cap: duplicated vertices at +height, faces reversed.
-    top = {v: bm.verts.new((v.co.x, v.co.y, v.co.z + height)) for v in bm.verts}
+    bottom_verts = list(bm.verts)
+    # Boundary of the bottom cap BEFORE adding the top cap (otherwise the top
+    # boundary edges would also be stitched, duplicating the side walls).
+    boundary = [e for e in bm.edges if len(e.link_faces) == 1]
+    # Snapshot the vertex list: creating verts while iterating bm.verts loops
+    # forever because the new vertices join the iterator.
+    top = {v: bm.verts.new((v.co.x, v.co.y, v.co.z + height))
+           for v in bottom_verts}
     for face in bottom_faces:
         bm.faces.new([top[v] for v in reversed(face.verts)])
-    # Side walls along every boundary edge of the filled caps.
-    boundary = [e for e in bm.edges if len(e.link_faces) == 1]
     for edge in boundary:
         a, b = edge.verts
         try:
@@ -319,6 +323,7 @@ def build_solid(solid: Solid, base_dir: Path) -> bpy.types.Object:
 def build_link(link, base_dir: Path) -> bpy.types.Object:
     parts = []
     for solid in link.solids:
+        print(f"[blender]   solid {solid.primitive}", flush=True)
         obj = build_solid(solid, base_dir)
         _apply_pose(obj, solid.pose)
         parts.append(obj)
@@ -370,7 +375,9 @@ def build_asset(spec: AssetSpec, out_dir: str | Path, base_dir: str | Path,
     reset_scene()
     results: dict[str, Any] = {}
     for link in spec.links:
+        print(f"[blender] building link {link.name}", flush=True)
         obj = build_link(link, base_dir)
+        print(f"[blender] exporting link {link.name}", flush=True)
         results[link.name] = export_link(obj, out_dir / "meshes" / "visual" /
                                          f"{link.name}.obj")
     if render_views:

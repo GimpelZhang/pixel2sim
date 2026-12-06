@@ -42,6 +42,10 @@ def joint_attrs(spec: AssetSpec, joint: Joint, priors: dict[str, Any]) -> dict[s
         springref = 0.5 * (limits[0] + limits[1])
     elif mode == "q0":
         springref = joint.q0
+    if override.get("stiffness") is not None:
+        props["stiffness"] = float(override["stiffness"])
+    if override.get("springref") is not None:
+        springref = float(override["springref"])
     props.update({"range": limits, "springref": springref,
                   "behavior": _behavior_for(spec, joint)})
     return props
@@ -66,15 +70,20 @@ def collect_excludes(spec: AssetSpec) -> list[list[str]]:
 def _mesh_relpath(path: str, out_dir: Path) -> str:
     """Path relative to the MJCF meshdir (``meshes``)."""
     p = Path(path)
-    if p.is_absolute():
-        try:
-            return p.resolve().relative_to((out_dir / "meshes").resolve()).as_posix()
-        except ValueError:
-            return p.as_posix()
-    text = p.as_posix()
-    if text.startswith("meshes/"):
-        return text[len("meshes/"):]
-    return text
+    if not p.is_absolute():
+        text = p.as_posix()
+        if text.startswith("meshes/"):
+            return text[len("meshes/"):]
+        candidate = p if p.exists() else out_dir / p
+        if not candidate.exists():
+            if "meshes/" in text:
+                return text.split("meshes/", 1)[1]
+            return text
+        p = candidate
+    try:
+        return p.resolve().relative_to((out_dir / "meshes").resolve()).as_posix()
+    except ValueError:
+        return p.as_posix()
 
 
 def collider_geom_xml(name: str, collider: col.Collider, out_dir: Path) -> str:
@@ -273,13 +282,15 @@ def write_physics_json(spec: AssetSpec, out_dir: str | Path,
         links[link.name] = {
             "source_name": link.name,
             "mass": props.mass,
-            "center_of_mass": _fmt(props.com).split(),
+            "center_of_mass": [float(v) for v in props.com],
             "inertia": dict(zip(("ixx", "iyy", "izz", "ixy", "ixz", "iyz"),
                                 [float(v) for v in props.inertia6()])),
             "density_kg_m3": density,
             "density_source": density_source,
             "mass_source": props.source,
-            "colliders": [{"path": str(c.path or ""), "type": c.type}
+            "colliders": [{"path": str(c.path or ""), "type": c.type,
+                           "params": c.params,
+                           "pose": {"xyz": list(c.pose.xyz), "rpy": list(c.pose.rpy)}}
                           for c in colliders.get(link.name, [])],
         }
     joints: dict[str, Any] = {}

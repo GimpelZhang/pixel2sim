@@ -1,0 +1,3 @@
+expect_fail:
+  - closure_check_failed
+disable_repair: true

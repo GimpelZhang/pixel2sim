@@ -244,7 +244,11 @@ def analyze_sample(entry: dict[str, Any], dataset: Path) -> dict[str, Any]:
 # --------------------------------------------------------------------------
 
 def analyze_corpus(samples: list[dict[str, Any]], dataset: Path) -> dict[str, Any]:
-    per_sample = [analyze_sample(entry, dataset) for entry in samples]
+    per_sample = []
+    for index, entry in enumerate(samples, 1):
+        per_sample.append(analyze_sample(entry, dataset))
+        print(f"[analyze corpus] {index}/{len(samples)} {entry.get('object_id')}",
+              flush=True)
 
     type_counts: Counter[str] = Counter()
     joint_count_hist: Counter[int] = Counter()

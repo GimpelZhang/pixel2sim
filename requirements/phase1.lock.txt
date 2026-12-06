@@ -19,8 +19,9 @@ mujoco-studio==4.1.0
 mujoco-studio-wasm==4.1.0
 networkx==3.6.1
 numpy==2.4.6
--e git+https://github.com/GimpelZhang/pixel2sim.git@267019f809574aec1eb4d6a951e2d6639fddd9e4#egg=p2s
+-e git+https://github.com/GimpelZhang/pixel2sim.git@b0a06f1f1862ac8eacee866d4d01cc5caf8814cf#egg=p2s
 packaging==26.3
+pillow==13.0.0
 pluggy==1.7.0
 pydantic==2.14.4
 pydantic_core==2.50.5

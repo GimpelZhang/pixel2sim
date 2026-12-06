@@ -40,22 +40,24 @@ class ExportResult:
 def _link_mesh(spec: AssetSpec, link_name: str, run_dir: Path) -> tuple[trimesh.Trimesh, Path]:
     link = spec.link_by_name(link_name)
     combined = run_dir / "meshes" / "visual" / f"{link.name}.obj"
+    # Blender (DSL) and the importer both write <link>.obj; prefer it.  Only
+    # multi-visual imports lack it and need their individual files combined.
+    if combined.exists():
+        return mi.load_mesh(combined), combined
     mesh_paths = []
     for solid in link.solids:
         if solid.primitive == "mesh_file":
             path = Path(solid.params["path"])
             mesh_paths.append(path if path.is_absolute() else run_dir / path)
     if not mesh_paths:
-        if not combined.exists():
-            raise ExportError(f"link {link_name!r}: no mesh and {combined} missing")
-        return trimesh.load(combined, force="mesh"), combined
+        raise ExportError(f"link {link_name!r}: no mesh and {combined} missing")
 
     existing = [p for p in mesh_paths if p.exists()]
     if not existing:
         raise ExportError(f"link {link_name!r}: visual meshes missing: {mesh_paths}")
     if len(existing) == 1 and existing[0].resolve() == combined.resolve():
-        return trimesh.load(existing[0], force="mesh"), combined
-    parts = [trimesh.load(p, force="mesh") for p in existing]
+        return mi.load_mesh(existing[0]), combined
+    parts = [mi.load_mesh(p) for p in existing]
     mesh = trimesh.util.concatenate(parts) if len(parts) > 1 else parts[0]
     combined.parent.mkdir(parents=True, exist_ok=True)
     mesh.export(combined)
