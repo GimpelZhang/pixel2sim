@@ -20,15 +20,27 @@ mamba run -n p2s python tools/spikes/s2_coacd.py
 | 2 | 不受碰撞过滤影响？ | **是**（三种过滤全部绕过） | 焊接父子对：碰撞通道 0 个 contact，查询 `-0.02`；`<contact><exclude>`：0 个 contact，查询 `-0.02`；`contype=conaffinity=0`：0 个 contact，查询 `-0.02` |
 | 3 | 调用前需要先 `mj_forward`？ | **是** | 全新 `mjData` 上返回 `0.0`；`mj_forward` 后返回 `-0.02` |
 
-**对计划的重要修正**：计划 §T8/§9 假设「父子关系默认被碰撞过滤」。实测 MuJoCo 4.1 中
-**带关节的父子 body 对会正常产生接触**（4 个 contact）；被过滤的只有「焊接父子」（无关节）、
-显式 `<contact><exclude>`、以及 `contype/conaffinity=0` 的情形。因此：
+**对计划的重要修正（S1 补记，同日）**：上面的 q2 结论只在**父 body 焊接在世界上（静态）**时成立。
+补充实验：给父 body 加上 freejoint / hinge / slide 中任意一种关节后，同一对重叠几何在
+MuJoCo 的碰撞通道里变成 **0 个 contact**，而 `mj_geomDistance` 仍然返回 `-0.02`：
 
-- T7 写 `<contact><exclude>` 时只应排除**非相邻** Link 对；相邻父子对保留碰撞是对的。
-- T8 必须对「被 exclude 排除的对」以及「相邻父子对」都用 `mj_geomDistance` 直接查询，
-  否则相邻父子在扫描时会被漏检（这正好符合 T8 步骤 1 的「被过滤的几何对」定义，只需把
-  「父子关系过滤」改为「焊接/显式过滤」的精确说法）。
-- 每条查询前都要 `mj_forward`（或用 `mj_kinematics` + `mj_comPos` 等），否则拿到的是陈旧/零值。
+| 父 body 状态 | 碰撞通道 contact 数 | `mj_geomDistance` |
+| :--- | ---: | ---: |
+| 无关节（焊接世界） | 4 | -0.02 |
+| freejoint | 0 | -0.02 |
+| hinge（连世界） | 0 | -0.02 |
+| slide（连世界） | 0 | -0.02 |
+
+即 MuJoCo 的默认父子过滤在**父 body 可动**时生效，这与计划 §T8 的原始描述一致；
+只有父 body 静态时父子才参与接触。因此：
+
+- T7 写 `<contact><exclude>` 时只排除**非相邻** Link 对；相邻父子对不写 exclude，但它们
+  在可动父 body 下本来也不会被 MuJoCo 碰撞通道处理。
+- T8 必须对所有跨 Link 几何对使用 `mj_geomDistance` 直查（本实现已如此），否则相邻父子对
+  会被漏检；每条查询前都要 `mj_forward`。用 `model.geom_rbound` 与 `data.geom_xpos`
+  做球包围剪枝，避免全对查询的开销。
+- 默认导出的物体根带 freejoint，因此**所有**父子对都在 MuJoCo 接触通道中被过滤；
+  `--anchored` 的根 Link 焊接世界，根—子对会参与接触。两种导出在 T8 中都由直查覆盖。
 
 ## S2 CoACD
 
