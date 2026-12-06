@@ -288,6 +288,16 @@ def cmd_analyze_calibration(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_analyze_sweep_reference(args: argparse.Namespace) -> int:
+    from p2s.eval_benchmark import sweep_reference
+
+    summary = sweep_reference.summarize(args.runs)
+    sweep_reference.write_markdown(args.out, summary)
+    print(f"sweep reference: {summary['assets']} assets, "
+          f"{summary['finding_counts']} -> {args.out}")
+    return 0
+
+
 def cmd_analyze_acceptance(args: argparse.Namespace) -> int:
     from p2s.eval_benchmark import acceptance
 
@@ -377,6 +387,11 @@ def build_parser() -> argparse.ArgumentParser:
     acal.add_argument("--out", default="docs/phase1/gate_calibration.md")
     acal.add_argument("--json", default=None)
     acal.set_defaults(func=cmd_analyze_calibration)
+
+    asw = asub.add_parser("sweep-reference", help="reference sweep statistics")
+    asw.add_argument("--runs", default="runs/phase1_reference")
+    asw.add_argument("--out", default="docs/phase1/sweep_reference.md")
+    asw.set_defaults(func=cmd_analyze_sweep_reference)
 
     aacc = asub.add_parser("acceptance", help="A1-A7 acceptance report")
     aacc.add_argument("--positive", default="runs/phase1")

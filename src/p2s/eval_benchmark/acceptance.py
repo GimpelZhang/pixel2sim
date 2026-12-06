@@ -38,6 +38,41 @@ def _determinism(run_dir: Path | None) -> str:
     return "一致（除 timestamp/duration_s）" if first == second else "**不一致**"
 
 
+def _reference_loads(reference_runs: Path, limit: int = 10) -> list[dict[str, Any]]:
+    import xml.etree.ElementTree as ET
+
+    import mujoco
+
+    rows = []
+    for run in sorted(p for p in reference_runs.iterdir() if p.is_dir())[:limit]:
+        spec_path = run / "spec.json"
+        object_xml = run / "object.xml"
+        if not spec_path.exists() or not object_xml.exists():
+            continue
+        from p2s.dsl import AssetSpec
+
+        spec = AssetSpec.from_json(spec_path)
+        loads = True
+        try:
+            mujoco.MjModel.from_xml_path(str(object_xml))
+        except Exception:
+            loads = False
+        refs_ok = True
+        try:
+            root = ET.fromstring(object_xml.read_text(encoding="utf-8"))
+            refs = {j.get("name"): float(j.get("ref") or 0.0)
+                    for j in root.findall(".//joint") if j.get("name")}
+            for joint in spec.joints:
+                if joint.type == "fixed":
+                    continue
+                if joint.name in refs and abs(refs[joint.name] - joint.q0) > 1e-9:
+                    refs_ok = False
+        except Exception:
+            refs_ok = False
+        rows.append({"asset_id": spec.asset_id, "loads": loads, "refs_ok": refs_ok})
+    return rows
+
+
 def build_report(positive_runs: Path, negative_runs: Path, reference_runs: Path,
                  determinism_run: Path | None = None) -> str:
     pos = _load(positive_runs / "summary.json") or {"passed": 0, "total": 0, "entries": []}
@@ -74,7 +109,9 @@ def build_report(positive_runs: Path, negative_runs: Path, reference_runs: Path,
                  f"{neg['passed']}/{neg['total']} |")
     lines.append(f"| A6 | 确定性 | {det} | 对 `{determinism_run}` 连续两次 validate |")
     if ref:
-        a7 = f"**{ref['passed']}/{ref['total']}** 可加载并通过全部门禁"
+        loadable = sum(1 for e in ref.get("entries", []) if not e.get("error"))
+        a7 = (f"**{loadable}/{ref['total']}** 可加载；validate 通过 "
+              f"{ref['passed']}/{ref['total']}")
         ref_evidence = f"`runs/phase1_reference/summary.json`；类别：{dict(ref_categories)}"
     else:
         a7 = "未执行"
@@ -86,11 +123,21 @@ def build_report(positive_runs: Path, negative_runs: Path, reference_runs: Path,
         lines.append(f"| {key} | {value} |")
     lines += ["", "## 参考资产通过率", ""]
     if ref:
-        lines.append(f"- 80 个参考资产：{ref['passed']}/{ref['total']} 通过全部门禁。")
+        loadable = sum(1 for e in ref.get("entries", []) if not e.get("error"))
+        lines.append(f"- 80 个参考资产：{loadable}/{ref['total']} 可由 MuJoCo 加载；"
+                     f"{ref['passed']}/{ref['total']} 通过全部门禁。")
         lines.append(f"- 失败类别分布：`{dict(ref_categories)}`。")
         lines.append("- 参考资产来自数据集自身的筛选，失败项按类别记录，不为了通过而放宽阈值。")
     else:
         lines.append("- 尚未运行 80 个参考资产（`p2s run-all --samples ...`）。")
+    loads = _reference_loads(reference_runs)
+    if loads:
+        lines += ["", "## T7 参考资产加载抽查（前 10 个）", "",
+                  "| 资产 | scene.xml 加载 | 关节 ref == q0 |",
+                  "| :--- | :--- | :--- |"]
+        for row in loads:
+            lines.append(f"| {row['asset_id']} | {'是' if row['loads'] else '否'} | "
+                         f"{'是' if row['refs_ok'] else '否'} |")
     lines += ["", "## 执行过程中的偏离", "",
               "1. **HuggingFace 限流**：匿名并发下载在 907/1324 资产处触发 429；"
               "随后由启动器从 `user_access_methods.txt` 读取 HF token 注入环境变量，"

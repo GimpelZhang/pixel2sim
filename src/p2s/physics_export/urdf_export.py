@@ -232,13 +232,10 @@ def urdf_fk(parsed: ParsedUrdf, spec: AssetSpec, q_abs: dict[str, float]) -> dic
 # FK from the written MJCF
 # --------------------------------------------------------------------------
 
-def mjcf_fk(mjcf_path: str | Path, spec: AssetSpec, q_abs: dict[str, float]):
+def _mjcf_fk_model(model, data, spec: AssetSpec, q_abs: dict[str, float]):
     import mujoco
 
-    model = mujoco.MjModel.from_xml_path(str(mjcf_path))
-    data = mujoco.MjData(model)
     q_abs = resolve_absolute(spec, q_abs)
-
     # Neutral floating base so both models share a root frame.
     for j in range(model.njnt):
         if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE:
@@ -264,7 +261,15 @@ def mjcf_fk(mjcf_path: str | Path, spec: AssetSpec, q_abs: dict[str, float]):
         t[:3, :3] = data.xmat[bid].reshape(3, 3)
         t[:3, 3] = data.xpos[bid]
         out[link.name] = t
-    return out, model
+    return out
+
+
+def mjcf_fk(mjcf_path: str | Path, spec: AssetSpec, q_abs: dict[str, float]):
+    import mujoco
+
+    model = mujoco.MjModel.from_xml_path(str(mjcf_path))
+    data = mujoco.MjData(model)
+    return _mjcf_fk_model(model, data, spec, q_abs), model
 
 
 def _relative(transform: np.ndarray, root: np.ndarray) -> np.ndarray:
@@ -273,7 +278,11 @@ def _relative(transform: np.ndarray, root: np.ndarray) -> np.ndarray:
 
 def compare_fk(mjcf_path: str | Path, urdf_path: str | Path, spec: AssetSpec,
                points: int = 11) -> dict[str, Any]:
+    import mujoco
+
     parsed = parse_urdf(urdf_path)
+    model = mujoco.MjModel.from_xml_path(str(mjcf_path))
+    data = mujoco.MjData(model)
     root_name = next(link.name for link in spec.links if link.parent_joint is None)
     max_pos = 0.0
     max_rot = 0.0
@@ -293,7 +302,7 @@ def compare_fk(mjcf_path: str | Path, urdf_path: str | Path, spec: AssetSpec,
         for value in values:
             q_abs = {other.name: other.q0 for other in spec.joints}
             q_abs[joint.name] = float(value)
-            mj = mjcf_fk(mjcf_path, spec, q_abs)[0]
+            mj = _mjcf_fk_model(model, data, spec, q_abs)
             ur = urdf_fk(parsed, spec, q_abs)
             root_mj = mj[root_name]
             root_ur = ur[root_name]

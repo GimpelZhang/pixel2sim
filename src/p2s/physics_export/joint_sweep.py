@@ -110,6 +110,7 @@ def sweep(model_path_or_model, spec: AssetSpec,
 
     movable = [j for j in spec.joints if j.type != "fixed"]
     q0 = {j.name: j.q0 for j in spec.joints}
+    link_pairs = [(a, b) for i, a in enumerate(links) for b in links[i + 1:]]
 
     def scan_state(values: dict[str, float], state_label: str,
                    check_links: set[str], allow_combined: bool,
@@ -118,10 +119,12 @@ def sweep(model_path_or_model, spec: AssetSpec,
         stats["states"] += 1
         rbound = model.geom_rbound
         xpos = data.geom_xpos
-        for i, a in enumerate(links):
-            for b in links[i + 1:]:
-                if a not in check_links and b not in check_links:
-                    continue
+        if len(check_links) == 1:
+            focus = next(iter(check_links))
+            pairs = [(a, b) for a, b in link_pairs if a == focus or b == focus]
+        else:
+            pairs = link_pairs
+        for a, b in pairs:
                 if frozenset((a, b)) in exempt:
                     continue
                 pair = frozenset((a, b))
