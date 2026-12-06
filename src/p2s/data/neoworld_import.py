@@ -154,7 +154,10 @@ def _transform(pose: Pose) -> np.ndarray:
 
 
 def _load_mesh(path: Path) -> trimesh.Trimesh:
-    loaded = trimesh.load(path, force="scene")
+    try:
+        loaded = trimesh.load(path, force="scene", skip_materials=True)
+    except TypeError:
+        loaded = trimesh.load(path, force="scene")
     if isinstance(loaded, trimesh.Scene):
         if not loaded.geometry:
             raise ValueError(f"no geometry in {path}")
@@ -169,8 +172,15 @@ def _load_mesh(path: Path) -> trimesh.Trimesh:
     return mesh
 
 
+def _geometry_only(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
+    """Drop textures/materials; the pipeline exports geometry only, and
+    textured meshes make trimesh deep-copy every image."""
+    return trimesh.Trimesh(vertices=np.asarray(mesh.vertices),
+                           faces=np.asarray(mesh.faces), process=False)
+
+
 def _convert_visual(src: Path, dst: Path, pose: Pose) -> dict[str, Any]:
-    mesh = _load_mesh(src)
+    mesh = _geometry_only(_load_mesh(src))
     mesh.apply_transform(_transform(pose))
     dst.parent.mkdir(parents=True, exist_ok=True)
     mesh.export(dst)
@@ -185,7 +195,7 @@ def _copy_collision(src: Path, dst: Path, pose: Pose) -> dict[str, Any]:
         shutil.copyfile(src, dst)
         mesh = _load_mesh(src)
     else:
-        mesh = _load_mesh(src)
+        mesh = _geometry_only(_load_mesh(src))
         mesh.apply_transform(_transform(pose))
         mesh.export(dst)
     return {"triangles": int(len(mesh.faces))}
