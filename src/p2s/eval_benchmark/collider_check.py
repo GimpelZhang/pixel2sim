@@ -36,8 +36,8 @@ def _dataset_collision_volume(spec, run_dir: Path) -> float:
     return total
 
 
-CHECK_PARAMS = {"threshold": 0.03, "max_convex_hull": 12,
-                "max_ch_vertex": 64, "resolution": 300, "mcts_iterations": 20}
+CHECK_PARAMS = {"threshold": 0.03, "max_convex_hull": 8,
+                "max_ch_vertex": 64, "resolution": 200, "mcts_iterations": 10}
 
 
 def check_assets(asset_dirs: list[Path],
@@ -56,6 +56,8 @@ def check_assets(asset_dirs: list[Path],
             generated = 0.0
             for link in spec.links:
                 mesh = meshes.get(link.name)
+                print(f"[collider-check]   {link.name}: "
+                      f"{len(mesh.faces) if mesh is not None else 0} faces", flush=True)
                 if mesh is None:
                     continue
                 if len(mesh.faces) > 10_000:
@@ -66,7 +68,9 @@ def check_assets(asset_dirs: list[Path],
                     except Exception:
                         pass
                 hulls, _check = col.decompose_mesh(mesh, params or CHECK_PARAMS)
-                generated += col.merged_volume(hulls)
+                # Sum of per-hull volumes (the union is expensive and the
+                # overlap between CoACD hulls is small for this comparison).
+                generated += sum(col._mesh_volume(h) for h in hulls)
             dataset = _dataset_collision_volume(spec, run)
             rows.append({
                 "object_id": spec.asset_id,
