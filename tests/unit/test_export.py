@@ -113,6 +113,23 @@ def test_mimic_equality_and_urdf_offset(tmp_path: Path) -> None:
     xml = (run / "object.xml").read_text(encoding="utf-8")
     assert "<equality>" in xml
     assert 'joint1="handle_turn" joint2="slide"' in xml
+    # MuJoCo equality works on qpos-ref, so the constant is shifted:
+    # b + m*q0_master - q0_child = 0 + (-1)*0.05 - 0.1 = -0.15.
+    assert 'polycoef="-0.15 -1 0 0 0"' in xml
+
+    import mujoco
+
+    model = mujoco.MjModel.from_xml_path(str(run / "object.xml"))
+    data = mujoco.MjData(model)
+    master = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "slide")
+    child = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "handle_turn")
+    value = 0.2  # master absolute
+    data.qpos[model.jnt_qposadr[master]] = value
+    data.qpos[model.jnt_qposadr[child]] = -1.0 * value  # b + m*value = -0.2
+    mujoco.mj_forward(model, data)
+    equality = [abs(float(data.efc_pos[i])) for i in range(data.nefc)
+                if int(data.efc_type[i]) == int(mujoco.mjtConstraint.mjCNSTR_EQUALITY)]
+    assert equality and max(equality) < 1e-8, equality
 
     urdf = (run / "object.urdf").read_text(encoding="utf-8")
     # b_urdf = b + m*q0_master - q0_child = 0 + (-1)*0.05 - 0.1 = -0.15

@@ -228,9 +228,14 @@ def write_mjcf(spec: AssetSpec, out_dir: str | Path,
     equality = []
     for joint in spec.joints:
         if joint.mimic:
+            master = spec.joint_by_name(joint.mimic.joint)
+            # MuJoCo evaluates joint equality on (qpos - ref).  With ref=q0
+            # this shifts the constant: q1 = b + m*q2 becomes
+            # (q1-q0_1) = (b + m*q0_2 - q0_1) + m*(q2-q0_2).
+            offset = joint.mimic.offset + joint.mimic.multiplier * master.q0 - joint.q0
             equality.append(
                 f'    <joint joint1="{joint.name}" joint2="{joint.mimic.joint}" '
-                f'polycoef="{joint.mimic.offset:.12g} {joint.mimic.multiplier:.12g} 0 0 0"/>')
+                f'polycoef="{offset:.12g} {joint.mimic.multiplier:.12g} 0 0 0"/>')
 
     excludes = collect_excludes(spec)
     contact = [f'    <exclude body1="{a}" body2="{b}"/>' for a, b in excludes]

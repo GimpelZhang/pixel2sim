@@ -61,3 +61,11 @@
   参考资产 validate 从 17 s 降到 ~2 s（61 关节资产 27 s）。
 - 数据集碰撞体本身存在 7–8 mm 的装配级重叠；参考资产的 rest_overlap/collision
   是数据属性，A7 只记录通过率，不为通过而放宽门禁。
+
+## 6. MuJoCo equality 与 ref（复核发现）
+
+MuJoCo 的 `<equality><joint>` 约束作用在 `qpos - ref`（即 qpos0）上，而不是绝对 qpos。
+因此 MJCF 的 mimic polycoef 常数项必须写成 `b + m*q0_master − q0_child`（与 URDF 的
+mimic offset 相同），否则 q0≠0 时会驱动从动关节到错误的参考位置。已修正
+`mjcf_export.write_mjcf` 并加入单元测试：在一致状态 q_master=q0+δ、
+q_child=b+m*q_master 下 equality violation < 1e-8。
