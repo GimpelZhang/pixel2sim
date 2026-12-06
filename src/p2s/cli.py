@@ -223,14 +223,49 @@ def cmd_run_all(args: argparse.Namespace) -> int:
     return 0 if summary["passed"] == summary["total"] else 1
 
 
+def cmd_analyze_import_check(args: argparse.Namespace) -> int:
+    from p2s.data import hf
+    from p2s.eval_benchmark import import_check
+
+    dataset = _dataset_dir(args.root)
+    samples = hf.load_samples(args.samples or dataset / "phase1_samples.jsonl")
+    ordered = sorted(samples, key=lambda r: r["object_id"])[:args.n]
+    asset_dirs = [dataset / "objects" / row["object_id"] for row in ordered]
+    result = import_check.check_assets(asset_dirs)
+    import_check.write_markdown(args.out, result)
+    print(f"import-check {result['assets']} assets: "
+          f"{'OK' if result['ok'] else 'MISMATCHES'} -> {args.out}")
+    return 0 if result["ok"] else 1
+
+
+def cmd_analyze_priors(args: argparse.Namespace) -> int:
+    from p2s.eval_benchmark import corpus
+
+    stats = json.loads(Path(args.stats).read_text(encoding="utf-8"))
+    priors = corpus.build_priors(stats)
+    import yaml
+    Path(args.out).write_text(
+        yaml.safe_dump(priors, sort_keys=True, allow_unicode=True), encoding="utf-8")
+    print(f"physics priors -> {args.out} ({len(priors['material_density_kg_m3'])} materials)")
+    return 0
+
+
 def cmd_analyze_colliders(args: argparse.Namespace) -> int:
     from p2s.data import hf
     from p2s.eval_benchmark import collider_check
 
     dataset = _dataset_dir(args.root)
     samples = hf.load_samples(args.samples or dataset / "phase1_samples.jsonl")
-    ordered = sorted(samples, key=lambda r: (r.get("joint_count", 0),
-                                            r["object_id"]))[:args.n]
+    def visual_triangles(row) -> int:
+        art = dataset / "objects" / row["object_id"] / "articulation.json"
+        try:
+            data = json.loads(art.read_text(encoding="utf-8"))
+            return sum(int(link.get("triangle_count") or 0)
+                       for link in data.get("links", []))
+        except (OSError, ValueError):
+            return 10 ** 12
+
+    ordered = sorted(samples, key=lambda r: (visual_triangles(r), r["object_id"]))[:args.n]
     asset_dirs = [dataset / "objects" / row["object_id"] for row in ordered]
     result = collider_check.check_assets(asset_dirs)
     collider_check.write_markdown(args.out, result)
@@ -250,6 +285,20 @@ def cmd_analyze_calibration(args: argparse.Namespace) -> int:
                                    encoding="utf-8")
     print(f"reference corpus: {summary['passed']}/{summary['assets']} passed; "
           f"failures={summary['category_counts']} -> {args.out}")
+    return 0
+
+
+def cmd_analyze_acceptance(args: argparse.Namespace) -> int:
+    from p2s.eval_benchmark import acceptance
+
+    path = acceptance.write_report(
+        args.out,
+        positive_runs=Path(args.positive),
+        negative_runs=Path(args.negative),
+        reference_runs=Path(args.reference),
+        determinism_run=Path(args.determinism_run) if args.determinism_run else None,
+    )
+    print(f"acceptance report -> {path}")
     return 0
 
 
@@ -304,6 +353,18 @@ def build_parser() -> argparse.ArgumentParser:
     acorpus.add_argument("--priors", default=None)
     acorpus.set_defaults(func=cmd_analyze_corpus)
 
+    aic = asub.add_parser("import-check", help="verify imports against articulation.json")
+    aic.add_argument("--samples", default=None)
+    aic.add_argument("--root", default=None)
+    aic.add_argument("--n", type=int, default=10)
+    aic.add_argument("--out", default="docs/phase1/import_check.md")
+    aic.set_defaults(func=cmd_analyze_import_check)
+
+    apr = asub.add_parser("priors", help="regenerate priors from corpus_stats.json")
+    apr.add_argument("--stats", default="docs/phase1/corpus_stats.json")
+    apr.add_argument("--out", default="configs/physics_priors.yaml")
+    apr.set_defaults(func=cmd_analyze_priors)
+
     acol = asub.add_parser("colliders", help="CoACD vs dataset hull volume check")
     acol.add_argument("--samples", default=None)
     acol.add_argument("--root", default=None)
@@ -316,6 +377,14 @@ def build_parser() -> argparse.ArgumentParser:
     acal.add_argument("--out", default="docs/phase1/gate_calibration.md")
     acal.add_argument("--json", default=None)
     acal.set_defaults(func=cmd_analyze_calibration)
+
+    aacc = asub.add_parser("acceptance", help="A1-A7 acceptance report")
+    aacc.add_argument("--positive", default="runs/phase1")
+    aacc.add_argument("--negative", default="runs/phase1_negative")
+    aacc.add_argument("--reference", default="runs/phase1_reference")
+    aacc.add_argument("--determinism-run", default="runs/phase1/rigid_box")
+    aacc.add_argument("--out", default="docs/phase1/acceptance_report.md")
+    aacc.set_defaults(func=cmd_analyze_acceptance)
 
     exp = sub.add_parser("export", help="repair meshes, build colliders, write MJCF/URDF")
     exp.add_argument("run_dir")

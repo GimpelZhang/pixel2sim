@@ -24,6 +24,8 @@ from typing import Any, Sequence
 
 import numpy as np
 import trimesh
+from scipy import sparse
+from scipy.sparse import csgraph
 
 
 # --------------------------------------------------------------------------
@@ -72,15 +74,20 @@ def _face_edges(faces: np.ndarray) -> np.ndarray:
     return np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]], axis=0)
 
 
-def _edge_map(faces: np.ndarray) -> dict[tuple[int, int], list[tuple[int, int, int]]]:
-    """edge -> [(face_id, directed_u, directed_v), ...]"""
+def _edge_stats(faces: np.ndarray) -> tuple[bool, int, int, bool]:
+    """(edge_two_faces, boundary_edges, nonmanifold_edges, consistent_winding)."""
+    vertices = int(faces.max()) + 1 if len(faces) else 1
     edges = _face_edges(faces)
-    face_ids = np.tile(np.arange(len(faces)), 3)
-    out: dict[tuple[int, int], list[tuple[int, int, int]]] = {}
-    for (u, v), fid in zip(edges, face_ids):
-        key = (int(u), int(v)) if u <= v else (int(v), int(u))
-        out.setdefault(key, []).append((int(fid), int(u), int(v)))
-    return out
+    u, v = edges[:, 0].astype(np.int64), edges[:, 1].astype(np.int64)
+    und = np.minimum(u, v) * vertices + np.maximum(u, v)
+    _, inverse, counts = np.unique(und, return_inverse=True, return_counts=True)
+    edge_two = bool(np.all(counts == 2))
+    boundary = int(np.count_nonzero(counts == 1))
+    nonmanifold = int(np.count_nonzero(counts > 2))
+    forward = (u < v).astype(np.float64)
+    fwd = np.bincount(inverse, weights=forward, minlength=len(counts))
+    consistent = edge_two and bool(np.all(fwd == 1))
+    return edge_two, boundary, nonmanifold, consistent
 
 
 def _triangle_areas(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
@@ -89,38 +96,52 @@ def _triangle_areas(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
     return 0.5 * np.linalg.norm(cross, axis=1)
 
 
-def _manifold_stats(edge_map: dict[tuple[int, int], list[tuple[int, int, int]]],
-                    n_vertices: int) -> tuple[bool, int]:
-    """Link condition per vertex: incident faces form one component."""
-    incident: dict[int, list[tuple[int, int]]] = {}
-    for (u, v), uses in edge_map.items():
-        if len(uses) != 2:
-            continue
-        f1, f2 = uses[0][0], uses[1][0]
-        for vertex in (u, v):
-            incident.setdefault(vertex, []).append((f1, f2))
-    bad = 0
-    for vertex, pairs in incident.items():
-        parent: dict[int, int] = {}
+def _manifold_vertices(mesh: trimesh.Trimesh) -> tuple[bool, int]:
+    """Corner-graph link condition: each vertex's incident faces form one fan."""
+    faces = np.asarray(mesh.faces)
+    if len(faces) == 0:
+        return True, 0
+    adjacency = np.asarray(mesh.face_adjacency)
+    edge_pairs = np.asarray(mesh.face_adjacency_edges)
+    if len(adjacency) == 0:
+        return True, 0
+    f1 = adjacency[:, 0]
+    f2 = adjacency[:, 1]
+    u = edge_pairs[:, 0]
+    v = edge_pairs[:, 1]
 
-        def find(x: int) -> int:
-            parent.setdefault(x, x)
-            while parent[x] != x:
-                parent[x] = parent[parent[x]]
-                x = parent[x]
-            return x
+    def corner(face, vertex):
+        return 3 * face + np.argmax(faces[face] == vertex[:, None], axis=1)
 
-        def union(a: int, b: int) -> None:
-            ra, rb = find(a), find(b)
-            if ra != rb:
-                parent[rb] = ra
-
-        for f1, f2 in pairs:
-            union(f1, f2)
-        roots = {find(f) for f in parent}
-        if len(roots) > 1:
-            bad += 1
+    a = corner(f1, u)
+    b = corner(f2, u)
+    c = corner(f1, v)
+    d = corner(f2, v)
+    rows = np.concatenate([a, b, c, d])
+    cols = np.concatenate([b, a, d, c])
+    n_corners = 3 * len(faces)
+    graph = sparse.coo_matrix((np.ones(len(rows)), (rows, cols)),
+                              shape=(n_corners, n_corners)).tocsr()
+    n_components, labels = csgraph.connected_components(graph, directed=False)
+    corner_vertex = faces.reshape(-1).astype(np.int64)
+    pairs = corner_vertex * n_components + labels
+    unique_pairs = np.unique(pairs)
+    per_vertex = np.bincount(unique_pairs // n_components)
+    bad = int(np.count_nonzero(per_vertex > 1))
     return bad == 0, bad
+
+
+def _shell_count(mesh: trimesh.Trimesh) -> int:
+    faces = np.asarray(mesh.faces)
+    if len(faces) == 0:
+        return 0
+    adjacency = np.asarray(mesh.face_adjacency)
+    if len(adjacency) == 0:
+        return len(faces)
+    graph = sparse.coo_matrix((np.ones(len(adjacency)),
+                               (adjacency[:, 0], adjacency[:, 1])),
+                              shape=(len(faces), len(faces))).tocsr()
+    return int(csgraph.connected_components(graph, directed=False)[0])
 
 
 def inspect(mesh: trimesh.Trimesh) -> IntegrityReport:
@@ -132,21 +153,7 @@ def inspect(mesh: trimesh.Trimesh) -> IntegrityReport:
     diag = float(np.linalg.norm(vertices.max(axis=0) - vertices.min(axis=0)))
     area_eps = max(1e-12 * diag * diag, 1e-16)
 
-    edge_map = _edge_map(faces)
-    bad_edge_counts = [len(v) for v in edge_map.values() if len(v) != 2]
-    boundary = sum(1 for v in edge_map.values() if len(v) == 1)
-    nonmanifold_edges = sum(1 for v in edge_map.values() if len(v) > 2)
-    edge_two_faces = not bad_edge_counts
-
-    consistent = True
-    for uses in edge_map.values():
-        if len(uses) != 2:
-            continue
-        (_, u1, v1), (_, u2, v2) = uses
-        if u1 != v2 or v1 != u2:
-            consistent = False
-            break
-    consistent = consistent and edge_two_faces
+    edge_two, boundary, nonmanifold_edges, consistent = _edge_stats(faces)
 
     areas = _triangle_areas(vertices, faces)
     degenerate_faces = int(np.count_nonzero(areas <= area_eps))
@@ -157,22 +164,15 @@ def inspect(mesh: trimesh.Trimesh) -> IntegrityReport:
     duplicate_faces = int(np.count_nonzero(counts > 1))
     no_duplicate = duplicate_faces == 0
 
-    manifold_vertices, bad_vertices = _manifold_stats(edge_map, len(vertices))
-
-    # Face-shell count via union-find on shared edges.
-    uf = _UnionFind(len(faces))
-    for uses in edge_map.values():
-        for i in range(1, len(uses)):
-            uf.union(uses[0][0], uses[i][0])
-    shells = len({uf.find(i) for i in range(len(faces))})
-
-    volume = float(mesh.volume) if len(mesh.faces) else 0.0
-    report = IntegrityReport(
-        closed=bool(edge_two_faces and consistent and manifold_vertices
+    manifold_ok, bad_vertices = _manifold_vertices(mesh)
+    shells = _shell_count(mesh)
+    volume = float(mesh.volume) if len(faces) else 0.0
+    return IntegrityReport(
+        closed=bool(edge_two and consistent and manifold_ok
                     and no_zero_area and no_duplicate),
-        edge_two_faces=bool(edge_two_faces),
+        edge_two_faces=bool(edge_two),
         consistent_winding=bool(consistent),
-        manifold_vertices=bool(manifold_vertices),
+        manifold_vertices=bool(manifold_ok),
         no_zero_area=bool(no_zero_area),
         no_duplicate_faces=bool(no_duplicate),
         shells=int(shells),
@@ -186,7 +186,6 @@ def inspect(mesh: trimesh.Trimesh) -> IntegrityReport:
         details={"diagonal_m": diag, "area_epsilon": area_eps,
                  "self_intersections": "not computed (python-fcl unavailable)"},
     )
-    return report
 
 
 # --------------------------------------------------------------------------
@@ -359,6 +358,21 @@ def repair(mesh: trimesh.Trimesh) -> tuple[trimesh.Trimesh, RepairLog]:
         current = trimesh.Trimesh(vertices=np.asarray(part.vertices),
                                   faces=np.asarray(part.faces), process=False)
         shell_log: list[dict[str, Any]] = []
+        if inspect(current).closed:
+            repaired_parts.append(current)
+            log.steps.append({"shell": index, "step": "already-closed", "closed": True})
+            continue
+        if len(current.faces) > 50_000:
+            # Huge open shell: the A->D path (networkx winding walk, solidify
+            # copies) is minutes long.  The plan's E fallback is the pragmatic
+            # choice here; it is reported as geometry_changed.
+            current = current.convex_hull
+            log.geometry_changed = True
+            log.steps.append({"shell": index, "step": "E",
+                              "closed": inspect(current).closed,
+                              "action": "E: convex hull for a >50k-face open shell"})
+            repaired_parts.append(current)
+            continue
         for step_name, step in (("A", _step_a), ("B", _step_b), ("C", _step_c)):
             step(current)
             if len(current.faces) == 0:
@@ -385,9 +399,28 @@ def repair(mesh: trimesh.Trimesh) -> tuple[trimesh.Trimesh, RepairLog]:
         log.steps.extend([{"shell": index, **entry} for entry in shell_log])
         repaired_parts.append(current)
 
-    result = trimesh.util.concatenate(repaired_parts) if len(repaired_parts) > 1 else repaired_parts[0]
+    if len(repaired_parts) > 1:
+        # Concatenate without vertex merging: hulls that touch must not share
+        # vertices, or the combined mesh would look non-manifold.
+        offsets = np.cumsum([0] + [len(p.vertices) for p in repaired_parts])
+        vertices = np.vstack([np.asarray(p.vertices) for p in repaired_parts])
+        faces = np.vstack([np.asarray(p.faces) + offsets[i]
+                           for i, p in enumerate(repaired_parts)])
+        result = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    else:
+        result = repaired_parts[0]
     result.remove_unreferenced_vertices()
+    # Apply the same welding the loader will apply on reload: shells that
+    # touch geometrically become one component and must be manifold together.
+    result = _weld_within_components(result)
     log.after = inspect(result)
+    if not log.after.closed and len(result.faces):
+        hull = result.convex_hull
+        if len(hull.faces):
+            result = hull
+            log.after = inspect(result)
+            log.geometry_changed = True
+            log.notes.append("E(last): whole-link convex hull after shell welding")
     log.closed = log.after.closed
     if not log.closed:
         log.notes.append("closure_check_failed: repair did not reach a closed mesh")
@@ -396,18 +429,40 @@ def repair(mesh: trimesh.Trimesh) -> tuple[trimesh.Trimesh, RepairLog]:
     return result, log
 
 
-def load_mesh(path: str | Path) -> trimesh.Trimesh:
-    """Load a mesh and merge exactly-coincident vertices.
+def _weld_within_components(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
+    """Weld coincident vertices, then split into face-connected components.
 
-    OBJ exporters split vertices per face normal/UV, which would make a
-    topologically perfect cube look like 12 disconnected triangles.  Merging
-    coincident vertices restores the intended edge topology without moving any
-    geometry; repair step C then handles genuinely near-coincident vertices.
+    Touching shells are separate components and never share vertices, so the
+    closure test judges each shell instead of a non-manifold junction.
     """
-    mesh = trimesh.load(path, force="mesh")
-    if isinstance(mesh, trimesh.Trimesh):
-        mesh.merge_vertices(merge_norm=True, merge_tex=True)
-    return mesh
+    if len(mesh.faces) == 0:
+        return mesh
+    mesh.merge_vertices(merge_norm=True, merge_tex=True)
+    faces = np.asarray(mesh.faces)
+    edge_two, _boundary, _nonmanifold, consistent = _edge_stats(faces)
+    if edge_two and consistent and _manifold_vertices(mesh)[0]:
+        # Already a clean union of closed shells; splitting would only copy
+        # millions of triangles for nothing.
+        return mesh
+    parts = mesh.split(only_watertight=False, repair=False)
+    if len(parts) <= 1:
+        return mesh
+    offsets = np.cumsum([0] + [len(part.vertices) for part in parts])
+    vertices = np.vstack([np.asarray(part.vertices) for part in parts])
+    faces = np.vstack([np.asarray(part.faces) + offsets[i]
+                       for i, part in enumerate(parts)])
+    return trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+
+
+def load_mesh(path: str | Path) -> trimesh.Trimesh:
+    loaded = trimesh.load(path, force="mesh")
+    if not isinstance(loaded, trimesh.Trimesh):
+        raise ValueError(f"expected a mesh, got {type(loaded)} from {path}")
+    # Drop texture/material visuals: repair and topology work need geometry
+    # only, and splitting a textured mesh deep-copies every image.
+    mesh = trimesh.Trimesh(vertices=np.asarray(loaded.vertices),
+                           faces=np.asarray(loaded.faces), process=False)
+    return _weld_within_components(mesh)
 
 
 def inspect_file(path: str | Path) -> IntegrityReport:

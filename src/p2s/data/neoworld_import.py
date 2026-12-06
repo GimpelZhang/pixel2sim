@@ -249,7 +249,32 @@ def import_asset(asset_dir: str | Path, out_dir: str | Path) -> AssetSpec:
             elif geo["kind"] == "sphere":
                 solids.append(Solid("sphere", {"radius": geo["radius"]}, pose))
         if not solids:
-            raise ValueError(f"link {name!r} has no visual geometry in {asset_dir}")
+            # Some links are collision-only (kinematic helpers, screws).  Use
+            # the collision mesh as the visual so the link still has geometry.
+            fallback = None
+            for index, collision in enumerate(link["collisions"]):
+                geo = collision["geometry"]
+                if geo["kind"] != "mesh":
+                    continue
+                src = asset_dir / geo["path"]
+                if not src.exists():
+                    continue
+                dst = out_dir / "meshes" / "visual" / f"{name}_c{index}.obj"
+                info = _copy_collision(src, dst, collision["origin"])
+                solids.append(Solid("mesh_file",
+                                    {"path": dst.relative_to(out_dir).as_posix()},
+                                    Pose()))
+                mesh_log["visual"][dst.name] = info
+                fallback = "collision_mesh"
+            if not solids:
+                dst = out_dir / "meshes" / "visual" / f"{name}.obj"
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                trimesh.creation.box(extents=(0.001, 0.001, 0.001)).export(dst)
+                solids.append(Solid("mesh_file",
+                                    {"path": dst.relative_to(out_dir).as_posix()},
+                                    Pose()))
+                fallback = "tiny_box"
+            mesh_log.setdefault("visual_fallback", {})[name] = fallback
 
         collisions: list[Solid] = []
         for index, collision in enumerate(link["collisions"]):

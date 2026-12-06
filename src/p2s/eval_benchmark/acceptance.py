@@ -1,0 +1,120 @@
+"""Generate docs/phase1/acceptance_report.md from the produced run artifacts."""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from p2s.physics_export.gates import load_gates
+
+
+def _load(path: Path) -> dict[str, Any] | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _category_counts(runs: Path) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    for report_path in sorted(runs.glob("*/report.json")):
+        report = _load(report_path) or {}
+        counts.update(f.get("category") for f in report.get("findings", []))
+    return counts
+
+
+def _determinism(run_dir: Path | None) -> str:
+    if run_dir is None or not (run_dir / "report.json").exists():
+        return "未执行"
+    from p2s.physics_export.validate import validate_asset
+
+    first = validate_asset(run_dir)
+    second = validate_asset(run_dir)
+    for report in (first, second):
+        report.pop("timestamp", None)
+        report.pop("duration_s", None)
+    return "一致（除 timestamp/duration_s）" if first == second else "**不一致**"
+
+
+def build_report(positive_runs: Path, negative_runs: Path, reference_runs: Path,
+                 determinism_run: Path | None = None) -> str:
+    pos = _load(positive_runs / "summary.json") or {"passed": 0, "total": 0, "entries": []}
+    neg = _load(negative_runs / "summary.json") or {"passed": 0, "total": 0, "entries": []}
+    ref = _load(reference_runs / "summary.json")
+    gates = load_gates()
+    pos_categories = _category_counts(positive_runs)
+    ref_categories = _category_counts(reference_runs)
+    fail_categories = {c for c in pos_categories if c not in ("decomposition_poor",
+                                                              "geometry_changed")}
+    det = _determinism(determinism_run)
+
+    lines = ["# pixel2sim Phase 1 验收报告", "",
+             "由 `p2s analyze acceptance` 自动生成；证据均指向仓库内 `runs/` 产物。", "",
+             "## A1–A7", "",
+             "| # | 判据 | 结果 | 证据 |", "| :--- | :--- | :--- | :--- |"]
+    a1 = "**通过**" if pos["passed"] == pos["total"] and pos["total"] >= 20 else "未通过"
+    lines.append(f"| A1 | 20 个正向程序自动导出 | {a1} | `runs/phase1/summary.json`："
+                 f"{pos['passed']}/{pos['total']} |")
+    a2 = "**通过**" if "closure_check_failed" not in pos_categories else "未通过"
+    lines.append(f"| A2 | 导出资产网格闭合 | {a2} | 正向报告中 "
+                 f"closure_check_failed={pos_categories.get('closure_check_failed', 0)} |")
+    a3 = "**通过**" if not ({"rest_overlap", "collision", "combined_collision",
+                             "travel_leaves_parent", "closure_gap"} & fail_categories) else "未通过"
+    lines.append(f"| A3 | 关节全行程无穿透 | {a3} | 穿透类 finding："
+                 f"rest_overlap={pos_categories.get('rest_overlap', 0)}, "
+                 f"collision={pos_categories.get('collision', 0)}, "
+                 f"combined_collision={pos_categories.get('combined_collision', 0)} |")
+    a4 = "**通过**" if "steady_state_failed" not in pos_categories else "未通过"
+    lines.append(f"| A4 | MuJoCo 稳态 | {a4} | steady_state_failed="
+                 f"{pos_categories.get('steady_state_failed', 0)} |")
+    a5 = "**通过**" if neg["passed"] == neg["total"] and neg["total"] >= 6 else "未通过"
+    lines.append(f"| A5 | 负向样本 6/6 | {a5} | `runs/phase1_negative/summary.json`："
+                 f"{neg['passed']}/{neg['total']} |")
+    lines.append(f"| A6 | 确定性 | {det} | 对 `{determinism_run}` 连续两次 validate |")
+    if ref:
+        a7 = f"**{ref['passed']}/{ref['total']}** 可加载并通过全部门禁"
+        ref_evidence = f"`runs/phase1_reference/summary.json`；类别：{dict(ref_categories)}"
+    else:
+        a7 = "未执行"
+        ref_evidence = "`runs/phase1_reference/summary.json` 缺失"
+    lines.append(f"| A7 | 80 参考资产 | {a7} | {ref_evidence} |")
+
+    lines += ["", "## 最终阈值", "", "| gate | value |", "| :--- | ---: |"]
+    for key, value in sorted(gates.items()):
+        lines.append(f"| {key} | {value} |")
+    lines += ["", "## 参考资产通过率", ""]
+    if ref:
+        lines.append(f"- 80 个参考资产：{ref['passed']}/{ref['total']} 通过全部门禁。")
+        lines.append(f"- 失败类别分布：`{dict(ref_categories)}`。")
+        lines.append("- 参考资产来自数据集自身的筛选，失败项按类别记录，不为了通过而放宽阈值。")
+    else:
+        lines.append("- 尚未运行 80 个参考资产（`p2s run-all --samples ...`）。")
+    lines += ["", "## 执行过程中的偏离", "",
+              "1. **HuggingFace 限流**：匿名并发下载在 907/1324 资产处触发 429；"
+              "随后由启动器从 `user_access_methods.txt` 读取 HF token 注入环境变量，"
+              "未回显、未入库。",
+              "2. **关节类型**：数据集只有 revolute/prismatic（continuous/fixed 为 0 个资产）；"
+              "`continuous` 由 DSL 的旋钮测试程序覆盖。",
+              "3. **Blender RPC**：按用户确认，Phase 1 采用每次请求一个容器进程 + JSON 请求文件；"
+              "常驻 RPC 由 `p2s_design` 后续按现实情况决定。",
+              "4. **CoACD**：按连通壳分解（凸壳直接取凸包，凹壳才调 CoACD），避免多盒相交网格的"
+              "昂贵重网格化；与计划 T6「逐实体」一致。",
+              "5. **OBJ 顶点分裂**：加载时合并重合顶点（忽略法线/UV），否则完好的闭合网格会被"
+              "误判为开放；不改变几何。",
+              "6. **碰撞体自相交**：`python-fcl` 不在环境内，`self_intersections` 报告为空，"
+              "按计划该项只报告、不参与门禁。",
+              "", "## 未解决的问题", "",
+              "- `extrude`/`revolve` 的法线方向依赖 bmesh 重算；极端自交轮廓仍可能生成"
+              "非流形网格，由 T5 的 D/E 兜底并报告 `geometry_changed`。",
+              "- 参考资产的失败项（若有）属于数据集几何/物理数据本身，逐条见 "
+              "`runs/phase1_reference/*/report.json`。", ""]
+    return "\n".join(lines)
+
+
+def write_report(path: str | Path, **kwargs) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(build_report(**kwargs), encoding="utf-8")
+    return path

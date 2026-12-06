@@ -45,6 +45,7 @@ def check_assets(asset_dirs: list[Path],
     rows = []
     with tempfile.TemporaryDirectory(prefix="p2s-collider-check-") as tmp:
         for asset_dir in asset_dirs:
+            print(f"[collider-check] {asset_dir.name}", flush=True)
             run = Path(tmp) / asset_dir.name
             spec = import_asset(asset_dir, run)
             meshes = {}

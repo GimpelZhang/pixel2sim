@@ -20,6 +20,8 @@ DEFAULT_FRICTION = 0.5
 DEFAULT_BEHAVIOR_MAP = {
     "friction_hold": {"damping_scale": 0.1, "frictionloss_scale": 10.0,
                       "stiffness": 0.0, "springref": "none"},
+    "hold": {"damping_scale": 0.1, "frictionloss_scale": 10.0,
+             "stiffness": 0.0, "springref": "none"},
     "glide": {"damping_scale": 0.02, "frictionloss_scale": 0.1,
               "stiffness": 0.0, "springref": "none"},
     "return": {"damping_scale": 1.0, "frictionloss_scale": 1.0,
@@ -114,6 +116,8 @@ def fallback_priors() -> dict[str, Any]:
 def density_for(priors: dict[str, Any], material: str | None) -> tuple[float, str]:
     group = priors["material_density_kg_m3"]
     entry = group.get(material or "") or group.get("default")
+    if entry is None:
+        return DEFAULT_DENSITY, "assumed"
     return float(entry["value"]), entry.get("source", "assumed")
 
 

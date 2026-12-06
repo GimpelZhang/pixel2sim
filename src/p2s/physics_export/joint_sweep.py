@@ -30,7 +30,9 @@ from p2s.physics_export import gates as gates_mod
 @dataclass
 class SweepOptions:
     points: int = 91
-    distmax: float = 1.0
+    # Penetration only matters below the gate; capping the distance query at a
+    # few mm lets rbound pruning reject almost every pair cheaply.
+    distmax: float = 0.01
 
 
 def _link_geoms(model: mujoco.MjModel) -> dict[str, list[int]]:
@@ -92,6 +94,8 @@ def sweep(model_path_or_model, spec: AssetSpec,
     gates = gates or gates_mod.load_gates()
     tol = float(gates["penetration_tol_m"])
     gap_max = float(gates["closure_gap_max_m"])
+    pen_distmax = max(2.0 * tol, 0.005)
+    gap_distmax = max(2.0 * gap_max, 0.02)
 
     model = (model_path_or_model if isinstance(model_path_or_model, mujoco.MjModel)
              else mujoco.MjModel.from_xml_path(str(model_path_or_model)))
@@ -125,9 +129,9 @@ def sweep(model_path_or_model, spec: AssetSpec,
                 for g1 in geoms[a]:
                     for g2 in geoms[b]:
                         center_dist = float(np.linalg.norm(xpos[g1] - xpos[g2]))
-                        if center_dist - (rbound[g1] + rbound[g2]) > options.distmax:
+                        if center_dist - (rbound[g1] + rbound[g2]) > pen_distmax:
                             continue
-                        d = _distance(model, data, g1, g2, options.distmax)
+                        d = _distance(model, data, g1, g2, pen_distmax)
                         best = d if best is None else min(best, d)
                 if best is None:
                     continue
@@ -156,7 +160,7 @@ def sweep(model_path_or_model, spec: AssetSpec,
             continue
         _set_qpos(model, data, rest_values)
         gap = _pair_min(model, data, geoms[joint.child], geoms[joint.parent],
-                        options.distmax)
+                        gap_distmax)
         if gap is not None and gap > gap_max:
             findings.append({"category": "closure_gap", "state": "rest",
                              "joint": joint.name, "link_a": joint.parent,
@@ -169,7 +173,7 @@ def sweep(model_path_or_model, spec: AssetSpec,
                     values[joint.name] = end_value
                     _set_qpos(model, data, values)
                     gap = _pair_min(model, data, geoms[joint.child],
-                                    geoms[joint.parent], options.distmax)
+                                    geoms[joint.parent], gap_distmax)
                     if gap is not None and gap > gap_max:
                         findings.append({"category": "travel_leaves_parent",
                                          "state": f"{joint.name}@{end_label}",

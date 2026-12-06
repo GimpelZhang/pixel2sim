@@ -28,10 +28,12 @@ FALLBACK_JOINT_DAMPING = 0.05     # per joint type, SI
 FALLBACK_JOINT_FRICTIONLOSS = 0.01
 FALLBACK_SLIDING_FRICTION = 0.5
 
-BEHAVIOR_MODES = ("friction_hold", "glide", "return", "center_return")
+BEHAVIOR_MODES = ("friction_hold", "hold", "glide", "return", "center_return")
 DEFAULT_BEHAVIOR_MAP = {
     "friction_hold": {"damping_scale": 0.1, "frictionloss_scale": 10.0,
                       "stiffness": 0.0, "springref": "none"},
+    "hold": {"damping_scale": 0.1, "frictionloss_scale": 10.0,
+             "stiffness": 0.0, "springref": "none"},
     "glide": {"damping_scale": 0.02, "frictionloss_scale": 0.1,
               "stiffness": 0.0, "springref": "none"},
     "return": {"damping_scale": 1.0, "frictionloss_scale": 1.0,
