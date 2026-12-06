@@ -44,6 +44,8 @@ def _reference_loads(reference_runs: Path, limit: int = 10) -> list[dict[str, An
     import mujoco
 
     rows = []
+    if not reference_runs.is_dir():
+        return rows
     for run in sorted(p for p in reference_runs.iterdir() if p.is_dir())[:limit]:
         spec_path = run / "spec.json"
         object_xml = run / "object.xml"

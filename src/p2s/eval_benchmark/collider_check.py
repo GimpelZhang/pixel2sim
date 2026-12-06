@@ -36,8 +36,8 @@ def _dataset_collision_volume(spec, run_dir: Path) -> float:
     return total
 
 
-CHECK_PARAMS = {"threshold": 0.03, "max_convex_hull": 20,
-                "max_ch_vertex": 64, "resolution": 500, "mcts_iterations": 40}
+CHECK_PARAMS = {"threshold": 0.03, "max_convex_hull": 12,
+                "max_ch_vertex": 64, "resolution": 300, "mcts_iterations": 20}
 
 
 def check_assets(asset_dirs: list[Path],
@@ -58,6 +58,13 @@ def check_assets(asset_dirs: list[Path],
                 mesh = meshes.get(link.name)
                 if mesh is None:
                     continue
+                if len(mesh.faces) > 10_000:
+                    # CoACD on raw scans takes minutes; a 10k pre-decimation
+                    # keeps the volume comparison meaningful and tractable.
+                    try:
+                        mesh = mesh.simplify_quadric_decimation(10_000)
+                    except Exception:
+                        pass
                 hulls, _check = col.decompose_mesh(mesh, params or CHECK_PARAMS)
                 generated += col.merged_volume(hulls)
             dataset = _dataset_collision_volume(spec, run)

@@ -47,3 +47,17 @@
 - 80 个样本共 14,738 个文件（parts/collisions/renders/object.glb 等），约 9.7 GB；
   `p2s data verify` → 80/80。
 - 轻量元数据（1324 资产）约 748 MB；`articulation.json` 约 1.2 MB/个。
+
+## 5. 参考集性能（80 资产）
+
+- 数据集的视觉网格可达数十万三角面，collision hull 也有成百上千个。最初的
+  `mesh.split` 会 deepcopy 纹理（PIL），单资产 export 116 s；改为只保留几何、
+  按需 split、已闭合壳直接跳过、大开口壳走 E 凸包后降到 ~9-11 s。
+- `inspect` 的 Python 边表/并查集对 30 万面网格要 30 s；改成 numpy 边统计 +
+  scipy corner-graph 顶点流形检查后 <2 s。
+- FK 比对原本每个采样点都 `MjModel.from_xml_path`（61 关节资产 671 次）；改为
+  编译一次模型、复用 MjData 后 export 从分钟级降到 ~9 s。
+- 关节扫描只遍历与被移动 Link 相关的对，并把穿透距离查询上限设为 2×容差，
+  参考资产 validate 从 17 s 降到 ~2 s（61 关节资产 27 s）。
+- 数据集碰撞体本身存在 7–8 mm 的装配级重叠；参考资产的 rest_overlap/collision
+  是数据属性，A7 只记录通过率，不为通过而放宽门禁。
