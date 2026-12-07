@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""P5/B4 evaluation: SAM 3 mask IoU and MoGe depth relative error.
+
+    tools/run.sh python tools/phase2_perception_eval.py
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+
+import numpy as np
+
+
+def _load_mask(path: Path) -> np.ndarray:
+    if path.suffix == ".npy":
+        return np.load(path).astype(bool)
+    from PIL import Image
+    return np.asarray(Image.open(path).convert("L")) > 127
+
+
+def evaluate_object(directory: Path) -> dict:
+    evidence = directory / "evidence"
+    gt = directory / "gt"
+    if not (evidence / "mask").is_dir() or not (gt / "mask").is_dir():
+        return {}
+    views = sorted(p.stem for p in (gt / "mask").glob("*.png"))
+    mask_ious, depth_errors = [], []
+    for view in views:
+        pred = _load_mask(evidence / "mask" / f"{view}.npy")
+        target = _load_mask(gt / "mask" / f"{view}.png")
+        union = np.logical_or(pred, target).sum()
+        mask_ious.append(1.0 if union == 0 else
+                         float(np.logical_and(pred, target).sum()) / float(union))
+        pred_d = np.load(evidence / "depth" / f"{view}.npy").astype(float)
+        gt_d = np.load(gt / "depth" / f"{view}.npy").astype(float)
+        valid = target & np.isfinite(gt_d) & (gt_d > 0) & (pred_d > 0)
+        if valid.any():
+            rel = np.abs(pred_d[valid] - gt_d[valid]) / gt_d[valid]
+            depth_errors.append(float(np.median(rel)))
+    return {"object": directory.name,
+            "mask_iou": float(np.mean(mask_ious)) if mask_ious else 0.0,
+            "depth_median_rel_error": float(np.median(depth_errors))
+            if depth_errors else 1.0,
+            "views": len(views)}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", default=None)
+    parser.add_argument("--out", default="docs/phase2/perception_eval.md")
+    args = parser.parse_args()
+    data_root = Path(os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim"))
+    root = Path(args.root) if args.root else data_root / "benchmark_p2"
+    selection = root / "selection.jsonl"
+    rows = [json.loads(line) for line in selection.read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+    results = []
+    for row in rows:
+        result = evaluate_object(root / row["object_id"])
+        if result:
+            results.append(result)
+            print(json.dumps(result), flush=True)
+    mask_ok = sum(1 for r in results if r["mask_iou"] >= 0.90)
+    depth_ok = sum(1 for r in results if r["depth_median_rel_error"] <= 0.10)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["# Phase 2 · 感知前端评估（B4）", "",
+             f"物体数：{len(results)}",
+             f"SAM 3 掩码 IoU ≥ 0.90：**{mask_ok}/{len(results)}**（门槛 ≥ 27/30）",
+             f"MoGe-3 深度相对误差中位数 ≤ 10%：**{depth_ok}/{len(results)}**（门槛 ≥ 27/30）",
+             "",
+             "| object | mask IoU | depth median rel. error |",
+             "| :--- | ---: | ---: |"]
+    for r in results:
+        lines.append(f"| {r['object']} | {r['mask_iou']:.4f} | "
+                     f"{r['depth_median_rel_error']:.4f} |")
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"wrote {out}")
+    return 0 if mask_ok >= 27 and depth_ok >= 27 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
