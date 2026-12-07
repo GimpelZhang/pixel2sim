@@ -52,3 +52,7 @@
 `tools/phase2_draft_benchmark_programs.py` 从 Phase 1 的 `runs/phase1_reference/<id>/spec.json`（Link 局部 +Z 朝上的视觉网格、关节帧）生成初稿：每个 Link 一个 `box`，参数为 1–3 个尺寸（总数控制在 4–20），关节原样复制。30 个草稿均可在宿主环境执行。
 
 每个草稿仍需在容器中执行 `p2s build` / `p2s export` / `p2s parity`，并用真值掩码测初始平均 IoU；低于 0.50 的按 P4 第 4 步修改结构。
+
+## 草稿的已知结构化简
+
+初稿直接复用 Phase 1 导入器的 `spec.json`：Link 名与关节名沿用数据集，但导入器会把 screw 关节拆成「旋转 + 平移」两个 Link（例如 `*_turn__screw_rotation`）。因此部分草稿的 Link 数多于 articulation.json 的计数（选择时按 articulation 计数）。P4 第 4 步会按渲染图与初始 IoU 复核，必要时合并回 articulation 的 Link 划分。
