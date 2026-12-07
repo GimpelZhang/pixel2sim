@@ -7,7 +7,7 @@
 | :--- | :--- | :--- | :--- |
 | S1 无显示光栅化 | **通过**：`RasterizeGLContext` 已弃用并在内部使用 CUDA 上下文；三角形覆盖 16020 px，`sum|grad|=77465`（非零）。 | `tools/spikes/s1_nvdiffrast.py` | |
 | S2 版本组合 | **通过**：torch 2.10.0+cu128、CUDA 12.8、RTX 3090，matmul 正常。 | `tools/spikes/s2_versions.py` | |
-| S3 MoGe-3 | _待运行_ | `tools/spikes/s3_moge.py` | |
+| S3 MoGe-3 | **通过**：768² 图像 11.86 s，峰值显存 3115.8 MB；输出 `depth/intrinsics/mask/normal/points`。 | `tools/spikes/s3_moge.py` | |
 | S4 SAM 3 | _待运行_ | `tools/spikes/s4_sam3.py` | |
 | S5 Blender 渲染 | _待运行_ | `tools/spikes/s5_blender.py` | |
 

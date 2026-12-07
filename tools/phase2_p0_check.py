@@ -105,7 +105,7 @@ def main() -> int:
                 (source / "articulation.json").read_text(encoding="utf-8"))
             bbox = articulation.get("bbox_object")
             if bbox:
-                values = [str(v) for v in (bbox["min"] + bbox["max"])]
+                values = [f"{float(v):.9f}" for v in (bbox["min"] + bbox["max"])]
                 rc, output = run([
                     "/opt/blender/blender", "--background", "--python",
                     "tools/spikes/s5_blender.py", "--",
