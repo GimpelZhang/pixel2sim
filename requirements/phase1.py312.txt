@@ -1,0 +1,15 @@
+# Phase 1 direct dependencies, re-resolved for Python 3.12 inside p2s:phase2.
+# The resolved lock is `requirements/phase2.lock.txt`, produced by
+# `pip freeze` from the built image (P0 step 1).
+mujoco>=4.1,<5
+trimesh>=4.0
+manifold3d>=3.0
+coacd>=1.0
+numpy>=1.26
+scipy>=1.11
+pydantic>=2.5
+pyyaml>=6.0
+huggingface_hub>=0.23
+networkx>=3.0
+pillow>=10.0
+pytest>=8.0

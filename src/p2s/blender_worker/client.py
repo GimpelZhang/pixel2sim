@@ -1,9 +1,15 @@
-"""Host-side Blender client (T4).
+"""Host-side Blender client (Phase 2, P2).
 
-Phase 1 runs one Blender process per request (plan section 2): the program dir
-is mounted read-only at /job, the output dir at /job_out, the request travels
-as JSON, and the client enforces a timeout.  The interface is intentionally
-the same one a resident TCP service would expose in Phase 2.
+The host executes the DSL program with the tensor-side kernels, writes one
+``meshes/twin/<link>.npz`` per Link plus ``spec.json``, then asks Blender only
+to materialize, assign materials, and export OBJ.
+
+Two launch modes:
+
+* ``P2S_BLENDER_BIN`` (or an explicit ``blender_bin``) set -> run that binary
+  directly.  The Phase 2 image sets it to ``/opt/blender/blender``.
+* otherwise -> the Phase 1 Docker image (``p2s-blender:4.2.9``) is used, with
+  the repository's ``src/p2s`` mounted read-only.
 """
 
 from __future__ import annotations
@@ -39,56 +45,104 @@ def _tail(text: str, limit: int = 4000) -> str:
     return text[-limit:] if len(text) > limit else text
 
 
+def _write_twin_meshes(program_path: Path, out_dir: Path) -> tuple[Any, dict[str, Any]]:
+    """Execute the program on the host and write spec.json + twin npz files."""
+    try:
+        import numpy as np
+    except ImportError as exc:  # pragma: no cover - image always has numpy
+        raise BlenderError(f"tensor side unavailable: {exc}") from exc
+
+    from p2s.dsl.twin.scene import evaluate, run_program
+
+    spec = run_program(program_path, None)
+    scene = evaluate(spec, None, base_dir=program_path.parent)
+    spec.to_json(out_dir / "spec.json")
+    twin_dir = out_dir / "meshes" / "twin"
+    twin_dir.mkdir(parents=True, exist_ok=True)
+    names = [link.name for link in scene.links]
+    if names != [link.name for link in spec.links]:
+        raise BlenderError(f"tensor side link mismatch: {names}")
+    for link in scene.links:
+        np.savez(twin_dir / f"{link.name}.npz",
+                 verts=link.verts.detach().cpu().double().numpy(),
+                 faces=link.faces.detach().cpu().long().numpy())
+    return spec, {}
+
+
 def build(program_path: str | Path, out_dir: str | Path,
           image: str = DEFAULT_IMAGE, timeout: float = DEFAULT_TIMEOUT_S,
           repo_root: str | Path | None = None, render_views: bool = False,
-          docker: str = "docker") -> BuildResult:
+          docker: str = "docker", blender_bin: str | None = None) -> BuildResult:
     program_path = Path(program_path).resolve()
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     if not program_path.exists():
         raise BlenderError(f"program not found: {program_path}")
     repo_root = Path(repo_root) if repo_root else Path(__file__).resolve().parents[3]
+    blender_bin = blender_bin or os.environ.get("P2S_BLENDER_BIN") or None
 
+    # 1. Host: tensor-side geometry.
+    spec, _ = _write_twin_meshes(program_path, out_dir)
     job_dir = out_dir / ".blender_job"
     job_dir.mkdir(parents=True, exist_ok=True)
-    request = {"program": f"/job/{program_path.name}", "out": "/job_out",
-               "render_views": render_views}
-    (job_dir / "request.json").write_text(json.dumps(request, indent=2),
-                                          encoding="utf-8")
 
+    entry_py = Path(__file__).with_name("entry.py")
     container_name = f"p2s-blender-{os.getpid()}-{uuid.uuid4().hex[:8]}"
-    cmd = [
-        docker, "run", "--rm", "--name", container_name, "--network", "none",
-        "--user", f"{os.getuid()}:{os.getgid()}",
-        "-e", "HOME=/tmp", "-e", "PYTHONDONTWRITEBYTECODE=1",
-        "-v", f"{repo_root / 'src' / 'p2s'}:/opt/p2s/src/p2s:ro",
-        "-v", f"{program_path.parent}:/job:ro",
-        "-v", f"{out_dir}:/job_out",
-        image,
-        "/opt/blender/blender", "--background", "--python",
-        "/opt/p2s/src/p2s/blender_worker/entry.py", "--",
-        "--request", "/job_out/.blender_job/request.json",
-    ]
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        # SIGKILLing the docker CLI does not stop the container: remove it.
-        subprocess.run([docker, "rm", "-f", container_name],
-                       capture_output=True, text=True)
-        partial = b""
-        for stream in (exc.stdout, exc.stderr):
-            if stream:
-                partial += stream if isinstance(stream, bytes) else stream.encode()
-        raise BlenderError(f"Blender timed out after {timeout:g}s",
-                           _tail(partial.decode("utf-8", "replace"))) from exc
-    except FileNotFoundError as exc:
-        raise BlenderError(f"docker not found: {exc}") from exc
-    finally:
-        # No orphaned containers, even if the CLI was killed by a supervisor.
-        subprocess.run([docker, "rm", "-f", container_name],
-                       capture_output=True, text=True)
+
+    if blender_bin:
+        request = {"mode": "materialize",
+                   "spec": str(out_dir / "spec.json"),
+                   "twin": str(out_dir / "meshes" / "twin"),
+                   "out": str(out_dir),
+                   "render_views": render_views}
+        request_path = job_dir / "request.json"
+        request_path.write_text(json.dumps(request, indent=2), encoding="utf-8")
+        cmd = [blender_bin, "--background", "--python", str(entry_py), "--",
+               "--request", str(request_path)]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise BlenderError(f"Blender timed out after {timeout:g}s",
+                               _tail(str(exc))) from exc
+        except FileNotFoundError as exc:
+            raise BlenderError(f"Blender binary not found: {blender_bin}") from exc
+    else:
+        request = {"mode": "materialize",
+                   "spec": "/job_out/spec.json",
+                   "twin": "/job_out/meshes/twin",
+                   "out": "/job_out",
+                   "render_views": render_views}
+        request_path = job_dir / "request.json"
+        request_path.write_text(json.dumps(request, indent=2), encoding="utf-8")
+        cmd = [
+            docker, "run", "--rm", "--name", container_name, "--network", "none",
+            "--user", f"{os.getuid()}:{os.getgid()}",
+            "-e", "HOME=/tmp", "-e", "PYTHONDONTWRITEBYTECODE=1",
+            "-v", f"{repo_root / 'src' / 'p2s'}:/opt/p2s/src/p2s:ro",
+            "-v", f"{out_dir}:/job_out",
+            image,
+            "/opt/blender/blender", "--background", "--python",
+            "/opt/p2s/src/p2s/blender_worker/entry.py", "--",
+            "--request", "/job_out/.blender_job/request.json",
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            subprocess.run([docker, "rm", "-f", container_name],
+                           capture_output=True, text=True)
+            partial = b""
+            for stream in (exc.stdout, exc.stderr):
+                if stream:
+                    partial += stream if isinstance(stream, bytes) else stream.encode()
+            raise BlenderError(f"Blender timed out after {timeout:g}s",
+                               _tail(partial.decode("utf-8", "replace"))) from exc
+        except FileNotFoundError as exc:
+            raise BlenderError(f"docker not found: {exc}") from exc
+        finally:
+            subprocess.run([docker, "rm", "-f", container_name],
+                           capture_output=True, text=True)
 
     log = (proc.stdout or "") + (proc.stderr or "")
     result_path = out_dir / "result.json"
@@ -100,7 +154,7 @@ def build(program_path: str | Path, out_dir: str | Path,
             payload = {}
     if proc.returncode != 0 or not payload.get("ok"):
         raise BlenderError(
-            f"Blender build failed (exit {proc.returncode}): "
+            f"Blender materialization failed (exit {proc.returncode}): "
             f"{payload.get('error', 'no result.json')}", _tail(log))
     spec_path = out_dir / "spec.json"
     if not spec_path.exists():

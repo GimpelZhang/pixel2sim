@@ -23,9 +23,25 @@ Example (tests/fixtures/positive/drawer_cabinet/program.py)::
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Iterator, Mapping, Sequence
 
 from p2s.dsl.spec import AssetSpec, Joint, Link, Mimic, Pose, Solid
+
+#: When set, `Program.param` returns the supplied value (a differentiable
+#: scalar tensor during fitting) instead of the declared initial scalar.
+ACTIVE_VALUES: ContextVar[Mapping[str, Any] | None] = ContextVar(
+    "p2s_active_param_values", default=None)
+
+
+@contextmanager
+def parameter_values(values: Mapping[str, Any] | None) -> Iterator[None]:
+    token = ACTIVE_VALUES.set(values)
+    try:
+        yield
+    finally:
+        ACTIVE_VALUES.reset(token)
 
 
 class LinkBuilder:
@@ -163,11 +179,23 @@ class Program:
         return joint
 
     # -- metadata --------------------------------------------------------
-    def param(self, name: str, value: Any, source: str = "measured",
-              note: str = "") -> "Program":
-        """Register a named constant (theta) and where it came from."""
-        self._spec.params[name] = {"value": value, "source": source, "note": note}
-        return self
+    def param(self, name: str, value: Any, bounds: Sequence[float] | None = None,
+              source: str = "measured", note: str = "") -> Any:
+        """Declare a fitted constant and return its value for this execution.
+
+        Without an active parameter context the declared initial value is
+        returned (numeric programs, Blender materialization).  During a tensor
+        evaluation the context supplies a differentiable scalar instead.
+        `bounds` is the optional search interval; P7 derives one when absent.
+        """
+        meta: dict[str, Any] = {"value": value, "source": source, "note": note}
+        if bounds is not None:
+            meta["bounds"] = tuple(float(b) for b in bounds)
+        self._spec.params[name] = meta
+        active = ACTIVE_VALUES.get()
+        if active is not None and name in active:
+            return active[name]
+        return value
 
     def material(self, name: str, **properties: Any) -> "Program":
         self._spec.materials[name] = dict(properties)

@@ -1,0 +1,104 @@
+"""SAM 3 worker: run in a fresh process so its GPU memory is released (P5).
+
+    python -m p2s.perception.sam3_worker --request request.json
+
+Request::
+
+    {"checkpoint": "/mnt/E/.../sam3.pt", "device": "cuda",
+     "confidence": 0.5, "out": "<dir>/tmp_sam3",
+     "views": [{"name": "front", "image": "rgb/front.png",
+                "object_prompt": "Acoustic guitar",
+                "part_prompts": {"body": "the body"},
+                "box_prompt": [cx, cy, w, h] | null,
+                "part_boxes": {"body": [cx, cy, w, h] | null}}]}
+
+Writes ``<out>/<view>/object.npy``, ``<out>/<view>/parts/<link>.npy`` and
+``result.json``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+
+def _best_mask(state) -> tuple[np.ndarray | None, float]:
+    masks = state.get("masks")
+    scores = state.get("scores")
+    if masks is None or len(masks) == 0:
+        return None, 0.0
+    scores_np = np.asarray(scores.detach().cpu(), dtype=float)
+    best = int(scores_np.argmax())
+    mask = masks[best][0].detach().cpu().numpy().astype(bool)
+    return mask, float(scores_np[best])
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--request", required=True)
+    args = parser.parse_args()
+    request = json.loads(Path(args.request).read_text(encoding="utf-8"))
+    out = Path(request["out"])
+    out.mkdir(parents=True, exist_ok=True)
+
+    import torch
+    from PIL import Image
+    from sam3.model_builder import build_sam3_image_model
+    from sam3.model.sam3_image_processor import Sam3Processor
+
+    device = request.get("device", "cuda" if torch.cuda.is_available() else "cpu")
+    model = build_sam3_image_model(
+        checkpoint_path=request["checkpoint"], load_from_HF=False, device=device,
+        eval_mode=True, enable_segmentation=True, enable_inst_interactivity=False)
+    processor = Sam3Processor(model, device=device,
+                              confidence_threshold=float(request.get("confidence", 0.5)))
+
+    diagnostics = {}
+    for view in request["views"]:
+        name = view["name"]
+        image = Image.open(view["image"]).convert("RGB")
+        state = processor.set_image(image)
+        diagnostics[name] = {}
+
+        def run(prompt: str | None, box: list[float] | None, key: str) -> np.ndarray | None:
+            processor.reset_all_prompts(state)
+            if prompt:
+                state_out = processor.set_text_prompt(prompt=prompt, state=state)
+                mask, score = _best_mask(state_out)
+                if mask is not None:
+                    diagnostics[name][key] = {"method": "text", "score": score}
+                    return mask
+            if box is not None:
+                state_out = processor.add_geometric_prompt(box=box, label=True, state=state)
+                mask, score = _best_mask(state_out)
+                if mask is not None:
+                    diagnostics[name][key] = {"method": "box", "score": score}
+                    return mask
+            diagnostics[name][key] = {"method": None, "score": 0.0}
+            return None
+
+        def save(mask: np.ndarray | None, path: Path) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if mask is None:
+                mask = np.zeros((image.height, image.width), dtype=bool)
+            np.save(path, mask)
+
+        save(run(view.get("object_prompt"), view.get("box_prompt"), "object"),
+             out / name / "object.npy")
+        for link, prompt in (view.get("part_prompts") or {}).items():
+            box = (view.get("part_boxes") or {}).get(link)
+            save(run(prompt, box, f"part:{link}"),
+                 out / name / "parts" / f"{link}.npy")
+
+    (out / "result.json").write_text(
+        json.dumps({"ok": True, "diagnostics": diagnostics}, indent=2) + "\n",
+        encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

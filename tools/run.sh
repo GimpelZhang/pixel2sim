@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Run a command inside the Phase 2 container (`p2s:phase2`).
+#
+#   tools/run.sh pytest -q
+#   tools/run.sh p2s --version
+#
+# The repository is mounted at /workspace and /mnt/E at /mnt/E.  The
+# container has no network by default (plan section 4); pass
+# P2S_RUN_NETWORK=host only when a build/download step genuinely needs it.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+IMAGE="${P2S_IMAGE:-p2s:phase2}"
+DATA_ROOT="${P2S_DATA_ROOT:-/mnt/E/pixel2sim}"
+CACHE_ROOT="${P2S_CACHE_ROOT:-$DATA_ROOT/cache}"
+HOME_DIR="$CACHE_ROOT/home"
+TORCH_EXT="$CACHE_ROOT/torch_extensions"
+
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+    echo "tools/run.sh: image '$IMAGE' not found; build it with docker/Dockerfile" >&2
+    exit 2
+fi
+if [ "$#" -eq 0 ]; then
+    echo "usage: tools/run.sh <command> [args...]" >&2
+    exit 2
+fi
+
+mkdir -p "$HOME_DIR" "$TORCH_EXT"
+
+NETWORK_ARGS=(--network none)
+if [ -n "${P2S_RUN_NETWORK:-}" ]; then
+    NETWORK_ARGS=(--network "$P2S_RUN_NETWORK")
+fi
+
+exec docker run --rm -i \
+    --gpus all \
+    "${NETWORK_ARGS[@]}" \
+    --shm-size=8g \
+    --user "$(id -u):$(id -g)" \
+    -e HOME="$HOME_DIR" \
+    -e HF_HOME=/mnt/E/E_cache/hf \
+    -e HF_HUB_CACHE=/mnt/E/E_cache/hf/hub \
+    -e TORCH_EXTENSIONS_DIR="$TORCH_EXT" \
+    -e PYTHONPATH=/workspace/src \
+    -e P2S_REPO_ROOT=/workspace \
+    -e P2S_DATA_ROOT=/mnt/E/pixel2sim \
+    -e P2S_BLENDER_BIN=/opt/blender/blender \
+    -e NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics \
+    -v "$REPO_ROOT":/workspace \
+    -v /mnt/E:/mnt/E \
+    -w /workspace \
+    "$IMAGE" "$@"

@@ -1,0 +1,168 @@
+"""`p2s perceive`: SAM 3 masks + MoGe-3 depth + scale alignment (P5)."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from p2s.eval_benchmark.p2.cameras import project
+from p2s.perception.align import align_scales
+from p2s.perception.evidence import write_evidence
+from p2s.perception.workers import PerceptionError, run_moge, run_sam3
+
+
+def _default(path: str) -> Path:
+    root = Path(os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim"))
+    return root / path
+
+
+def _link_bboxes(object_dir: Path, articulation: dict[str, Any]) -> dict[str, Any]:
+    import trimesh
+
+    out = {}
+    for link in articulation.get("links", []):
+        mesh = link.get("mesh")
+        matrix = link.get("world_from_link_at_rest")
+        if not mesh or matrix is None:
+            continue
+        try:
+            geom = trimesh.load(object_dir / mesh, force="mesh", process=False)
+        except Exception:
+            continue
+        verts = np.asarray(geom.vertices, dtype=float)
+        m = np.asarray(matrix, dtype=float)
+        world = verts @ m[:3, :3].T + m[:3, 3]
+        out[link["name"]] = {"min": world.min(axis=0).tolist(),
+                             "max": world.max(axis=0).tolist()}
+    return out
+
+
+def _box_prompt(bbox: dict[str, Any], view: dict[str, Any],
+                width: int, height: int) -> list[float] | None:
+    lo = np.asarray(bbox["min"], dtype=float)
+    hi = np.asarray(bbox["max"], dtype=float)
+    corners = np.array([[x, y, z] for x in (lo[0], hi[0])
+                        for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    uv, z = project(corners, view)
+    if np.any(z <= 1e-6):
+        return None
+    u0, u1 = float(uv[:, 0].min()), float(uv[:, 0].max())
+    v0, v1 = float(uv[:, 1].min()), float(uv[:, 1].max())
+    x0, x1 = max(u0 / width, 0.0), min(u1 / width, 1.0)
+    y0, y1 = max(v0 / height, 0.0), min(v1 / height, 1.0)
+    if x1 - x0 < 1e-3 or y1 - y0 < 1e-3:
+        return None
+    return [(x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0]
+
+
+def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
+             sam3_checkpoint: str | Path | None = None,
+             moge_checkpoint: str | Path | None = None,
+             device: str = "cuda", confidence: float = 0.5,
+             timeout: float = 1800.0) -> dict[str, Any]:
+    source = Path(object_dir)
+    out = Path(out_dir) if out_dir else source / "evidence"
+    cameras = json.loads((source / "cameras.json").read_text(encoding="utf-8"))
+    meta = json.loads((source / "meta.json").read_text(encoding="utf-8")) \
+        if (source / "meta.json").exists() else {}
+    articulation = json.loads((source / "articulation.json").read_text(encoding="utf-8"))
+    width, height = int(cameras["resolution"][0]), int(cameras["resolution"][1])
+
+    sam3_ckpt = Path(sam3_checkpoint) if sam3_checkpoint else _default("models/sam3/sam3.pt")
+    moge_ckpt = Path(moge_checkpoint) if moge_checkpoint else _default("models/moge-3-vitl/model.pt")
+    for path, label in ((sam3_ckpt, "SAM 3"), (moge_ckpt, "MoGe-3")):
+        if not path.exists():
+            raise PerceptionError(f"{label} checkpoint missing: {path}")
+
+    category_name = meta.get("category_name") or meta.get("category") or \
+        articulation.get("category", source.name)
+    link_boxes = _link_bboxes(source, articulation)
+    object_bbox = articulation.get("bbox_object")
+    link_names = [link["name"] for link in articulation.get("links", [])]
+
+    sam_views = []
+    for view in cameras["views"]:
+        name = view["name"]
+        image = source / "rgb" / f"{name}.png"
+        if not image.exists():
+            raise PerceptionError(f"missing render: {image}")
+        part_prompts = {link: f"the {link.replace('_', ' ')}" for link in link_names}
+        part_boxes = {link: _box_prompt(box, view, width, height)
+                      for link, box in link_boxes.items()}
+        sam_views.append({
+            "name": name, "image": str(image.resolve()),
+            "object_prompt": category_name,
+            "part_prompts": part_prompts,
+            "box_prompt": _box_prompt(object_bbox, view, width, height)
+            if object_bbox else None,
+            "part_boxes": part_boxes,
+        })
+    moge_views = []
+    for view in cameras["views"]:
+        k = np.asarray(view["K"], dtype=float)
+        fov_x = 2.0 * np.degrees(np.arctan(width / (2.0 * k[0, 0])))
+        moge_views.append({"name": view["name"],
+                           "image": str((source / "rgb" / f"{view['name']}.png").resolve()),
+                           "fov_x_deg": float(fov_x)})
+
+    with tempfile.TemporaryDirectory(prefix="p2s_sam3_") as sam_tmp, \
+            tempfile.TemporaryDirectory(prefix="p2s_moge_") as moge_tmp:
+        sam_result = run_sam3({
+            "checkpoint": str(sam3_ckpt), "device": device,
+            "confidence": confidence, "out": sam_tmp, "views": sam_views,
+        }, timeout=timeout)
+        moge_result = run_moge({
+            "checkpoint": str(moge_ckpt), "device": device,
+            "out": moge_tmp, "views": moge_views,
+        }, timeout=timeout)
+
+        object_masks = {name: np.load(Path(sam_tmp) / name / "object.npy").astype(bool)
+                        for name in (v["name"] for v in sam_views)}
+        part_masks = {}
+        for link in link_names:
+            per_view = {}
+            for view in sam_views:
+                path = Path(sam_tmp) / view["name"] / "parts" / f"{link}.npy"
+                if path.exists():
+                    per_view[view["name"]] = np.load(path).astype(bool)
+            part_masks[link] = per_view
+        raw_depths = {name: np.load(Path(moge_tmp) / "depth" / f"{name}.npy")
+                      for name in (v["name"] for v in moge_views)}
+        valid = {name: np.load(Path(moge_tmp) / "valid" / f"{name}.npy")
+                 for name in (v["name"] for v in moge_views)}
+
+    alignment = align_scales(raw_depths, cameras["views"], object_masks)
+    depths = {}
+    for view in cameras["views"]:
+        name = view["name"]
+        scale = alignment["scales"][name]
+        keep = object_masks[name] & valid[name] & (raw_depths[name] > 0)
+        depths[name] = np.where(keep, raw_depths[name] * scale, 0.0).astype(np.float32)
+
+    missing = {link: sorted(name for name, mask in per.items() if mask.sum() == 0)
+               for link, per in part_masks.items()}
+    missing = {k: v for k, v in missing.items() if v}
+    meta_out = {
+        "category_name": category_name,
+        "sam3_checkpoint": str(sam3_ckpt),
+        "moge_checkpoint": str(moge_ckpt),
+        "sam3_confidence": confidence,
+        "alignment_scales": alignment["scales"],
+        "alignment_pairs": alignment["pairs"],
+        "missing_part_masks": missing,
+        "sam3_diagnostics": sam_result.get("diagnostics", {}),
+        "moge_diagnostics": moge_result.get("diagnostics", {}),
+    }
+    write_evidence(out, object_masks, part_masks, depths, raw_depths, meta_out)
+    return {"object_dir": str(source), "evidence": str(out),
+            "scales": alignment["scales"], "missing_part_masks": missing,
+            "views": len(cameras["views"])}
+
+
+def default_checkpoints() -> tuple[Path, Path]:
+    return _default("models/sam3/sam3.pt"), _default("models/moge-3-vitl/model.pt")

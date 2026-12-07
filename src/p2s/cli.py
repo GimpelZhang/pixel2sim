@@ -151,6 +151,88 @@ def cmd_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_benchmark_select(args: argparse.Namespace) -> int:
+    from p2s.eval_benchmark.p2.select import select_objects, write_manifest
+
+    result = select_objects(data_root=args.data_root, n=args.n, seed=args.seed)
+    path = write_manifest(result, args.out)
+    if args.json:
+        _print(result)
+    else:
+        cov = result["coverage"]
+        print(f"selected {cov['selected']} objects -> {path}")
+        print(f"  domains={cov['domains']} prismatic={cov['prismatic_objects']} "
+              f"revolute={cov['revolute_objects']} no_joint={cov['no_joint_objects']} "
+              f"candidates={cov['candidates']}")
+        print(f"  criteria: {result['criteria_met']}")
+    return 0 if all(result["criteria_met"].values()) else 1
+
+
+def cmd_benchmark_render(args: argparse.Namespace) -> int:
+    import os
+    from p2s.eval_benchmark.p2.render import RenderError, render_benchmark, render_dev
+
+    source = Path(args.source)
+    data_root = Path(os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim"))
+    dev = (source / "program.py").exists() and not (source / "articulation.json").exists()
+    out = Path(args.out) if args.out else (
+        data_root / "benchmark_p2" / ("dev" / source.name if dev else source.name))
+    try:
+        if dev:
+            result = render_dev(source, out, resolution=args.resolution,
+                                timeout=args.timeout)
+        else:
+            result = render_benchmark(source, out, resolution=args.resolution,
+                                      samples=args.samples, timeout=args.timeout)
+    except RenderError as exc:
+        print(f"render failed: {exc}", file=sys.stderr)
+        return 2
+    print(f"rendered {result['object_id']} -> {result['out']}")
+    return 0
+
+
+def cmd_perceive(args: argparse.Namespace) -> int:
+    from p2s.perception.pipeline import PerceptionError, perceive
+
+    try:
+        result = perceive(args.object_dir, out_dir=args.out,
+                          sam3_checkpoint=args.sam3_checkpoint,
+                          moge_checkpoint=args.moge_checkpoint,
+                          device=args.device, confidence=args.confidence,
+                          timeout=args.timeout)
+    except PerceptionError as exc:
+        print(f"perceive failed: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        _print(result)
+    else:
+        print(f"perceived {result['object_dir']} -> {result['evidence']}")
+        print(f"  scales: { {k: round(v, 4) for k, v in result['scales'].items()} }")
+        if result["missing_part_masks"]:
+            print(f"  missing part masks: {result['missing_part_masks']}")
+    return 0
+
+
+def cmd_parity(args: argparse.Namespace) -> int:
+    from p2s.eval_benchmark.p2.parity import run_parity
+
+    try:
+        result = run_parity(args.run_dir, cameras_path=args.cameras,
+                            resolution=args.resolution)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"parity failed: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        _print(result)
+    else:
+        print(f"{result['asset_id']}: bbox_diff={result['bbox_diff_mm']} mm "
+              f"mean_iou={result['mean_iou']:.4f} "
+              f"{'PASS' if result['passed'] else 'FAIL'}")
+        for name, value in result["iou_per_view"].items():
+            print(f"  {name}: {value:.4f}")
+    return 0 if result["passed"] else 1
+
+
 # --------------------------------------------------------------------------
 # export
 # --------------------------------------------------------------------------
@@ -421,6 +503,45 @@ def build_parser() -> argparse.ArgumentParser:
     bld.add_argument("--image", default="p2s-blender:4.2.9")
     bld.add_argument("--render", action="store_true")
     bld.set_defaults(func=cmd_build)
+
+    bench = sub.add_parser("benchmark", help="Phase 2 benchmark set operations")
+    bsub = bench.add_subparsers(dest="bench_cmd", required=True)
+    sel = bsub.add_parser("select", help="select the 30 benchmark objects")
+    sel.add_argument("--n", type=int, default=30)
+    sel.add_argument("--seed", type=int, default=0)
+    sel.add_argument("--out", required=True)
+    sel.add_argument("--data-root", default=None)
+    sel.add_argument("--json", action="store_true")
+    sel.set_defaults(func=cmd_benchmark_select)
+
+    ren = bsub.add_parser("render", help="render 4 views + masks/depth")
+    ren.add_argument("source", help="dataset object dir or dev program dir")
+    ren.add_argument("--out", default=None)
+    ren.add_argument("--resolution", type=int, default=768)
+    ren.add_argument("--samples", type=int, default=32)
+    ren.add_argument("--timeout", type=float, default=1800.0)
+    ren.set_defaults(func=cmd_benchmark_render)
+
+    per = sub.add_parser("perceive",
+                         help="SAM 3 masks + MoGe-3 depth + scale alignment")
+    per.add_argument("object_dir")
+    per.add_argument("--out", default=None)
+    per.add_argument("--sam3-checkpoint", default=None)
+    per.add_argument("--moge-checkpoint", default=None)
+    per.add_argument("--device", default="cuda")
+    per.add_argument("--confidence", type=float, default=0.5)
+    per.add_argument("--timeout", type=float, default=1800.0)
+    per.add_argument("--json", action="store_true")
+    per.set_defaults(func=cmd_perceive)
+
+    par = sub.add_parser("parity",
+                         help="tensor-side mesh vs Blender OBJ (P2/B3)")
+    par.add_argument("run_dir")
+    par.add_argument("--cameras", default=None,
+                     help="cameras.json; generated from the bbox when omitted")
+    par.add_argument("--resolution", type=int, default=256)
+    par.add_argument("--json", action="store_true")
+    par.set_defaults(func=cmd_parity)
 
     val = sub.add_parser("validate", help="run all gates and write report.json")
     val.add_argument("run_dir")

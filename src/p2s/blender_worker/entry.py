@@ -1,15 +1,20 @@
-"""Blender entry point: execute a DSL program and export link meshes (T4).
+"""Blender entry point: materialize precomputed tensor-side meshes (P2).
 
 Invoked as:
 
-    blender --background --python entry.py -- --request /job_out/request.json
+    blender --background --python entry.py -- --request /job_out/.blender_job/request.json
 
-The request JSON is::
+The host has already executed the program with the tensor-side kernels.  The
+request JSON is::
 
-    {"program": "/job/program.py", "out": "/job_out", "render_views": false}
+    {"mode": "materialize",
+     "spec": "<out>/spec.json",
+     "twin": "<out>/meshes/twin",
+     "out": "<out>",
+     "render_views": false}
 
-Writes ``spec.json``, ``meshes/visual/<link>.obj`` and ``result.json`` into the
-output directory, and exits non-zero on any error.
+Writes ``meshes/visual/<link>.obj`` and ``result.json``; exits non-zero on any
+error.  Blender never runs the DSL program or computes geometry.
 """
 
 from __future__ import annotations
@@ -46,31 +51,22 @@ def main(argv: list[str] | None = None) -> int:
 
     request = json.loads(request_path.read_text(encoding="utf-8"))
     out_dir = Path(request["out"])
-    program = Path(request["program"])
     out_dir.mkdir(parents=True, exist_ok=True)
     try:
-        if not program.exists():
-            raise FileNotFoundError(f"program not found: {program}")
-        sys.path.insert(0, str(program.parent))
-        import runpy
-        namespace = runpy.run_path(str(program), run_name="__p2s_program__")
-
-        from p2s.dsl import Program
-        programs = [value for value in namespace.values()
-                    if isinstance(value, Program)]
-        if not programs:
-            raise RuntimeError("program does not define a p2s.dsl.Program instance")
-        program_obj = programs[-1]
-        spec = program_obj.spec if getattr(program_obj, "_built", False) else program_obj.build()
-
+        mode = request.get("mode")
+        if mode != "materialize":
+            raise ValueError(f"unsupported request mode {mode!r}; Phase 2 only "
+                             f"materializes precomputed tensor meshes")
+        from p2s.dsl.spec import AssetSpec
         from p2s.dsl import blender_impl
-        stats = blender_impl.build_asset(
-            spec, out_dir, base_dir=program.parent,
+
+        spec = AssetSpec.from_json(request["spec"])
+        stats = blender_impl.materialize_asset(
+            spec, request["twin"], out_dir,
             render_views=bool(request.get("render_views", False)))
-        spec.to_json(out_dir / "spec.json")
         _write_result(out_dir, {"ok": True, "asset_id": spec.asset_id,
                                 "links": stats})
-        print(f"entry.py: built {spec.asset_id} ({len(spec.links)} links)")
+        print(f"entry.py: materialized {spec.asset_id} ({len(spec.links)} links)")
         return 0
     except Exception as exc:  # noqa: BLE001 - report everything to the host
         tb = traceback.format_exc()

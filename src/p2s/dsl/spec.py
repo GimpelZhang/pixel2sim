@@ -42,17 +42,33 @@ class SpecError(ValueError):
     """Raised when an AssetSpec violates the schema."""
 
 
-def _vec(value: Sequence[float], n: int, name: str) -> tuple[float, ...]:
-    try:
-        out = tuple(float(v) for v in value)
-    except (TypeError, ValueError) as exc:
-        raise SpecError(f"{name} must be numeric, got {value!r}") from exc
-    if len(out) != n:
-        raise SpecError(f"{name} needs {n} numbers, got {len(out)}")
-    return out
+def _is_symbolic(value: Any) -> bool:
+    """A scalar tensor from the Phase 2 twin evaluator (no torch import here)."""
+    return hasattr(value, "detach") and hasattr(value, "shape") and not isinstance(
+        value, (str, bytes))
 
 
-def _positive(value: float, name: str, allow_zero: bool = False) -> float:
+def _vec(value: Sequence[float], n: int, name: str) -> tuple[Any, ...]:
+    items = list(value)
+    if len(items) != n:
+        raise SpecError(f"{name} needs {n} numbers, got {len(items)}")
+    out: list[Any] = []
+    for v in items:
+        if _is_symbolic(v):
+            out.append(v)
+        else:
+            try:
+                out.append(float(v))
+            except (TypeError, ValueError) as exc:
+                raise SpecError(f"{name} must be numeric, got {value!r}") from exc
+    return tuple(out)
+
+
+def _positive(value: Any, name: str, allow_zero: bool = False) -> Any:
+    if _is_symbolic(value):
+        # Range checks on fitted values happen on the numeric path only; the
+        # optimizer keeps tensors inside their declared bounds.
+        return value
     value = float(value)
     if value < 0 or (value == 0 and not allow_zero):
         raise SpecError(f"{name} must be {'non-negative' if allow_zero else 'positive'}, "
@@ -101,8 +117,9 @@ class Solid:
         elif self.primitive == "rounded_box":
             size = self._size(p["size"])
             radius = _positive(p["radius"], "rounded_box.radius", allow_zero=True)
-            if radius > min(size) / 2 + 1e-12:
-                raise SpecError("rounded_box.radius exceeds half the smallest size")
+            if not (_is_symbolic(radius) or any(_is_symbolic(v) for v in size)):
+                if radius > min(size) / 2 + 1e-12:
+                    raise SpecError("rounded_box.radius exceeds half the smallest size")
         elif self.primitive == "cylinder":
             _positive(p["radius"], "cylinder.radius")
             _positive(p["height"], "cylinder.height")
@@ -119,9 +136,10 @@ class Solid:
                 raise SpecError("revolve.profile needs at least 2 points")
             for pt in prof:
                 _vec(pt, 2, "revolve.profile[]")
-                if float(pt[0]) < 0:
+                if not _is_symbolic(pt[0]) and float(pt[0]) < 0:
                     raise SpecError("revolve.profile radius must be non-negative")
-            if not 0 < float(p.get("angle_deg", 360.0)) <= 360:
+            angle = p.get("angle_deg", 360.0)
+            if not _is_symbolic(angle) and not 0 < float(angle) <= 360:
                 raise SpecError("revolve.angle_deg must be in (0, 360]")
         elif self.primitive == "loft":
             if len(p["profiles"]) < 2:
@@ -440,6 +458,8 @@ def _jsonable(value: Any) -> Any:
         return [_jsonable(v) for v in value]
     if isinstance(value, Path):
         return str(value)
+    if _is_symbolic(value):
+        return float(value.detach().cpu())
     return value
 
 

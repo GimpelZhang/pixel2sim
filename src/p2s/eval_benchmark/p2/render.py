@@ -1,0 +1,107 @@
+"""Host orchestration for P3 benchmark / dev renders."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import shutil
+import subprocess
+import uuid
+from pathlib import Path
+from typing import Any
+
+from p2s.eval_benchmark.p2.cameras import cameras_for_bbox, save_cameras
+
+DEFAULT_TIMEOUT_S = 1800.0
+
+
+class RenderError(RuntimeError):
+    pass
+
+
+def _blender_bin() -> str | None:
+    return os.environ.get("P2S_BLENDER_BIN") or None
+
+
+def _run_render(request: dict[str, Any], out_dir: Path, timeout: float,
+                cwd: Path | None = None) -> dict[str, Any]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    job_dir = out_dir / ".render_job"
+    job_dir.mkdir(parents=True, exist_ok=True)
+    request_path = job_dir / "request.json"
+    request_path.write_text(json.dumps(request, indent=2), encoding="utf-8")
+    blender_bin = _blender_bin()
+    if not blender_bin:
+        raise RenderError("P2S_BLENDER_BIN is not set; P3 renders require the "
+                          "Phase 2 image (Blender installed locally)")
+    entry = Path(__file__).resolve().parents[2] / "blender_worker" / "render_entry.py"
+    cmd = [blender_bin, "--background", "--python", str(entry), "--",
+           "--request", str(request_path)]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                          cwd=str(cwd) if cwd else None)
+    result_path = out_dir / "result.json"
+    payload = json.loads(result_path.read_text(encoding="utf-8")) if result_path.exists() else {}
+    if proc.returncode != 0 or not payload.get("ok"):
+        tail = ((proc.stdout or "") + (proc.stderr or ""))[-4000:]
+        raise RenderError(f"Blender render failed: {payload.get('error', 'no result')}\n{tail}")
+    return payload
+
+
+def render_benchmark(source_dir: str | Path, out_dir: str | Path,
+                     resolution: int = 768, samples: int = 32,
+                     timeout: float = DEFAULT_TIMEOUT_S) -> dict[str, Any]:
+    source = Path(source_dir)
+    out = Path(out_dir)
+    articulation = json.loads((source / "articulation.json").read_text(encoding="utf-8"))
+    links = []
+    for link in articulation["links"]:
+        mesh = link.get("mesh")
+        if not mesh:
+            raise RenderError(f"link {link['name']} has no mesh path")
+        links.append({"name": link["name"],
+                      "meshes": [str((source / mesh).resolve())],
+                      "matrix": link.get("world_from_link_at_rest")})
+    bbox = articulation.get("bbox_object")
+    if not bbox:
+        raise RenderError("articulation.json lacks bbox_object")
+    cameras = cameras_for_bbox(bbox["min"], bbox["max"], resolution=resolution)
+    save_cameras(cameras, out / "cameras.json")
+    request = {"mode": "render", "out": str(out.resolve()),
+               "cameras": str((out / "cameras.json").resolve()),
+               "links": links, "render_rgb": True, "samples": samples}
+    payload = _run_render(request, out, timeout)
+    return {"object_id": source.name, "out": str(out), "result": payload}
+
+
+def render_dev(program_dir: str | Path, out_dir: str | Path,
+               resolution: int = 768, timeout: float = DEFAULT_TIMEOUT_S) -> dict[str, Any]:
+    from p2s.blender_worker.client import build
+    from p2s.dsl.twin.scene import TwinProgram
+
+    source = Path(program_dir)
+    out = Path(out_dir)
+    program = source / "program.py"
+    if not program.exists():
+        program = source
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(program, out / "program.py")
+
+    build_dir = out / ".build"
+    build(program, build_dir, timeout=timeout)
+    scene = TwinProgram(program).evaluate()
+    lo, hi = scene.bbox()
+    cameras = cameras_for_bbox(lo.cpu().tolist(), hi.cpu().tolist(),
+                               resolution=resolution)
+    save_cameras(cameras, out / "cameras.json")
+    links = []
+    for link in scene.links:
+        links.append({"name": link.name,
+                      "obj": str((build_dir / "meshes" / "visual" /
+                                  f"{link.name}.obj").resolve()),
+                      "matrix": link.pose.detach().cpu().tolist()})
+    request = {"mode": "render", "out": str(out.resolve()),
+               "cameras": str((out / "cameras.json").resolve()),
+               "links": links, "render_rgb": False, "samples": 1}
+    payload = _run_render(request, out, timeout)
+    return {"object_id": program.stem, "out": str(out), "result": payload}
