@@ -35,8 +35,17 @@ def initial_iou(program: Path, cameras_path: Path, gt_root: Path,
     scene = TwinProgram(program).evaluate()
     cameras = json.loads(cameras_path.read_text(encoding="utf-8"))
     views = cameras["views"]
+    origin = cameras.get("resolution", [size, size])
+    sx, sy = size / float(origin[0]), size / float(origin[1])
     values = []
     for view in views:
+        view = dict(view)
+        k = np.asarray(view["K"], dtype=float).copy()
+        k[0, 0] *= sx
+        k[0, 2] *= sx
+        k[1, 1] *= sy
+        k[1, 2] *= sy
+        view["K"] = k.tolist()
         name = view["name"]
         verts = np.concatenate([link.world_verts().detach().cpu().numpy()
                                 for link in scene.links], axis=0)
