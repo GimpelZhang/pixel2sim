@@ -108,19 +108,20 @@ def rasterize(scenes: TwinScene | Sequence[TwinScene],
     ctx = get_context(device)
 
     alphas, depths, link_masks = [], [], []
-    tri = batch_scene[0].faces().to(dtype=torch.int32, device=verts.device)
+    tri = batch_scene[0].faces().to(dtype=torch.int32, device=verts.device).contiguous()
     for view in cameras:
         view = dict(view)
         view["_height"], view["_width"] = height, width
-        pos = _clip_positions(verts, view)
+        pos = _clip_positions(verts, view).contiguous()
         rast, _ = dr.rasterize(ctx, pos, tri, (height, width))
-        cam = verts @ torch.tensor(view["T_world_to_cam"], dtype=verts.dtype,
-                                   device=verts.device)[:3, :3].transpose(0, 1) \
-            + torch.tensor(view["T_world_to_cam"], dtype=verts.dtype,
-                           device=verts.device)[:3, 3]
-        depth = dr.interpolate(cam[..., 2:3], rast, tri)[0][..., 0]
-        ids = dr.interpolate(link_ids.to(verts.device).float()[:, None], rast, tri)[0][..., 0]
-        covered = (rast[..., 3:4] > 0).to(verts.dtype)
+        transform = torch.tensor(view["T_world_to_cam"], dtype=verts.dtype,
+                                 device=verts.device)
+        cam = (verts @ transform[:3, :3].transpose(0, 1)
+               + transform[:3, 3]).contiguous()
+        depth = dr.interpolate(cam[..., 2:3].contiguous(), rast, tri)[0][..., 0]
+        ids = dr.interpolate(link_ids.to(verts.device).float()[:, None].contiguous(),
+                             rast, tri)[0][..., 0]
+        covered = (rast[..., 3:4] > 0).to(verts.dtype).contiguous()
         alpha = dr.antialias(covered, rast, pos, tri)
         masks = []
         for index in range(len(names)):

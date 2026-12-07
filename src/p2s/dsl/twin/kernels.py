@@ -69,6 +69,8 @@ def _points3(points: Sequence[Sequence[Any]],
 def _detach_np(value: Any) -> np.ndarray:
     if isinstance(value, torch.Tensor):
         return value.detach().cpu().double().numpy()
+    if isinstance(value, (list, tuple)):
+        return np.asarray([_detach_np(v) for v in value], dtype=float)
     return np.asarray(value, dtype=float)
 
 
@@ -356,9 +358,11 @@ def _cap_triangles(rings: Sequence[np.ndarray], key: tuple) -> torch.Tensor:
         keep = []
         for simplex in tri.simplices:
             tri_pts = points[simplex]
-            samples = [tri_pts.mean(axis=0)]
-            for a, b in ((0, 1), (1, 2), (2, 0)):
-                samples.append(0.5 * (tri_pts[a] + tri_pts[b]))
+            centroid = tri_pts.mean(axis=0)
+            # Strictly interior samples: edge midpoints can land exactly on the
+            # polygon boundary, where a ray-cast inside test is ambiguous.
+            samples = [centroid]
+            samples += [0.65 * centroid + 0.35 * vertex for vertex in tri_pts]
             ok = True
             for sample in samples:
                 if not _point_in_polygon(sample, outer):
@@ -718,10 +722,13 @@ BUILDERS = {
 }
 
 
-def build_primitive(primitive: str, params: dict[str, Any],
+def build_primitive(primitive: str, params: dict[str, Any] | None = None,
                     res: dict[str, Any] | None = None):
+    """Build a primitive, or return its builder when ``params`` is omitted."""
     try:
         builder = BUILDERS[primitive]
     except KeyError as exc:
         raise ValueError(f"unknown primitive {primitive!r}") from exc
+    if params is None:
+        return lambda p, r=None: builder(p, res if r is None else r)
     return builder(params, res)

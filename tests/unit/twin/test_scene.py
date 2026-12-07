@@ -39,9 +39,11 @@ def test_evaluate_substitutes_tensor_and_flows_gradient():
     w = torch.tensor(0.46, dtype=torch.float64, requires_grad=True)
     scene = program.evaluate({"W": w})
     lo, hi = scene.bbox()
-    assert abs(float(hi[0] - lo[0]) - 0.46) < 1e-9
-    (scene.world_verts().sum()).backward()
-    assert w.grad is not None and abs(float(w.grad)) > 0
+    assert abs(float((hi[0] - lo[0]).detach()) - 0.46) < 1e-9
+    torch.manual_seed(0)
+    verts = scene.world_verts()
+    (verts * torch.randn_like(verts)).sum().backward()
+    assert w.grad is not None and abs(float(w.grad.detach())) > 0
     assert scene.names == ["body"]
     assert scene.links[0].faces.shape[0] == 12
 

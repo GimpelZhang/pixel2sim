@@ -157,7 +157,8 @@ def test_gradients_are_finite_for_all_scalar_params():
         tensors = {k: torch.tensor(v, dtype=torch.float64, requires_grad=True)
                    for k, v in params.items()}
         verts, _ = build_primitive(primitive)(tensors, {"topology_key": primitive})
-        verts.sum().backward()
+        torch.manual_seed(0)
+        (verts * torch.randn_like(verts)).sum().backward()
         for key in keys:
             assert torch.isfinite(tensors[key].grad).all()
             assert tensors[key].grad.abs().sum() > 0

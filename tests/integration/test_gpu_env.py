@@ -48,7 +48,7 @@ def test_silhouette_area_and_depth_match_theory():
 
     depth = out.depth[0, 0, ..., 0]
     inside = alpha > 0.99
-    expected_depth = 1.0 + 0.10 / 2.0  # camera at z=-1, front face at z=+0.05
+    expected_depth = 1.0 - 0.10 / 2.0  # camera at z=-1 looks +Z; near face z=-0.05
     err = float((depth[inside] - expected_depth).abs().max())
     assert err / expected_depth < 1e-3, err
 
@@ -57,11 +57,13 @@ def test_silhouette_gradient_points_toward_larger_width():
     program = TwinProgram(BOX)
     width = torch.tensor(0.20, dtype=torch.float32, device="cuda",
                          requires_grad=True)
-    scene = program.evaluate({"W": width})
+    # A small rotation keeps the silhouette edges off pixel boundaries, which
+    # is where the antialiased gradient is defined.
+    scene = program.evaluate({"W": width}, object_rpy=(0.0, 0.0, 0.2))
     out = rasterize(scene, [_ortho_view()], resolution=256)
     target = torch.zeros_like(out.alpha[..., 0])
-    # Target silhouette is larger than the current one.
-    target[:, :, 100:156, 100:156] = 1.0
+    # Target silhouette is larger than the current ~100 px box.
+    target[:, :, 40:216, 40:216] = 1.0
     loss = silhouette_loss(out.alpha, target)
     loss.backward()
     assert width.grad is not None
