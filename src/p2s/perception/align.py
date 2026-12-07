@@ -86,8 +86,9 @@ def align_scales(depths: dict[str, np.ndarray], views: list[dict[str, Any]],
                                        depths[nb], masks[na], masks[nb], rng)
             diagnostics[f"{na}->{nb}"] = {"log_ratio": logs, "samples": count}
             if count > 0 and np.isfinite(logs):
-                # log s_b - log s_a = logs
-                equations.append((b, a, logs, count))
+                # ratio = raw_b / z_pred = s_a / s_b, so
+                # log s_b - log s_a = -logs.
+                equations.append((b, a, -logs, count))
 
     # Least squares with log s_0 = 0 fixed.
     if equations:

@@ -148,10 +148,13 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
     cfg = config["initial_search"]
     population = int(cfg["population"])
     keep = int(cfg["keep"])
-    searched_index = [i for i, name in enumerate(bounds) if name in search_names]
-    init_units = [float((search_ranges[name][0] - bounds[name].lo) / bounds[name].width)
-                  for name in search_names]
-    init_units = [min(max(v, 0.0), 1.0) for v in init_units]
+    init_units = []
+    for name in search_names:
+        lo, hi = search_ranges[name]
+        width = hi - lo
+        initial = float(bounds[name].initial)
+        init_units.append(0.5 if width <= 1e-12 else
+                          min(max((initial - lo) / width, 0.0), 1.0))
 
     def full_unit(pose_vec: np.ndarray, const_vec: np.ndarray) -> torch.Tensor:
         unit = initial_unit.clone()
@@ -165,8 +168,8 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
 
     best = (float("inf"), initial_unit.clone(), pose_unit.clone())
 
-    # Stage 1: pose only, constants at their initial values.
-    mean = np.full(5, 0.5)
+    # Stage 1: pose only, starting from the (possibly perturbed) initial pose.
+    mean = pose_unit.detach().cpu().numpy().astype(float)
     std = np.full(5, 0.25)
     for _generation in range(1):  # one pose-only generation, then pose+constants
         if time.monotonic() > deadline:
