@@ -77,7 +77,9 @@ def _clip_positions(verts: torch.Tensor, view: dict[str, Any]) -> torch.Tensor:
     else:
         x_clip = (2.0 * fx / width) * x + (2.0 * cx / width - 1.0) * z
         y_clip = -(2.0 * fy / height) * y + (1.0 - 2.0 * cy / height) * z
-        z_clip = ((FAR + NEAR) / (NEAR - FAR)) * z + (2.0 * FAR * NEAR / (NEAR - FAR))
+        # Our camera z is positive (OpenCV convention).  Map near -> -1 and
+        # far -> +1 with w = z:  z_clip/z = ((f+n)/(f-n)) - 2fn/((f-n) z).
+        z_clip = ((FAR + NEAR) / (FAR - NEAR)) * z - (2.0 * FAR * NEAR / (FAR - NEAR))
         w_clip = z
     return torch.stack([x_clip, y_clip, z_clip, w_clip], dim=-1)
 
