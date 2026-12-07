@@ -327,8 +327,10 @@ def import_asset(asset_dir: str | Path, out_dir: str | Path) -> AssetSpec:
         axis = tuple(joint["axis"])
         if urdf_type == "fixed":
             axis = (1.0, 0.0, 0.0)
+        phys_joint = (physics.get("joints") or {}).get(joint["name"]) or {}
         mimic = None
-        mimic_data = joint["mimic"] or art_joint.get("mimic")
+        mimic_data = (joint["mimic"] or art_joint.get("mimic")
+                      or phys_joint.get("mimic"))
         if mimic_data:
             mimic = Mimic(joint=str(mimic_data["joint"]),
                           multiplier=float(mimic_data.get("multiplier", 1.0)),
@@ -340,14 +342,24 @@ def import_asset(asset_dir: str | Path, out_dir: str | Path) -> AssetSpec:
             origin_rpy=tuple(joint["origin"].rpy),
             axis=axis, limits=joint["limits"], q0=q0, mimic=mimic,
         ))
+        behavior_obj = phys_joint.get("behavior") or {}
+        dynamics: dict[str, Any] = {}
         if joint.get("damping") is not None or joint.get("friction") is not None:
-            joint_dynamics[str(joint["name"])] = {
-                "damping": joint.get("damping"), "frictionloss": joint.get("friction"),
+            dynamics.update({"damping": joint.get("damping"),
+                             "frictionloss": joint.get("friction")})
+        if behavior_obj.get("mode"):
+            dynamics["behavior"] = str(behavior_obj["mode"])
+        if behavior_obj.get("mjc_friction_solimp"):
+            dynamics["solimp_friction"] = [float(v) for v in
+                                           behavior_obj["mjc_friction_solimp"]]
+        if phys_joint.get("mjc_mimic_solver"):
+            solver = phys_joint["mjc_mimic_solver"]
+            dynamics["mimic_solver"] = {
+                "solref": [float(v) for v in solver.get("solref", [])],
+                "solimp": [float(v) for v in solver.get("solimp", [])],
             }
-        phys_joint = (physics.get("joints") or {}).get(joint["name"]) or {}
-        behavior = (phys_joint.get("behavior") or {}).get("mode")
-        if behavior:
-            joint_dynamics.setdefault(str(joint["name"]), {})["behavior"] = behavior
+        if dynamics:
+            joint_dynamics[str(joint["name"])] = dynamics
 
     # Materials: keep a compact subset of the dataset's material table.
     materials = {}

@@ -154,11 +154,17 @@ def build_report(positive_runs: Path, negative_runs: Path, reference_runs: Path,
               "误判为开放；不改变几何。",
               "6. **碰撞体自相交**：`python-fcl` 不在环境内，`self_intersections` 报告为空，"
               "按计划该项只报告、不参与门禁。",
+              "7. **大网格闭合检查**：2 个参考资产的视觉网格 >20 MB，导出时跳过修复，"
+              "validate 记录 `closure_check_skipped`（只报告），未做闭合验证。",
+              "8. **独立审查**：两次委派的 code-reviewer agent 长时间无输出后挂起；"
+              "p2s_design 对验收逻辑做了独立复核，另手动复核并修复了 MJCF mimic/ref 语义。",
               "", "## 未解决的问题", "",
               "- `extrude`/`revolve` 的法线方向依赖 bmesh 重算；极端自交轮廓仍可能生成"
               "非流形网格，由 T5 的 D/E 兜底并报告 `geometry_changed`。",
-              "- 参考资产的失败项（若有）属于数据集几何/物理数据本身，逐条见 "
-              "`runs/phase1_reference/*/report.json`。", ""]
+              "- 参考集的静止穿透主要是父子 Link 对（数据集粗凸包填满内腔）。"
+              "「导入资产是否默认重新生成碰撞体」与「稳态检查对固定/可滚动物体的规则」"
+              "是 CP2 决策项，见 `docs/phase1/gate_calibration.md` 与两个实验。",
+              "- 2 个 >20 MB 网格的闭合检查未执行，仅记录 `closure_check_skipped`。", ""]
     return "\n".join(lines)
 
 

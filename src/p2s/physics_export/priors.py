@@ -104,7 +104,10 @@ def fallback_priors() -> dict[str, Any]:
             "prismatic": {"value": DEFAULT_FRICTIONLOSS, "source": "assumed", "n": 0},
             "continuous": {"value": DEFAULT_FRICTIONLOSS, "source": "assumed", "n": 0},
         },
-        "behavior_mode_to_mjcf": DEFAULT_BEHAVIOR_MAP,
+        "behavior_mode_to_mjcf": {
+            mode: {**values, "source": "assumed"}
+            for mode, values in DEFAULT_BEHAVIOR_MAP.items()
+        },
         "decomposition": {
             "threshold": 0.03, "max_convex_hull": 20, "max_ch_vertex": 64,
             "threshold_fallback": 0.01,

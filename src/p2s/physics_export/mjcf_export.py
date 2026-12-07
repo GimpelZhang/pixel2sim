@@ -46,6 +46,8 @@ def joint_attrs(spec: AssetSpec, joint: Joint, priors: dict[str, Any]) -> dict[s
         props["stiffness"] = float(override["stiffness"])
     if override.get("springref") is not None:
         springref = float(override["springref"])
+    if override.get("solimp_friction"):
+        props["solimp_friction"] = [float(v) for v in override["solimp_friction"]]
     props.update({"range": limits, "springref": springref,
                   "behavior": _behavior_for(spec, joint)})
     return props
@@ -190,6 +192,8 @@ def _joint_xml(spec: AssetSpec, joint: Joint, priors: dict[str, Any], indent: in
              f'springref="{attrs["springref"]:.12g}"']
     if attrs["range"] is not None:
         parts.append(f'range="{_fmt(attrs["range"])}"')
+    if attrs.get("solimp_friction"):
+        parts.append(f'solimpfriction="{_fmt(attrs["solimp_friction"])}"')
     return [f"{pad}<joint " + " ".join(parts) + "/>"]
 
 
@@ -233,9 +237,16 @@ def write_mjcf(spec: AssetSpec, out_dir: str | Path,
             # this shifts the constant: q1 = b + m*q2 becomes
             # (q1-q0_1) = (b + m*q0_2 - q0_1) + m*(q2-q0_2).
             offset = joint.mimic.offset + joint.mimic.multiplier * master.q0 - joint.q0
+            override = (spec.physics_override or {}).get("joints", {}).get(joint.name, {})
+            solver = override.get("mimic_solver") or {}
+            extra = ""
+            if solver.get("solref"):
+                extra += f' solref="{_fmt(solver["solref"])}"'
+            if solver.get("solimp"):
+                extra += f' solimp="{_fmt(solver["solimp"])}"'
             equality.append(
                 f'    <joint joint1="{joint.name}" joint2="{joint.mimic.joint}" '
-                f'polycoef="{offset:.12g} {joint.mimic.multiplier:.12g} 0 0 0"/>')
+                f'polycoef="{offset:.12g} {joint.mimic.multiplier:.12g} 0 0 0"{extra}/>')
 
     excludes = collect_excludes(spec)
     contact = [f'    <exclude body1="{a}" body2="{b}"/>' for a, b in excludes]
@@ -312,6 +323,9 @@ def write_physics_json(spec: AssetSpec, out_dir: str | Path,
             "mimic": ({"joint": joint.mimic.joint,
                        "multiplier": joint.mimic.multiplier,
                        "offset": joint.mimic.offset} if joint.mimic else None),
+            "solimp_friction": attrs.get("solimp_friction"),
+            "mimic_solver": (spec.physics_override or {}).get("joints", {})
+                            .get(joint.name, {}).get("mimic_solver"),
         }
     payload = {
         "schema_version": 1,

@@ -71,7 +71,8 @@ def _run_import_entry(asset_dir: Path, out_dir: Path) -> str:
 def run_all(entries: list[tuple[str, str, Path]], out_root: str | Path,
             *, repair_default: bool = True, workers: int | None = None,
             timeout: float = 120.0, image: str = "p2s-blender:4.2.9",
-            data_root: str | Path | None = None) -> dict[str, Any]:
+            data_root: str | Path | None = None,
+            regenerate_colliders: bool = False) -> dict[str, Any]:
     """entries: (name, kind, source_path) where kind is 'program' or 'neoworld'."""
     out_root = Path(out_root)
     out_root.mkdir(parents=True, exist_ok=True)
@@ -89,7 +90,8 @@ def run_all(entries: list[tuple[str, str, Path]], out_root: str | Path,
                 _run_import_entry(source, out_dir)
             export_asset(out_dir, repair=repair_default
                          and not expect.get("disable_repair", False),
-                         workers=workers)
+                         workers=workers,
+                         regenerate_colliders=regenerate_colliders)
             expect_file = expect_dir / "expect.yaml"
             validate_asset(out_dir, expect_path=expect_file if expect_file.exists() else None)
             results.append(_evaluate(name, kind, out_dir, expect))

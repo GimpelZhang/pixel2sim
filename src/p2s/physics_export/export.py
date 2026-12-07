@@ -109,7 +109,8 @@ def _sanitize_inertia(props: mp.MassProps,
 
 def export_asset(run_dir: str | Path, anchored: bool = False, repair: bool = True,
                  priors_path: str | Path | None = None,
-                 workers: int | None = None) -> ExportResult:
+                 workers: int | None = None,
+                 regenerate_colliders: bool = False) -> ExportResult:
     run_dir = Path(run_dir)
     spec_path = run_dir / "spec.json"
     if not spec_path.exists():
@@ -164,13 +165,15 @@ def export_asset(run_dir: str | Path, anchored: bool = False, repair: bool = Tru
         meshes[link.name] = mesh
 
     # 2. colliders
-    _check_imported_colliders(spec, run_dir)
+    if not regenerate_colliders:
+        _check_imported_colliders(spec, run_dir)
     decomposition = priors.get("decomposition", {})
     params = {"threshold": decomposition.get("threshold", 0.03),
               "max_convex_hull": int(decomposition.get("max_convex_hull", 20)),
               "max_ch_vertex": int(decomposition.get("max_ch_vertex", 64))}
-    colliders, findings = col.build_colliders(spec, meshes, params=params,
-                                              workers=workers)
+    colliders, findings = col.build_colliders(
+        spec, meshes, params=params, workers=workers,
+        regenerate_imported=regenerate_colliders)
     result.findings.extend(findings)
     col.write_colliders(colliders, run_dir)
 

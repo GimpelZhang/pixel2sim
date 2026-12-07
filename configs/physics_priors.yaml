@@ -2,26 +2,31 @@ behavior_mode_to_mjcf:
   center_return:
     damping_scale: 1.0
     frictionloss_scale: 1.0
+    source: assumed
     springref: midpoint
     stiffness: 0.5
   friction_hold:
     damping_scale: 0.1
     frictionloss_scale: 10.0
+    source: assumed
     springref: none
     stiffness: 0.0
   glide:
     damping_scale: 0.02
     frictionloss_scale: 0.1
+    source: assumed
     springref: none
     stiffness: 0.0
   hold:
     damping_scale: 0.1
     frictionloss_scale: 10.0
+    source: assumed
     springref: none
     stiffness: 0.0
   return:
     damping_scale: 1.0
     frictionloss_scale: 1.0
+    source: assumed
     springref: q0
     stiffness: 0.5
 decomposition:

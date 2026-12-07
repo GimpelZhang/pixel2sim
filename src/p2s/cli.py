@@ -161,7 +161,8 @@ def cmd_export(args: argparse.Namespace) -> int:
     try:
         result = export_asset(args.run_dir, anchored=args.anchored,
                               repair=not args.no_repair, priors_path=args.priors,
-                              workers=args.workers)
+                              workers=args.workers,
+                              regenerate_colliders=args.regenerate_colliders)
     except ExportError as exc:
         print(f"export failed: {exc}", file=sys.stderr)
         return 2
@@ -214,7 +215,8 @@ def cmd_run_all(args: argparse.Namespace) -> int:
         return 2
     summary = run_all(entries, args.out, repair_default=not args.no_repair,
                       workers=args.workers, timeout=args.timeout,
-                      data_root=args.data_root)
+                      data_root=args.data_root,
+                      regenerate_colliders=args.regenerate_colliders)
     print(f"[run-all] {summary['passed']}/{summary['total']} passed -> "
           f"{Path(args.out) / 'summary.json'}")
     for entry in summary["entries"]:
@@ -408,6 +410,8 @@ def build_parser() -> argparse.ArgumentParser:
     exp.add_argument("--no-repair", action="store_true")
     exp.add_argument("--priors", default=None)
     exp.add_argument("--workers", type=int, default=None)
+    exp.add_argument("--regenerate-colliders", action="store_true",
+                     help="run T6 CoACD even for imported assets")
     exp.set_defaults(func=cmd_export)
 
     bld = sub.add_parser("build", help="run a DSL program in headless Blender")
@@ -434,6 +438,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--workers", type=int, default=None)
     run.add_argument("--timeout", type=float, default=120.0)
     run.add_argument("--no-repair", action="store_true")
+    run.add_argument("--regenerate-colliders", action="store_true")
     run.set_defaults(func=cmd_run_all)
     return parser
 

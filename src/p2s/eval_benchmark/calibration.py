@@ -1,4 +1,11 @@
-"""Threshold calibration report for the reference corpus (T9 step 4)."""
+"""Threshold calibration report for the reference corpus (T9 / CP2).
+
+The first version of this report judged the reference failures from the single
+largest penetration.  The design review showed that most rest overlaps are
+parent-child pairs whose dataset collision hulls deliberately fill cavities,
+so this version reports the relation and depth distributions, the two CP2
+experiments, and leaves the policy decision explicitly pending.
+"""
 
 from __future__ import annotations
 
@@ -7,10 +14,47 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-import yaml
-
+from p2s.dsl import AssetSpec
 from p2s.physics_export.gates import load_gates
 from p2s.physics_export.validate import FAIL_CATEGORIES
+
+BUCKETS = ((0.002, "≤2 mm"), (0.005, "≤5 mm"), (0.010, "≤10 mm"),
+           (0.020, "≤20 mm"), (0.050, "≤50 mm"), (float("inf"), ">50 mm"))
+
+
+def _bucket(value: float) -> str:
+    for limit, label in BUCKETS:
+        if value <= limit:
+            return label
+    return ">50 mm"
+
+
+def _relations(run_dir: Path):
+    """(direct parent-child pairs, ancestor-descendant predicate)."""
+    try:
+        spec = AssetSpec.from_json(run_dir / "spec.json")
+    except (OSError, ValueError, KeyError):
+        return set(), lambda a, b: False
+    parent = {j.child: j.parent for j in spec.joints}
+    direct = {frozenset((j.parent, j.child)) for j in spec.joints}
+
+    def is_ancestor(child: str, ancestor: str) -> bool:
+        seen = set()
+        current = child
+        while current in parent:
+            current = parent[current]
+            if current == ancestor:
+                return True
+            if current in seen:
+                break
+            seen.add(current)
+        return False
+
+    def kin(a, b) -> bool:
+        return (frozenset((a, b)) in direct
+                or is_ancestor(str(a), str(b)) or is_ancestor(str(b), str(a)))
+
+    return direct, kin
 
 
 def summarize(runs_dir: str | Path) -> dict[str, Any]:
@@ -21,39 +65,113 @@ def summarize(runs_dir: str | Path) -> dict[str, Any]:
             reports.append(json.loads(path.read_text(encoding="utf-8")))
         except ValueError:
             continue
+
     failures = []
     category_counts: Counter[str] = Counter()
+    rest_total = rest_direct = rest_ancestor = rest_other = 0
+    depth_buckets: Counter[str] = Counter()
+    pc_depth_buckets: Counter[str] = Counter()
+    steady_checks: Counter[str] = Counter()
+    rows = []
     for report in reports:
+        asset = report.get("asset_id")
         cats = sorted({f.get("category") for f in report.get("findings", [])
                        if f.get("category") in FAIL_CATEGORIES})
         if cats:
-            failures.append({"asset_id": report.get("asset_id"),
-                             "categories": cats,
-                             "findings": [f for f in report.get("findings", [])
-                                          if f.get("category") in FAIL_CATEGORIES]})
+            failures.append({"asset_id": asset, "categories": cats})
             category_counts.update(cats)
-    penetration = []
-    gaps = []
-    for item in failures:
-        for finding in item["findings"]:
-            if finding.get("category") == "rest_overlap":
-                penetration.append(float(finding.get("penetration_m") or 0))
-            if finding.get("category") == "closure_gap":
-                gaps.append(float(finding.get("gap_m") or 0))
+        direct, kin = _relations(runs_dir / str(asset))
+        max_all = max_pc = 0.0
+        for finding in report.get("findings", []):
+            if finding.get("category") != "rest_overlap":
+                continue
+            depth = float(finding.get("penetration_m") or 0.0)
+            rest_total += 1
+            max_all = max(max_all, depth)
+            pair = frozenset((finding.get("link_a"), finding.get("link_b")))
+            if pair in direct:
+                rest_direct += 1
+                max_pc = max(max_pc, depth)
+            elif kin(finding.get("link_a"), finding.get("link_b")):
+                rest_ancestor += 1
+                max_pc = max(max_pc, depth)
+            else:
+                rest_other += 1
+        depth_buckets[_bucket(max_all)] += 1
+        pc_depth_buckets[_bucket(max_pc)] += 1
+        for failure in report.get("checks", {}).get("steady", {}).get("failures", []):
+            steady_checks[str(failure.get("check"))] += 1
+        rows.append({"asset_id": asset, "max_rest_all": max_all,
+                     "max_rest_parent_child": max_pc,
+                     "categories": cats})
+
+    def _experiment(name: str) -> dict[str, Any] | None:
+        path = Path("runs") / name / "result.json"
+        if not path.exists():
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            return None
+
     return {
         "assets": len(reports),
         "passed": len(reports) - len(failures),
         "failed": len(failures),
         "category_counts": dict(sorted(category_counts.items())),
         "failures": failures,
-        "max_rest_penetration_m": max(penetration) if penetration else 0.0,
-        "max_closure_gap_m": max(gaps) if gaps else 0.0,
+        "rest_overlap": {"total": rest_total, "direct_parent_child": rest_direct,
+                         "ancestor_descendant": rest_ancestor,
+                         "kin": rest_direct + rest_ancestor,
+                         "unrelated": rest_other},
+        "depth_buckets_all": {label: depth_buckets.get(label, 0)
+                              for _, label in BUCKETS},
+        "depth_buckets_parent_child": {label: pc_depth_buckets.get(label, 0)
+                                       for _, label in BUCKETS},
+        "steady_checks": dict(sorted(steady_checks.items())),
+        "worst": sorted(rows, key=lambda r: -r["max_rest_all"])[:12],
+        "collider_experiment": _experiment("collider_exp"),
+        "solimp_experiment": _experiment("solimp_exp"),
         "gates": load_gates(),
     }
 
 
-def write_markdown(path: str | Path, summary: dict[str, Any],
-                   previous: dict[str, Any] | None = None) -> Path:
+def _experiment_tables(lines: list[str], summary: dict[str, Any]) -> None:
+    collider = summary.get("collider_experiment")
+    lines += ["", "## 实验 1：导入资产重新生成碰撞体（T6）", ""]
+    if not collider:
+        lines.append("尚未运行（`tools/analysis/experiments.py collider-exp 25`）。")
+    else:
+        rows = [r for r in collider.get("rows", [])
+                if "error" in r or "max_parent_child" in r]
+        pc_ok = sum(1 for r in rows if r.get("max_parent_child", 9e9) <= 0.002)
+        lines += [f"- 资产数：{collider.get('assets')}；重生成后全门禁通过 "
+                  f"**{collider.get('passed')}/{collider.get('assets')}**；"
+                  f"父子最大穿透 ≤2 mm 的资产：**{pc_ok}/{len(rows)}**。",
+                  "", "| 资产 | 通过 | 最大穿透(全部) | 最大穿透(父子) |",
+                  "| :--- | :--- | ---: | ---: |"]
+        for row in rows:
+            lines.append(f"| {row['object_id']} | {'是' if row.get('passed') else '否'} | "
+                         f"{row.get('max_all', 0):.4f} | "
+                         f"{row.get('max_parent_child', 0):.4f} |")
+
+    solimp = summary.get("solimp_experiment")
+    lines += ["", "## 实验 2：写入数据集 mjc_friction_solimp 后的稳态结果", ""]
+    if not solimp:
+        lines.append("尚未运行（`tools/analysis/experiments.py solimp-exp`）。")
+    else:
+        before = len([f for f in summary["failures"]
+                      if "steady_state_failed" in f["categories"]])
+        lines += [f"- 原稳态失败资产：{before}；重导出+重校验后通过 "
+                  f"**{solimp.get('passed')}/{solimp.get('assets')}**。",
+                  "", "| 资产 | 通过 | 剩余失败类别 |", "| :--- | :--- | :--- |"]
+        for row in solimp.get("rows", []):
+            categories = ", ".join(row.get("findings", [])) or "—"
+            lines.append(f"| {row['object_id']} | {'是' if row.get('passed') else '否'} | "
+                         f"{row.get('error') or categories} |")
+
+
+def write_markdown(path: str | Path, summary: dict[str, Any]) -> Path:
     lines = ["# T9 门禁阈值校准（80 个参考资产）", "",
              f"- 参考资产：{summary['assets']}，通过 {summary['passed']}，"
              f"失败 {summary['failed']}",
@@ -61,30 +179,46 @@ def write_markdown(path: str | Path, summary: dict[str, Any],
              "| gate | value |", "| :--- | ---: |"]
     for key, value in sorted(summary["gates"].items()):
         lines.append(f"| {key} | {value} |")
-    lines += ["", "## 失败类别分布", "",
+
+    rest = summary["rest_overlap"]
+    lines += ["", "## 静止穿透的关系与深度分布", "",
+              f"- rest_overlap 共 {rest['total']} 条：直接父子 "
+              f"**{rest['direct_parent_child']}** 条，同链祖先/后代 "
+              f"**{rest['ancestor_descendant']}** 条，合计同链 "
+              f"**{rest['kin']}** 条，无关 **{rest['unrelated']}** 条。",
+              "- 每资产最大静止穿透（全部对 / 同链对）分布：", "",
+              "| 深度 | 资产数（全部对） | 资产数（同链对） |",
+              "| :--- | ---: | ---: |"]
+    for _, label in BUCKETS:
+        lines.append(f"| {label} | {summary['depth_buckets_all'][label]} | "
+                     f"{summary['depth_buckets_parent_child'][label]} |")
+
+    lines += ["", "## 最严重资产（前 12）", "",
+              "| 资产 | 最大穿透(全部) | 最大穿透(父子) | 失败类别 |",
+              "| :--- | ---: | ---: | :--- |"]
+    for row in summary["worst"]:
+        lines.append(f"| {row['asset_id']} | {row['max_rest_all']:.4f} | "
+                     f"{row['max_rest_parent_child']:.4f} | "
+                     f"{', '.join(row['categories'])} |")
+
+    lines += ["", "## 失败类别分布（按资产）", "",
               "| category | assets |", "| :--- | ---: |"]
     for category, count in summary["category_counts"].items():
         lines.append(f"| {category} | {count} |")
-    lines += ["", f"静止穿透最大值：{summary['max_rest_penetration_m']:.6f} m；"
-              f"闭合间隙最大值：{summary['max_closure_gap_m']:.6f} m。", ""]
-    if previous:
-        lines += ["## 调整前后", "",
-                  "| 项 | 调整前 | 调整后 |", "| :--- | ---: | ---: |",
-                  f"| 通过 | {previous['passed']} | {summary['passed']} |",
-                  f"| 失败 | {previous['failed']} | {summary['failed']} |", ""]
-    lines += ["## 失败明细（前 40 条）", "",
-              "| asset | categories |", "| :--- | :--- |"]
-    for item in summary["failures"][:40]:
-        lines.append(f"| {item['asset_id']} | {', '.join(item['categories'])} |")
-    max_pen = summary["max_rest_penetration_m"]
-    lines += ["", "## 结论", "",
-              f"最大静止穿透为 {max_pen:.6f} m，远大于 `penetration_tol_m` 的 "
-              f"{summary['gates']['penetration_tol_m']} m；把容差提高到能放过它"
-              f"（>{max_pen:.3f} m）会同时放过负向样本 n1（10 mm 故意重叠），因此这 "
-              f"{summary['failed']} 个失败判定为数据集"
-              "碰撞体的装配级重叠/近似，而非阈值过严。参考资产只记录通过率，不调整门禁。",
-              "闭合/稳态类失败逐条见 `runs/phase1_reference/*/report.json`；"
-              "非阈值原因的失败不做修改。", ""]
+    lines += ["", f"稳态失败按检查项统计（次数）：`{summary['steady_checks']}`。"]
+
+    _experiment_tables(lines, summary)
+
+    lines += ["", "## 结论与 CP2（待用户决定）", "",
+              "1. 参考集的静止穿透绝大多数是**父子 Link 对**（数据集碰撞体为粗凸包并填满内腔，"
+              "且数据集自身禁用同物体自碰撞）。这既是“沿用数据集碰撞体”的结果，"
+              "也与扫描门禁冲突。",
+              "2. 不做任何放宽，等待实验 1 结果：若重新生成碰撞体后多数资产的父子穿透"
+              "降到 2 mm 以内，建议导入资产默认改用自生成碰撞体；否则才考虑按子 Link 尺寸"
+              "的相对容差，这属于门禁策略变更，必须由用户确认。",
+              "3. 实验 2 检验数据集的 `mjc_friction_solimp` 对稳态的影响；剩余失败需区分"
+              "“真不稳”与“自由落体检查不适用于固定/可滚动物体”，规则同样交 CP2 确认。",
+              ""]
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")

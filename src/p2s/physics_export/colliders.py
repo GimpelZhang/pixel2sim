@@ -15,7 +15,7 @@ CoACD runs in a process pool (default: half the CPU cores).
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
-import multiprocessing as mp
+import multiprocessing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
@@ -62,8 +62,8 @@ def _solid_collider(solid: Solid) -> Collider | None:
     return None
 
 
-def passthrough_collider(link: Link) -> Collider | None:
-    if link.collision_override is not None:
+def passthrough_collider(link: Link, ignore_override: bool = False) -> Collider | None:
+    if link.collision_override is not None and not ignore_override:
         return None
     if len(link.solids) != 1:
         return None
@@ -73,8 +73,8 @@ def passthrough_collider(link: Link) -> Collider | None:
     return _solid_collider(solid)
 
 
-def imported_colliders(link: Link) -> list[Collider] | None:
-    if link.collision_override is None:
+def imported_colliders(link: Link, ignore_override: bool = False) -> list[Collider] | None:
+    if link.collision_override is None or ignore_override:
         return None
     out = []
     for solid in link.collision_override:
@@ -156,6 +156,11 @@ def _is_convex(shell: trimesh.Trimesh) -> bool:
 
 def _decompose_shells(mesh: trimesh.Trimesh,
                       params: dict[str, Any]) -> list[trimesh.Trimesh]:
+    if len(mesh.faces) > 200_000:
+        try:
+            mesh = mesh.simplify_quadric_decimation(200_000)
+        except Exception:
+            pass
     """Decompose each connected shell separately (plan: per solid).
 
     A shell that is already convex becomes its own hull without CoACD; this
@@ -195,12 +200,13 @@ def decompose_mesh(mesh: trimesh.Trimesh,
 
 
 def make_colliders(link: Link, visual_mesh: trimesh.Trimesh | None = None,
-                   params: dict[str, Any] | None = None) -> tuple[list[Collider], list[dict[str, Any]]]:
+                   params: dict[str, Any] | None = None,
+                   regenerate_imported: bool = False) -> tuple[list[Collider], list[dict[str, Any]]]:
     """Per-link collider generation (single-process; see build_colliders)."""
-    imported = imported_colliders(link)
+    imported = imported_colliders(link, ignore_override=regenerate_imported)
     if imported is not None:
         return imported, []
-    direct = passthrough_collider(link)
+    direct = passthrough_collider(link, ignore_override=regenerate_imported)
     if direct is not None:
         return [direct], []
     if visual_mesh is None:
@@ -217,6 +223,49 @@ def make_colliders(link: Link, visual_mesh: trimesh.Trimesh | None = None,
 # parallel driver + export
 # --------------------------------------------------------------------------
 
+def _isolated_worker(vertices, faces, params, conn) -> None:
+    try:
+        mesh = trimesh.Trimesh(vertices=np.asarray(vertices),
+                               faces=np.asarray(faces), process=False)
+        hulls = _decompose_shells(mesh, params)
+        conn.send([(h.vertices, h.faces) for h in hulls])
+    except Exception:
+        conn.send(None)
+
+
+def _decompose_isolated(mesh: trimesh.Trimesh, params: dict[str, Any],
+                        timeout: float = 60.0) -> list[trimesh.Trimesh]:
+    """Run CoACD in a child process so a C++ assert/segfault cannot kill us."""
+    from p2s.physics_export.mesh_integrity import safe_convex_hull
+
+    ctx = multiprocessing.get_context("spawn")
+    parent, child = ctx.Pipe(duplex=False)
+    process = ctx.Process(target=_isolated_worker,
+                          args=(np.asarray(mesh.vertices), np.asarray(mesh.faces),
+                                params, child))
+    process.start()
+    child.close()
+    data = None
+    if parent.poll(timeout):
+        try:
+            data = parent.recv()
+        except EOFError:
+            data = None
+    else:
+        process.terminate()
+    parent.close()
+    process.join(5)
+    if process.is_alive():
+        process.kill()
+        process.join(2)
+    if not data:
+        print(f"[colliders] CoACD failed/timed out; convex hull fallback "
+              f"({len(mesh.faces)} faces)", flush=True)
+        return [safe_convex_hull(mesh)]
+    return [trimesh.Trimesh(vertices=np.asarray(v), faces=np.asarray(f),
+                            process=False) for v, f in data]
+
+
 def _worker(args: tuple[str, np.ndarray, np.ndarray, dict[str, Any]]):
     import os
     os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -228,8 +277,9 @@ def _worker(args: tuple[str, np.ndarray, np.ndarray, dict[str, Any]]):
 
 def build_colliders(spec, meshes: dict[str, trimesh.Trimesh],
                     params: dict[str, Any] | None = None,
-                    workers: int | None = None) -> tuple[dict[str, list[Collider]],
-                                                         list[dict[str, Any]]]:
+                    workers: int | None = None,
+                    regenerate_imported: bool = False) -> tuple[dict[str, list[Collider]],
+                                                               list[dict[str, Any]]]:
     """Colliders for every link in ``spec``; CoACD is parallelised."""
     import os
 
@@ -238,11 +288,11 @@ def build_colliders(spec, meshes: dict[str, trimesh.Trimesh],
     findings: list[dict[str, Any]] = []
     jobs = []
     for link in spec.links:
-        imported = imported_colliders(link)
+        imported = imported_colliders(link, ignore_override=regenerate_imported)
         if imported is not None:
             results[link.name] = imported
             continue
-        direct = passthrough_collider(link)
+        direct = passthrough_collider(link, ignore_override=regenerate_imported)
         if direct is not None:
             results[link.name] = [direct]
             continue
@@ -253,12 +303,23 @@ def build_colliders(spec, meshes: dict[str, trimesh.Trimesh],
                      {**DEFAULT_PARAMS, **(params or {})}))
 
     if jobs:
-        if workers == 1 or len(jobs) == 1:
+        if regenerate_imported:
+            # Dataset meshes can trigger a CoACD C++ assert/segfault; isolate
+            # every link and fall back to its convex hull on failure.
+            outputs = []
+            for name, vertices, faces, params_job in jobs:
+                mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+                hulls = _decompose_isolated(mesh, params_job)
+                check = check_decomposition(mesh, hulls)
+                check.update({"threshold_used": params_job["threshold"],
+                              "retried": False, "hulls": len(hulls)})
+                outputs.append((name, [(h.vertices, h.faces) for h in hulls], check))
+        elif workers == 1 or len(jobs) == 1:
             outputs = [_worker(job) for job in jobs]
         else:
             # spawn avoids deadlocking after the parent imported CoACD and
             # created its OpenMP thread pool (fork + OpenMP is unsafe).
-            ctx = mp.get_context("spawn")
+            ctx = multiprocessing.get_context("spawn")
             with ProcessPoolExecutor(max_workers=min(workers, len(jobs)),
                                      mp_context=ctx) as pool:
                 outputs = list(pool.map(_worker, jobs))

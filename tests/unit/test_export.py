@@ -135,3 +135,23 @@ def test_mimic_equality_and_urdf_offset(tmp_path: Path) -> None:
     # b_urdf = b + m*q0_master - q0_child = 0 + (-1)*0.05 - 0.1 = -0.15
     assert 'joint="slide" multiplier="-1" offset="-0.15"' in urdf
     assert result.checks["fk"]["skipped_mimic_joints"] == ["handle_turn"]
+
+
+def test_solimp_friction_and_mimic_solver_are_written(tmp_path: Path) -> None:
+    run = make_run(tmp_path, mimic=True)
+    spec = json.loads((run / "spec.json").read_text(encoding="utf-8"))
+    spec["physics_override"] = {
+        "links": {},
+        "joints": {
+            "slide": {"solimp_friction": [0.9999, 0.9999, 0.001, 0.5, 2.0]},
+            "handle_turn": {"mimic_solver": {
+                "solref": [0.002, 1.0],
+                "solimp": [0.9999, 0.9999, 0.001, 0.5, 2.0]}},
+        },
+    }
+    (run / "spec.json").write_text(json.dumps(spec), encoding="utf-8")
+    export_asset(run, workers=1)
+    xml = (run / "object.xml").read_text(encoding="utf-8")
+    assert 'solimpfriction="0.9999 0.9999 0.001 0.5 2"' in xml
+    assert 'solref="0.002 1"' in xml
+    assert 'solimp="0.9999 0.9999 0.001 0.5 2"' in xml
