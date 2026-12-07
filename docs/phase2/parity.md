@@ -32,3 +32,30 @@
 ## 基准集（30 个程序）
 
 _待 P4 容器内 build/export/parity 完成后追加。_
+
+## 开发集（P3 透视相机，20 个目录）
+
+| 程序 | bbox diff (mm) | mean IoU | 结果 |
+| :--- | ---: | ---: | :--- |
+| bottle_cylinder | 0.0000 | 1.0000 | PASS |
+| bowl_revolve | 0.0000 | 1.0000 | PASS |
+| clasped_lid_box | 0.0000 | 1.0000 | PASS |
+| double_door_cabinet | 0.0000 | 1.0000 | PASS |
+| drawer_cabinet | 0.0000 | 1.0000 | PASS |
+| hinged_lid_box | 0.0000 | 1.0000 | PASS |
+| knob_continuous | 0.0000 | 1.0000 | PASS |
+| laptop | 0.0000 | 1.0000 | PASS |
+| microwave | 0.0000 | 1.0000 | PASS |
+| perforated_extrude | 0.0000 | 1.0000 | PASS |
+| piston | 0.0000 | 1.0000 | PASS |
+| rigid_box | 0.0000 | 1.0000 | PASS |
+| rounded_box_case | 0.0000 | 1.0000 | PASS |
+| single_door_cabinet | 0.0000 | 1.0000 | PASS |
+| sliding_door | 0.0000 | 1.0000 | PASS |
+| sliding_lid_box | 0.0000 | 1.0000 | PASS |
+| telescopic_slide | 0.0000 | 1.0000 | PASS |
+| thin_sheet | 0.0000 | 1.0000 | PASS |
+| three_drawer_cabinet | 0.0000 | 1.0000 | PASS |
+| toolbox | 0.0000 | 1.0000 | PASS |
+
+20/20 通过（bbox 0.0000 mm，IoU 1.0000）。
