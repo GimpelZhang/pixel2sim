@@ -54,10 +54,18 @@ def _join(objects, name: str):
     for obj in meshes:
         obj.select_set(True)
     bpy.context.view_layer.objects.active = meshes[0]
+    # Keep the glTF importer's Y-up -> Z-up conversion and any node transform,
+    # then bake them into the vertices so the link matrix is the only transform.
+    if any(o.parent is not None for o in meshes):
+        bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
     if len(meshes) > 1:
         bpy.ops.object.join()
     obj = bpy.context.object
     obj.name = name
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     return obj
 
 
