@@ -51,7 +51,7 @@ def main() -> int:
                 continue
             out = out_root / "dev" / source.name
             print(f"[render] dev {source.name}", flush=True)
-            result = render_dev(source / "program.py", out, timeout=args.timeout)
+            result = render_dev(source, out, timeout=args.timeout)
             print(f"[render] done {result['object_id']}", flush=True)
     return 0
 
