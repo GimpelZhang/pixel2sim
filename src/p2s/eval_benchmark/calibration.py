@@ -99,8 +99,12 @@ def summarize(runs_dir: str | Path) -> dict[str, Any]:
                 rest_other += 1
         depth_buckets[_bucket(max_all)] += 1
         pc_depth_buckets[_bucket(max_pc)] += 1
-        for failure in report.get("checks", {}).get("steady", {}).get("failures", []):
-            steady_checks[str(failure.get("check"))] += 1
+        for finding in report.get("findings", []):
+            if finding.get("category") not in ("steady_state_failed",
+                                                "steady_state_motion"):
+                continue
+            for failure in finding.get("failures", []):
+                steady_checks[str(failure.get("check"))] += 1
         rows.append({"asset_id": asset, "max_rest_all": max_all,
                      "max_rest_parent_child": max_pc,
                      "categories": cats})
@@ -178,17 +182,24 @@ def _experiment_tables(lines: list[str], summary: dict[str, Any]) -> None:
         rows = [r for r in rows if "error" in r or "max_parent_child" in r]
         pc_ok = sum(1 for r in rows if r.get("max_parent_child", 9e9) <= 0.002)
         full_pass = sum(1 for r in rows if r.get("passed"))
+        with_fallback = sum(1 for r in rows if r.get("fallbacks", 0))
+        total_fallback = sum(int(r.get("fallbacks", 0)) for r in rows)
         lines += [f"- 资产数：{len(rows)}（主批次 + 小网格批次，按 object_id 去重）；"
                   f"重生成后全门禁通过 **{full_pass}/{len(rows)}**；"
                   f"同链最大穿透 ≤2 mm 的资产：**{pc_ok}/{len(rows)}**。",
+                  f"- 其中 {with_fallback}/{len(rows)} 个资产至少有一个 Link 因 CoACD "
+                  f"失败/超时回退为整壳凸包（共 {total_fallback} 个 Link）；"
+                  "整壳凸包会填满内腔并放大穿透，因此这些资产的结果不能作为"
+                  "「CoACD 重生成本身是否可行」的证据。",
                   "- 小网格批次（`collider_exp_light`）用于在有限时间内补足样本，"
                   "选择最小的视觉网格；主批次按字母序。",
-                  "", "| 资产 | 通过 | 最大穿透(全部) | 最大穿透(同链) |",
-                  "| :--- | :--- | ---: | ---: |"]
+                  "", "| 资产 | 通过 | 最大穿透(全部) | 最大穿透(同链) | 回退 Link |",
+                  "| :--- | :--- | ---: | ---: | ---: |"]
         for row in rows:
             lines.append(f"| {row['object_id']} | {'是' if row.get('passed') else '否'} | "
                          f"{row.get('max_all', 0):.4f} | "
-                         f"{row.get('max_parent_child', 0):.4f} |")
+                         f"{row.get('max_parent_child', 0):.4f} | "
+                         f"{row.get('fallbacks', 0)} |")
 
     solimp = summary.get("solimp_experiment")
     details = summary.get("solimp_details")
@@ -196,8 +207,7 @@ def _experiment_tables(lines: list[str], summary: dict[str, Any]) -> None:
     if not solimp:
         lines.append("尚未运行（`tools/analysis/experiments.py solimp-exp`）。")
     else:
-        before = len([f for f in summary["failures"]
-                      if "steady_state_failed" in f["categories"]])
+        before = len(solimp.get("rows", []))
         if details:
             lines += [f"- 原稳态失败资产：{before}；写入 solimp 后稳态通过 "
                       f"**{len(details['fixed'])}/{before}**"
@@ -253,8 +263,9 @@ def write_markdown(path: str | Path, summary: dict[str, Any]) -> Path:
     lines += ["", "## 结论与 CP2 决策（用户已确认，2026-12-07）", "",
               "1. 参考集的静止穿透绝大多数是**同链 Link 对**（数据集碰撞体为粗凸包并填满内腔，"
               "且数据集自身禁用同物体自碰撞）。实验 1 显示重新生成碰撞体**没有改善**"
-              "（见上，20 个资产仅 1 个全门禁通过、3 个同链 ≤2 mm，部分更差），"
-              "因此**导入资产保留数据集碰撞体**，不默认重新生成；`--regenerate-colliders` 保留为显式选项。",
+              "（见上表；多次运行会因 CoACD 超时/回退在约 1–3/20 全通过、3–4/20 同链 ≤2 mm "
+              "之间波动，部分资产更差），因此**导入资产保留数据集碰撞体**，不默认重新生成；"
+              "`--regenerate-colliders` 保留为显式选项。",
               "2. 参考资产稳态：根 Link 名称以 `fixed` 开头的视为 anchored，稳态检查跳过整体"
               "漂移/速度项（仍检查 NaN/警告/关节漂移）；其余资产若仅整体漂移/速度失败，"
               "记为只报告 finding `steady_state_motion`；关节漂移/警告仍按失败处理。"

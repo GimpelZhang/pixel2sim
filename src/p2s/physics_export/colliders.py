@@ -236,7 +236,7 @@ def _isolated_worker(vertices, faces, params, conn) -> None:
 
 
 def _decompose_isolated(mesh: trimesh.Trimesh, params: dict[str, Any],
-                        timeout: float = 20.0) -> list[trimesh.Trimesh]:
+                        timeout: float = 20.0) -> tuple[list[trimesh.Trimesh], str | None]:
     """Run CoACD in a child process so a C++ assert/segfault cannot kill us."""
     from p2s.physics_export.mesh_integrity import safe_convex_hull
 
@@ -263,9 +263,11 @@ def _decompose_isolated(mesh: trimesh.Trimesh, params: dict[str, Any],
     if not data:
         print(f"[colliders] CoACD failed/timed out; convex hull fallback "
               f"({len(mesh.faces)} faces)", flush=True)
-        return [safe_convex_hull(mesh)]
+        return [safe_convex_hull(mesh)], (
+            f"CoACD failed or exceeded {timeout:g}s; whole-link convex hull used "
+            f"({len(mesh.faces)} faces)")
     return [trimesh.Trimesh(vertices=np.asarray(v), faces=np.asarray(f),
-                            process=False) for v, f in data]
+                            process=False) for v, f in data], None
 
 
 def _worker(args: tuple[str, np.ndarray, np.ndarray, dict[str, Any]]):
@@ -314,14 +316,19 @@ def build_colliders(spec, meshes: dict[str, trimesh.Trimesh],
             def run_job(job):
                 name, vertices, faces, params_job = job
                 mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
-                hulls = _decompose_isolated(mesh, params_job)
+                hulls, fallback = _decompose_isolated(mesh, params_job)
                 check = check_decomposition(mesh, hulls)
                 check.update({"threshold_used": params_job["threshold"],
                               "retried": False, "hulls": len(hulls)})
-                return (name, [(h.vertices, h.faces) for h in hulls], check)
+                return (name, [(h.vertices, h.faces) for h in hulls], check,
+                        fallback)
 
             with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as pool:
                 outputs = list(pool.map(run_job, jobs))
+            for name, _hulls, _check, fallback in outputs:
+                if fallback:
+                    findings.append({"category": "collider_fallback",
+                                     "link": name, "reason": fallback})
         elif workers == 1 or len(jobs) == 1:
             outputs = [_worker(job) for job in jobs]
         else:
@@ -331,7 +338,7 @@ def build_colliders(spec, meshes: dict[str, trimesh.Trimesh],
             with ProcessPoolExecutor(max_workers=min(workers, len(jobs)),
                                      mp_context=ctx) as pool:
                 outputs = list(pool.map(_worker, jobs))
-        for name, hull_arrays, check in outputs:
+        for name, hull_arrays, check, *_rest in outputs:
             results[name] = [Collider("mesh", {}, Pose(),
                                       mesh=trimesh.Trimesh(vertices=v, faces=f, process=False))
                              for v, f in hull_arrays]

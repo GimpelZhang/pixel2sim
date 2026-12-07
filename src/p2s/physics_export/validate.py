@@ -23,7 +23,8 @@ FAIL_CATEGORIES = {
     "fk_mismatch", "steady_state_failed",
 }
 REPORT_ONLY = {"decomposition_poor", "geometry_changed",
-               "closure_check_skipped", "steady_state_motion"}
+               "closure_check_skipped", "steady_state_motion",
+               "collider_fallback"}
 
 
 class ValidationError(RuntimeError):

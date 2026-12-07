@@ -97,7 +97,14 @@ def collider_experiment(n: int = 25) -> dict:
             export_asset(target, repair=True, regenerate_colliders=True, workers=8)
             report = validate_asset(target)
             values = _penetrations(target, report)
+            export_findings = (target / "export_findings.json")
+            fallbacks = 0
+            if export_findings.exists():
+                payload = json.loads(export_findings.read_text(encoding="utf-8"))
+                fallbacks = sum(1 for f in payload.get("findings", [])
+                                if f.get("category") == "collider_fallback")
             return {"object_id": name, "passed": report["passed"], **values,
+                    "fallbacks": fallbacks,
                     "findings": sorted({f["category"] for f in report["findings"]})}
         except Exception as exc:
             return {"object_id": name, "passed": False,
@@ -139,8 +146,14 @@ def collider_light_experiment(n: int = 20) -> dict:
             _prepare(REFERENCE / name, target)
             export_asset(target, repair=True, regenerate_colliders=True, workers=8)
             report = validate_asset(target)
+            export_findings = target / "export_findings.json"
+            fallbacks = 0
+            if export_findings.exists():
+                payload = json.loads(export_findings.read_text(encoding="utf-8"))
+                fallbacks = sum(1 for f in payload.get("findings", [])
+                                if f.get("category") == "collider_fallback")
             return {"object_id": name, "passed": report["passed"],
-                    **_penetrations(target, report),
+                    **_penetrations(target, report), "fallbacks": fallbacks,
                     "findings": sorted({f["category"] for f in report["findings"]}),
                     "visual_bytes": size(name)}
         except Exception as exc:

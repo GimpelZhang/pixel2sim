@@ -34,6 +34,9 @@ def main(root: str) -> int:
                 shutil.rmtree(target)
             shutil.move(str(child), str(target))
         shutil.rmtree(shard)
+    for entry in entries:
+        if entry.get("name"):
+            entry["report"] = str(root / entry["name"] / "report.json")
     summary = {"out": str(root), "entries": entries,
                "passed": sum(1 for e in entries if e.get("passed")),
                "total": len(entries)}

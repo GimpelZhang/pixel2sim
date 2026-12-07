@@ -588,7 +588,12 @@
     "\u226450 mm": 20,
     ">50 mm": 2
   },
-  "steady_checks": {},
+  "steady_checks": {
+    "drift": 3,
+    "joint_drift": 78,
+    "speed": 2,
+    "warning": 1
+  },
   "worst": [
     {
       "asset_id": "hh_combination_washer_dryer-400acab73b--00008",
@@ -707,13 +712,14 @@
   "collider_light_experiment": {
     "experiment": "regenerate_colliders_light",
     "assets": 20,
-    "passed": 1,
+    "passed": 3,
     "rows": [
       {
         "object_id": "aud_cd_player-eafbb3d319--00004",
         "passed": false,
         "max_all": 0.013007,
         "max_parent_child": 0.013007,
+        "fallbacks": 1,
         "findings": [
           "collision",
           "decomposition_poor",
@@ -727,6 +733,7 @@
         "passed": false,
         "max_all": 0.021991,
         "max_parent_child": 0.021991,
+        "fallbacks": 0,
         "findings": [
           "collision",
           "geometry_changed",
@@ -735,10 +742,25 @@
         "visual_bytes": 653510
       },
       {
+        "object_id": "aud_melodica-1b392b0ca5--00001",
+        "passed": false,
+        "max_all": 0.00722,
+        "max_parent_child": 0.00722,
+        "fallbacks": 1,
+        "findings": [
+          "collision",
+          "decomposition_poor",
+          "geometry_changed",
+          "rest_overlap"
+        ],
+        "visual_bytes": 914822
+      },
+      {
         "object_id": "bath_floss_dispenser-1f809f8aab--00006",
         "passed": false,
         "max_all": 0.002854,
         "max_parent_child": 0.002854,
+        "fallbacks": 1,
         "findings": [
           "collision",
           "decomposition_poor",
@@ -752,6 +774,7 @@
         "passed": false,
         "max_all": 0.097386,
         "max_parent_child": 0.097386,
+        "fallbacks": 1,
         "findings": [
           "collision",
           "decomposition_poor",
@@ -766,6 +789,7 @@
         "passed": true,
         "max_all": 0.0,
         "max_parent_child": 0.0,
+        "fallbacks": 0,
         "findings": [
           "decomposition_poor"
         ],
@@ -776,6 +800,7 @@
         "passed": false,
         "max_all": 0.005936,
         "max_parent_child": 0.005936,
+        "fallbacks": 0,
         "findings": [
           "collision",
           "geometry_changed",
@@ -788,6 +813,7 @@
         "passed": false,
         "max_all": 0.0,
         "max_parent_child": 0.0,
+        "fallbacks": 0,
         "findings": [
           "closure_gap"
         ],
@@ -798,6 +824,7 @@
         "passed": false,
         "max_all": 0.028,
         "max_parent_child": 0.028,
+        "fallbacks": 3,
         "findings": [
           "collision",
           "decomposition_poor",
@@ -806,24 +833,11 @@
         "visual_bytes": 588131
       },
       {
-        "object_id": "fur_pivot_mounted_sand_art-8aaa2272cb--00003",
-        "passed": false,
-        "max_all": 0.056146,
-        "max_parent_child": 0.056146,
-        "findings": [
-          "closure_check_skipped",
-          "collision",
-          "decomposition_poor",
-          "geometry_changed",
-          "rest_overlap"
-        ],
-        "visual_bytes": 782436
-      },
-      {
         "object_id": "fur_rotating_bookcase-28356ae658--00005",
         "passed": false,
         "max_all": 0.0255,
         "max_parent_child": 0.0255,
+        "fallbacks": 1,
         "findings": [
           "collision",
           "decomposition_poor",
@@ -833,12 +847,12 @@
       },
       {
         "object_id": "hh_ceiling_fan-3182f38ad0--00003",
-        "passed": false,
+        "passed": true,
         "max_all": 0.0,
         "max_parent_child": 0.0,
+        "fallbacks": 0,
         "findings": [
-          "geometry_changed",
-          "steady_state_failed"
+          "geometry_changed"
         ],
         "visual_bytes": 572332
       },
@@ -847,6 +861,7 @@
         "passed": false,
         "max_all": 0.058607,
         "max_parent_child": 0.058607,
+        "fallbacks": 2,
         "findings": [
           "collision",
           "decomposition_poor",
@@ -859,6 +874,7 @@
         "passed": false,
         "max_all": 0.213,
         "max_parent_child": 0.213,
+        "fallbacks": 0,
         "findings": [
           "collision",
           "geometry_changed",
@@ -871,6 +887,7 @@
         "passed": false,
         "max_all": 0.043239,
         "max_parent_child": 0.043239,
+        "fallbacks": 0,
         "findings": [
           "collision",
           "geometry_changed",
@@ -883,6 +900,7 @@
         "passed": false,
         "max_all": 0.027455,
         "max_parent_child": 0.027455,
+        "fallbacks": 0,
         "findings": [
           "collision",
           "decomposition_poor",
@@ -896,6 +914,7 @@
         "passed": false,
         "max_all": 0.0078,
         "max_parent_child": 0.0078,
+        "fallbacks": 1,
         "findings": [
           "collision",
           "decomposition_poor",
@@ -910,6 +929,7 @@
         "passed": false,
         "max_all": 0.012676,
         "max_parent_child": 0.012676,
+        "fallbacks": 0,
         "findings": [
           "collision",
           "geometry_changed",
@@ -919,24 +939,23 @@
       },
       {
         "object_id": "oe_telescopic_presentation_pointer-ef858c9287--00001",
-        "passed": false,
-        "max_all": 0.002285,
-        "max_parent_child": 0.002285,
+        "passed": true,
+        "max_all": 0.0,
+        "max_parent_child": 0.0,
+        "fallbacks": 0,
         "findings": [
-          "collision",
-          "decomposition_poor",
-          "rest_overlap"
+          "decomposition_poor"
         ],
         "visual_bytes": 309945
       },
       {
         "object_id": "safety_compact_security_safe-05e3dffd1c--00001",
         "passed": false,
-        "max_all": 0.0299,
-        "max_parent_child": 0.0299,
+        "max_all": 0.019927,
+        "max_parent_child": 0.019927,
+        "fallbacks": 0,
         "findings": [
           "collision",
-          "decomposition_poor",
           "geometry_changed",
           "rest_overlap",
           "steady_state_failed"
@@ -948,12 +967,13 @@
         "passed": false,
         "max_all": 0.041509,
         "max_parent_child": 0.041509,
+        "fallbacks": 1,
         "findings": [
           "collision",
           "decomposition_poor",
           "geometry_changed",
           "rest_overlap",
-          "steady_state_failed"
+          "steady_state_motion"
         ],
         "visual_bytes": 272063
       }

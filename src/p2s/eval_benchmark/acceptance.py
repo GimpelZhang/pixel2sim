@@ -38,6 +38,18 @@ def _determinism(run_dir: Path | None) -> str:
     return "一致（除 timestamp/duration_s）" if first == second else "**不一致**"
 
 
+def _closure_skipped(reference_runs: Path) -> list[tuple[str, str]]:
+    skipped = []
+    if not reference_runs.is_dir():
+        return skipped
+    for report_path in sorted(reference_runs.glob("*/report.json")):
+        report = _load(report_path) or {}
+        for finding in report.get("findings", []):
+            if finding.get("category") == "closure_check_skipped":
+                skipped.append((report_path.parent.name, finding.get("link", "?")))
+    return skipped
+
+
 def _reference_loads(reference_runs: Path, limit: int = 10) -> list[dict[str, Any]]:
     import xml.etree.ElementTree as ET
 
@@ -154,10 +166,14 @@ def build_report(positive_runs: Path, negative_runs: Path, reference_runs: Path,
               "误判为开放；不改变几何。",
               "6. **碰撞体自相交**：`python-fcl` 不在环境内，`self_intersections` 报告为空，"
               "按计划该项只报告、不参与门禁。",
-              "7. **大网格闭合检查**：2 个参考资产的视觉网格 >20 MB，导出时跳过修复，"
-              "validate 记录 `closure_check_skipped`（只报告），未做闭合验证。",
-              "8. **独立审查**：两次委派的 code-reviewer agent 长时间无输出后挂起；"
-              "p2s_design 对验收逻辑做了独立复核，另手动复核并修复了 MJCF mimic/ref 语义。",
+              "7. **大网格闭合检查**：以下参考资产的视觉网格 >20 MB，导出时跳过修复，"
+              "validate 记录 `closure_check_skipped`（只报告），未做闭合验证："
+              + (", ".join(f"{asset}/{link}" for asset, link in _closure_skipped(reference_runs))
+                 or "无") + "。",
+              "8. **独立审查**：三次委派的 code-reviewer agent 均长时间无输出后挂起；"
+              "p2s_design 对验收逻辑与实验结果做了独立复核，另手动复核并修复了 "
+              "MJCF mimic/ref 语义。因此门禁逻辑的四个文件（validate.py、joint_sweep.py、"
+              "steady_state.py、mjcf_export.py）**未做独立代码审查**。",
               "", "## 未解决的问题", "",
               "- `extrude`/`revolve` 的法线方向依赖 bmesh 重算；极端自交轮廓仍可能生成"
               "非流形网格，由 T5 的 D/E 兜底并报告 `geometry_changed`。",

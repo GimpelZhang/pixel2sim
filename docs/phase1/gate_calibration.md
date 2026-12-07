@@ -57,39 +57,40 @@
 | steady_state_failed | 14 |
 | travel_leaves_parent | 3 |
 
-稳态失败按检查项统计（次数）：`{}`。
+稳态失败按检查项统计（次数）：`{'drift': 3, 'joint_drift': 78, 'speed': 2, 'warning': 1}`。
 
 ## 实验 1：导入资产重新生成碰撞体（T6）
 
-- 资产数：20（主批次 + 小网格批次，按 object_id 去重）；重生成后全门禁通过 **1/20**；同链最大穿透 ≤2 mm 的资产：**3/20**。
+- 资产数：20（主批次 + 小网格批次，按 object_id 去重）；重生成后全门禁通过 **3/20**；同链最大穿透 ≤2 mm 的资产：**4/20**。
+- 其中 9/20 个资产至少有一个 Link 因 CoACD 失败/超时回退为整壳凸包（共 12 个 Link）；整壳凸包会填满内腔并放大穿透，因此这些资产的结果不能作为「CoACD 重生成本身是否可行」的证据。
 - 小网格批次（`collider_exp_light`）用于在有限时间内补足样本，选择最小的视觉网格；主批次按字母序。
 
-| 资产 | 通过 | 最大穿透(全部) | 最大穿透(同链) |
-| :--- | :--- | ---: | ---: |
-| aud_cd_player-eafbb3d319--00004 | 否 | 0.0130 | 0.0130 |
-| aud_electronic_keyboard-18c307b1cc--00002 | 否 | 0.0220 | 0.0220 |
-| bath_floss_dispenser-1f809f8aab--00006 | 否 | 0.0029 | 0.0029 |
-| bath_movable_shower_caddy-4127b550a8--00002 | 否 | 0.0974 | 0.0974 |
-| ce_convertible_laptop-cec49fe665--00006 | 是 | 0.0000 | 0.0000 |
-| ce_switched_power_strip-e147270f78--00002 | 否 | 0.0059 | 0.0059 |
-| fur_bifold_storage_cabinet-bc38310f49--00002 | 否 | 0.0000 | 0.0000 |
-| fur_expanding_compartment_organizer-da127130fe--00007 | 否 | 0.0280 | 0.0280 |
-| fur_pivot_mounted_sand_art-8aaa2272cb--00003 | 否 | 0.0561 | 0.0561 |
-| fur_rotating_bookcase-28356ae658--00005 | 否 | 0.0255 | 0.0255 |
-| hh_ceiling_fan-3182f38ad0--00003 | 否 | 0.0000 | 0.0000 |
-| kit_baby_bottle_warmer-bb1dc30c54--00002 | 否 | 0.0586 | 0.0586 |
-| kit_drawer_refrigerator-a13836fee6--00001 | 否 | 0.2130 | 0.2130 |
-| kit_drawer_refrigerator-a13836fee6--00003 | 否 | 0.0432 | 0.0432 |
-| kit_hand_mixer-759a259075--00003 | 否 | 0.0275 | 0.0275 |
-| ml_indoor_thermohygrometer-ea60477935--00002 | 否 | 0.0078 | 0.0078 |
-| oe_adhesive_transfer_applicator-34161dfae0--00001 | 否 | 0.0127 | 0.0127 |
-| oe_telescopic_presentation_pointer-ef858c9287--00001 | 否 | 0.0023 | 0.0023 |
-| safety_compact_security_safe-05e3dffd1c--00001 | 否 | 0.0299 | 0.0299 |
-| spr_fixed_length_deploying_trekking_pole-ce955dd8f6--00001 | 否 | 0.0415 | 0.0415 |
+| 资产 | 通过 | 最大穿透(全部) | 最大穿透(同链) | 回退 Link |
+| :--- | :--- | ---: | ---: | ---: |
+| aud_cd_player-eafbb3d319--00004 | 否 | 0.0130 | 0.0130 | 1 |
+| aud_electronic_keyboard-18c307b1cc--00002 | 否 | 0.0220 | 0.0220 | 0 |
+| aud_melodica-1b392b0ca5--00001 | 否 | 0.0072 | 0.0072 | 1 |
+| bath_floss_dispenser-1f809f8aab--00006 | 否 | 0.0029 | 0.0029 | 1 |
+| bath_movable_shower_caddy-4127b550a8--00002 | 否 | 0.0974 | 0.0974 | 1 |
+| ce_convertible_laptop-cec49fe665--00006 | 是 | 0.0000 | 0.0000 | 0 |
+| ce_switched_power_strip-e147270f78--00002 | 否 | 0.0059 | 0.0059 | 0 |
+| fur_bifold_storage_cabinet-bc38310f49--00002 | 否 | 0.0000 | 0.0000 | 0 |
+| fur_expanding_compartment_organizer-da127130fe--00007 | 否 | 0.0280 | 0.0280 | 3 |
+| fur_rotating_bookcase-28356ae658--00005 | 否 | 0.0255 | 0.0255 | 1 |
+| hh_ceiling_fan-3182f38ad0--00003 | 是 | 0.0000 | 0.0000 | 0 |
+| kit_baby_bottle_warmer-bb1dc30c54--00002 | 否 | 0.0586 | 0.0586 | 2 |
+| kit_drawer_refrigerator-a13836fee6--00001 | 否 | 0.2130 | 0.2130 | 0 |
+| kit_drawer_refrigerator-a13836fee6--00003 | 否 | 0.0432 | 0.0432 | 0 |
+| kit_hand_mixer-759a259075--00003 | 否 | 0.0275 | 0.0275 | 0 |
+| ml_indoor_thermohygrometer-ea60477935--00002 | 否 | 0.0078 | 0.0078 | 1 |
+| oe_adhesive_transfer_applicator-34161dfae0--00001 | 否 | 0.0127 | 0.0127 | 0 |
+| oe_telescopic_presentation_pointer-ef858c9287--00001 | 是 | 0.0000 | 0.0000 | 0 |
+| safety_compact_security_safe-05e3dffd1c--00001 | 否 | 0.0199 | 0.0199 | 0 |
+| spr_fixed_length_deploying_trekking_pole-ce955dd8f6--00001 | 否 | 0.0415 | 0.0415 | 1 |
 
 ## 实验 2：写入数据集 mjc_friction_solimp 后的稳态结果
 
-- 原稳态失败资产：14；写入 solimp 后稳态通过 **8/14**（全门禁通过仍为 0/25，因为其他门禁也失败）。
+- 原稳态失败资产：25；写入 solimp 后稳态通过 **8/25**（全门禁通过仍为 0/25，因为其他门禁也失败）。
 - 剩余稳态失败的检查项分布：`{'drift': 9, 'joint_drift': 13, 'speed': 4, 'warning': 1}`。
 
 | 资产 | 剩余检查项 |
@@ -114,7 +115,7 @@
 
 ## 结论与 CP2 决策（用户已确认，2026-12-07）
 
-1. 参考集的静止穿透绝大多数是**同链 Link 对**（数据集碰撞体为粗凸包并填满内腔，且数据集自身禁用同物体自碰撞）。实验 1 显示重新生成碰撞体**没有改善**（见上，20 个资产仅 1 个全门禁通过、3 个同链 ≤2 mm，部分更差），因此**导入资产保留数据集碰撞体**，不默认重新生成；`--regenerate-colliders` 保留为显式选项。
+1. 参考集的静止穿透绝大多数是**同链 Link 对**（数据集碰撞体为粗凸包并填满内腔，且数据集自身禁用同物体自碰撞）。实验 1 显示重新生成碰撞体**没有改善**（见上表；多次运行会因 CoACD 超时/回退在约 1–3/20 全通过、3–4/20 同链 ≤2 mm 之间波动，部分资产更差），因此**导入资产保留数据集碰撞体**，不默认重新生成；`--regenerate-colliders` 保留为显式选项。
 2. 参考资产稳态：根 Link 名称以 `fixed` 开头的视为 anchored，稳态检查跳过整体漂移/速度项（仍检查 NaN/警告/关节漂移）；其余资产若仅整体漂移/速度失败，记为只报告 finding `steady_state_motion`；关节漂移/警告仍按失败处理。`mjc_friction_solimp` 已写入，25 个原稳态失败中 8 个修复。
 3. DSL 测试程序（source.kind 非 neoworld）仍使用严格自由基座稳态检查。
 4. 用户确认：完成上述补做与决策后，Phase 1 可以结项。
