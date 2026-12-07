@@ -32,14 +32,35 @@ def _run_render(request: dict[str, Any], out_dir: Path, timeout: float,
     request_path = job_dir / "request.json"
     request_path.write_text(json.dumps(request, indent=2), encoding="utf-8")
     blender_bin = _blender_bin()
-    if not blender_bin:
-        raise RenderError("P2S_BLENDER_BIN is not set; P3 renders require the "
-                          "Phase 2 image (Blender installed locally)")
     entry = Path(__file__).resolve().parents[2] / "blender_worker" / "render_entry.py"
-    cmd = [blender_bin, "--background", "--python", str(entry), "--",
-           "--request", str(request_path)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                          cwd=str(cwd) if cwd else None)
+    if blender_bin:
+        cmd = [blender_bin, "--background", "--python", str(entry), "--",
+               "--request", str(request_path)]
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=timeout, cwd=str(cwd) if cwd else None)
+    else:
+        repo_root = Path(__file__).resolve().parents[3]
+        name = f"p2s-render-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        cmd = ["docker", "run", "--rm", "--name", name, "--network", "none",
+               "--user", f"{os.getuid()}:{os.getgid()}",
+               "-e", "HOME=/tmp", "-e", "PYTHONPATH=/opt/p2s/src",
+               "-v", f"{repo_root / 'src' / 'p2s'}:/opt/p2s/src/p2s:ro",
+               "-v", f"{out_dir}:{out_dir}",
+               "-v", "/mnt/E:/mnt/E",
+               "p2s-blender:4.2.9", "/opt/blender/blender", "--background",
+               "--python", "/opt/p2s/src/p2s/blender_worker/render_entry.py",
+               "--", "--request", str(request_path)]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True,
+                           text=True)
+            raise RenderError(f"Blender render timed out after {timeout:g}s",
+                              ) from exc
+        finally:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True,
+                           text=True)
     result_path = out_dir / "result.json"
     payload = json.loads(result_path.read_text(encoding="utf-8")) if result_path.exists() else {}
     if proc.returncode != 0 or not payload.get("ok"):
