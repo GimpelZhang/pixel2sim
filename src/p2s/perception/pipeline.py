@@ -24,21 +24,34 @@ def _default(path: str) -> Path:
 def _link_bboxes(object_dir: Path, articulation: dict[str, Any]) -> dict[str, Any]:
     import trimesh
 
+    repo = Path(os.environ.get("P2S_REPO_ROOT", "/workspace"))
     out = {}
     for link in articulation.get("links", []):
-        mesh = link.get("mesh")
+        name = link["name"]
         matrix = link.get("world_from_link_at_rest")
-        if not mesh or matrix is None:
+        if matrix is None:
             continue
+        # Prefer the Phase 1 imported link mesh: already Z-up and link-local.
+        reference = (repo / "runs" / "phase1_reference" / object_dir.name
+                     / "meshes" / "visual" / f"{name}.obj")
         try:
-            geom = trimesh.load(object_dir / mesh, force="mesh", process=False)
+            if reference.exists():
+                geom = trimesh.load(reference, force="mesh", process=False)
+                verts = np.asarray(geom.vertices, dtype=float)
+            else:
+                mesh = link.get("mesh")
+                if not mesh:
+                    continue
+                geom = trimesh.load(object_dir / mesh, force="mesh", process=False)
+                raw = np.asarray(geom.vertices, dtype=float)
+                # glTF Y-up -> Blender Z-up: (x, y, z) -> (x, -z, y).
+                verts = np.stack([raw[:, 0], -raw[:, 2], raw[:, 1]], axis=1)
         except Exception:
             continue
-        verts = np.asarray(geom.vertices, dtype=float)
         m = np.asarray(matrix, dtype=float)
         world = verts @ m[:3, :3].T + m[:3, 3]
-        out[link["name"]] = {"min": world.min(axis=0).tolist(),
-                             "max": world.max(axis=0).tolist()}
+        out[name] = {"min": world.min(axis=0).tolist(),
+                     "max": world.max(axis=0).tolist()}
     return out
 
 
