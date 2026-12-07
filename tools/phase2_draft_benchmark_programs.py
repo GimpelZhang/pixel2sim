@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 """Draft P4 benchmark programs from Phase 1 imported specs.
 
-For every object in the P3 selection manifest, read
-``runs/phase1_reference/<object_id>/spec.json`` (link-local Z-up visual meshes
-plus joint frames) and emit one primitive per Link:
+Each Link is split into up to three connected components (largest first).  A
+component becomes a ``cylinder`` when its local bounding box is disc- or
+rod-like, otherwise a ``box``.  The total number of declared constants is kept
+within the plan's 4-20 range by reducing smaller components to a single uniform
+scale parameter.  Every joint is copied.
 
-* a ``cylinder`` when the local bounding box is disc- or rod-like, otherwise
-* a ``box``.
-
-Three size parameters (box) or two (cylinder) are declared with ``p.param``;
-the total is kept within the plan's 4-20 range.  Every joint is copied.  These
-are starting points: P4 step 3 measures the initial IoU and refines structure
-where needed.
+Benchmark renders are normalized to the root-link frame (see
+`p2s.eval_benchmark.p2.cameras.root_inverse`), so the programs use link-local
+geometry directly.
 
 Existing programs are never overwritten unless ``--force`` is given.
 """
@@ -26,7 +24,6 @@ from pathlib import Path
 
 import numpy as np
 import trimesh
-from scipy.spatial.transform import Rotation
 
 
 def _ident(name: str) -> str:
@@ -41,14 +38,7 @@ def _vec(values) -> str:
     return "(" + ", ".join(_fmt(v) for v in values) + ")"
 
 
-def _bbox(path: Path):
-    mesh = trimesh.load(path, force="mesh", process=False)
-    lo, hi = np.asarray(mesh.bounds[0]), np.asarray(mesh.bounds[1])
-    return lo, hi
-
-
 def _classify(size: np.ndarray):
-    """Return ('box', None) or ('cylinder', (axis, radius, height))."""
     order = np.argsort(size)
     s, m, l = (float(size[i]) for i in order)
     small, _mid, large = (int(i) for i in order)
@@ -68,79 +58,115 @@ _RPY = {0: (0.0, math.pi / 2.0, 0.0),
         2: (0.0, 0.0, 0.0)}
 
 
+def _parts(path: Path | None, max_parts: int = 3):
+    if path is None or not path.exists():
+        return [{"center": np.zeros(3), "size": np.full(3, 1e-3)}]
+    mesh = trimesh.load(path, force="mesh", process=False)
+    # Splitting very large meshes is expensive and rarely worth it.
+    if len(mesh.faces) > 200_000:
+        pieces = [mesh]
+    else:
+        try:
+            pieces = mesh.split(only_watertight=False)
+        except Exception:
+            pieces = [mesh]
+    pieces = [p for p in pieces if p is not None and len(p.faces) > 0]
+    pieces.sort(key=lambda m: float(np.prod(m.bounds[1] - m.bounds[0])), reverse=True)
+    out = []
+    for piece in pieces[:max_parts]:
+        lo, hi = piece.bounds
+        out.append({"center": 0.5 * (lo + hi),
+                    "size": np.maximum(hi - lo, 1e-4)})
+    return out
+
+
+def _full_count(kind: str) -> int:
+    return 3 if kind == "box" else 2
+
+
 def draft(object_id: str, spec_path: Path, source_dir: Path) -> str:
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
-    infos = []
+    link_infos = []
     for link in spec["links"]:
         solid = link["solids"][0] if link.get("solids") else None
         path = (source_dir / solid["params"]["path"]
                 if solid and solid.get("primitive") == "mesh_file" else None)
-        if path is not None and path.exists():
-            lo, hi = _bbox(path)
-            center = 0.5 * (lo + hi)
-            size = np.maximum(hi - lo, 1e-4)
-        else:
-            center, size = np.zeros(3), np.full(3, 1e-3)
-        kind, info = _classify(size)
-        infos.append({"link": link, "center": center, "size": size,
-                      "kind": kind, "info": info})
+        parts = _parts(path)
+        for part in parts:
+            kind, info = _classify(part["size"])
+            part["kind"], part["info"] = kind, info
+            part["alloc"] = _full_count(kind)
+        link_infos.append({"link": link, "parts": parts})
 
-    # Parameter budget: 3 per box, 2 per cylinder; pad tiny programs to 4.
-    n_params = sum(3 if i["kind"] == "box" else 2 for i in infos)
-    extras = ["cz", "cx", "cy"]
-    extra_count = max(0, 4 - n_params)
-    while n_params > 20:
-        for i in infos:
-            if i["kind"] == "box" and i.get("drop", 0) < 2:
-                i["drop"] = i.get("drop", 0) + 1
-                n_params -= 1
-                break
-        else:
+    total = sum(p["alloc"] for li in link_infos for p in li["parts"])
+    while total > 20:
+        candidates = [p for li in link_infos for p in li["parts"] if p["alloc"] > 1]
+        if not candidates:
             break
+        smallest = min(candidates, key=lambda p: float(np.prod(p["size"])))
+        smallest["alloc"] -= 1
+        total -= 1
+    extras = max(0, 4 - total)
 
     lines = ["from p2s.dsl import Program", "", f'p = Program("{spec["asset_id"]}")', ""]
-    first = True
-    for info in infos:
-        link = info["link"]
+    extra_labels = ["cz", "cx", "cy"]
+    extra_index = 0
+    for li in link_infos:
+        link = li["link"]
         name = link["name"]
         prefix = _ident(name)
-        center = [float(v) for v in info["center"]]
-        if info["kind"] == "box":
-            rpy = (0.0, 0.0, 0.0)
-        else:
-            rpy = _RPY[info["info"][0]]
-        if first and extra_count:
-            for axis, label in ((2, "cz"), (0, "cx"), (1, "cy"))[:extra_count]:
-                lines.append(f"{prefix}_{label} = p.param(\"{prefix}_{label}\", "
-                             f"{_fmt(center[axis])})")
-                center[axis] = f"{prefix}_{label}"
-            first = False
         material = link.get("material") or "default"
-        center_text = ", ".join(
-            c if isinstance(c, str) else _fmt(float(c)) for c in center)
-        if info["kind"] == "box":
-            size = info["size"]
-            drop = info.get("drop", 0)
-            size_expr = []
-            for axis in range(3):
-                if axis < 3 - drop:
-                    lines.append(f"{prefix}_s{axis} = p.param(\"{prefix}_s{axis}\", "
-                                 f"{_fmt(size[axis])})")
-                    size_expr.append(f"{prefix}_s{axis}")
+        lines.append(f'link_{prefix} = p.link("{name}", material="{material}")')
+        for index, part in enumerate(li["parts"]):
+            center = [float(v) for v in part["center"]]
+            center_expr = [_fmt(v) for v in center]
+            if extra_index < extras:
+                axis = (2, 0, 1)[extra_index]
+                label = extra_labels[extra_index]
+                pname = f"{prefix}_p{index}_{label}"
+                lines.append(f'{pname} = p.param("{pname}", {_fmt(center[axis])})')
+                center_expr[axis] = pname
+                extra_index += 1
+            kind = part["kind"]
+            alloc = part["alloc"]
+            tag = f"{prefix}_p{index}"
+            if kind == "box":
+                size = part["size"]
+                if alloc >= 3:
+                    names = []
+                    for axis in range(3):
+                        pname = f"{tag}_s{axis}"
+                        lines.append(f'{pname} = p.param("{pname}", {_fmt(size[axis])})')
+                        names.append(pname)
+                    size_expr = ", ".join(names)
+                elif alloc == 2:
+                    sx, sy = (f"{tag}_s0", f"{tag}_s1")
+                    lines.append(f'{sx} = p.param("{sx}", {_fmt(size[0])})')
+                    lines.append(f'{sy} = p.param("{sy}", {_fmt(size[1])})')
+                    size_expr = f"{sx}, {sy}, {_fmt(size[2])}"
                 else:
-                    size_expr.append(_fmt(size[axis]))
-            extra = f", rpy={_vec(rpy)}" if any(abs(float(v)) > 1e-12 for v in rpy) else ""
-            lines.append(
-                f'p.link("{name}", material="{material}").box('
-                f'size=({", ".join(size_expr)}), center=({center_text}){extra})')
-        else:
-            _axis, radius, height = info["info"]
-            lines.append(f"{prefix}_r = p.param(\"{prefix}_r\", {_fmt(radius)})")
-            lines.append(f"{prefix}_h = p.param(\"{prefix}_h\", {_fmt(height)})")
-            lines.append(
-                f'p.link("{name}", material="{material}").cylinder('
-                f'radius={prefix}_r, height={prefix}_h, '
-                f'center=({center_text}), rpy={_vec(rpy)})')
+                    scale = f"{tag}_scale"
+                    lines.append(f'{scale} = p.param("{scale}", 1.0)')
+                    size_expr = (f"{scale} * {_fmt(size[0])}, "
+                                 f"{scale} * {_fmt(size[1])}, "
+                                 f"{scale} * {_fmt(size[2])}")
+                lines.append(f'link_{prefix}.box(size=({size_expr}), '
+                             f'center=({", ".join(center_expr)}))')
+            else:
+                axis, radius, height = part["info"]
+                if alloc >= 2:
+                    pr, ph = f"{tag}_r", f"{tag}_h"
+                    lines.append(f'{pr} = p.param("{pr}", {_fmt(radius)})')
+                    lines.append(f'{ph} = p.param("{ph}", {_fmt(height)})')
+                    cyl = f"radius={pr}, height={ph}"
+                else:
+                    scale = f"{tag}_scale"
+                    lines.append(f'{scale} = p.param("{scale}", 1.0)')
+                    cyl = (f"radius={scale} * {_fmt(radius)}, "
+                           f"height={scale} * {_fmt(height)}")
+                lines.append(f'link_{prefix}.cylinder({cyl}, '
+                             f'center=({", ".join(center_expr)}), '
+                             f'rpy={_vec(_RPY[axis])})')
         lines.append("")
 
     for joint in spec["joints"]:
