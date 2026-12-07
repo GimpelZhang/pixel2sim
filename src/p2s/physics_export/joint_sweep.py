@@ -161,11 +161,13 @@ def sweep(model_path_or_model, spec: AssetSpec,
             dist = float(contact.dist)
             if key not in contacts or dist < contacts[key]:
                 contacts[key] = dist
-        if len(check_links) == 1:
-            focus = next(iter(check_links))
-            pairs = [(a, b) for a, b in link_pairs if a == focus or b == focus]
-        else:
+        if check_links == link_set:
             pairs = link_pairs
+        else:
+            # At least one side must be in the moving set; fully static pairs
+            # are already covered by the rest state.
+            pairs = [(a, b) for a, b in link_pairs
+                     if a in check_links or b in check_links]
         for a, b in pairs:
                 if frozenset((a, b)) in exempt:
                     continue

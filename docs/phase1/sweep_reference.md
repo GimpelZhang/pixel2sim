@@ -5,7 +5,7 @@
 | finding | 条数 | 涉及资产 |
 | :--- | ---: | ---: |
 | rest_overlap | 477 | 73 |
-| collision | 95142 | 76 |
+| collision | 57468 | 76 |
 | combined_collision | 0 | 0 |
 | closure_gap | 34 | 6 |
 | travel_leaves_parent | 6 | 3 |

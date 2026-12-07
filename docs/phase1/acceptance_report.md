@@ -12,7 +12,7 @@
 | A4 | MuJoCo 稳态 | **通过** | steady_state_failed=0 |
 | A5 | 负向样本（含审查回归 n7） | **通过** | `runs/phase1_negative/summary.json`：7/7 |
 | A6 | 确定性 | 一致（除 timestamp/duration_s） | 对 `runs/phase1/rigid_box` 连续两次 validate |
-| A7 | 80 参考资产 | **80/80** 可加载；validate 通过 4/80 | `runs/phase1_reference/summary.json`；类别：{'closure_check_skipped': 5, 'collision': 95142, 'geometry_changed': 131, 'rest_overlap': 477, 'steady_state_failed': 13, 'closure_gap': 34, 'steady_state_motion': 3, 'travel_leaves_parent': 6, 'closure_check_failed': 2} |
+| A7 | 80 参考资产 | **80/80** 可加载；validate 通过 4/80 | `runs/phase1_reference/summary.json`；类别：{'closure_check_skipped': 5, 'collision': 57468, 'geometry_changed': 131, 'rest_overlap': 477, 'steady_state_failed': 13, 'closure_gap': 34, 'steady_state_motion': 3, 'travel_leaves_parent': 6, 'closure_check_failed': 2} |
 
 ## 最终阈值
 
@@ -31,7 +31,7 @@
 ## 参考资产通过率
 
 - 80 个参考资产：80/80 可由 MuJoCo 加载；4/80 通过全部门禁。
-- 失败类别分布：`{'closure_check_skipped': 5, 'collision': 95142, 'geometry_changed': 131, 'rest_overlap': 477, 'steady_state_failed': 13, 'closure_gap': 34, 'steady_state_motion': 3, 'travel_leaves_parent': 6, 'closure_check_failed': 2}`。
+- 失败类别分布：`{'closure_check_skipped': 5, 'collision': 57468, 'geometry_changed': 131, 'rest_overlap': 477, 'steady_state_failed': 13, 'closure_gap': 34, 'steady_state_motion': 3, 'travel_leaves_parent': 6, 'closure_check_failed': 2}`。
 - 参考资产来自数据集自身的筛选，失败项按类别记录，不为了通过而放宽阈值。
 
 ## T7 参考资产加载抽查（前 10 个）

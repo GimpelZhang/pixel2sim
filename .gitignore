@@ -8,3 +8,4 @@ configs/secrets.local.*
 *.egg-info/
 build/
 dist/
+MUJOCO_LOG.TXT
