@@ -94,3 +94,7 @@
 | aud_stationary_powered_speaker_rigid_controls-5127652201--00004 | 0.00015 | 1.00000 | PASS |
 
 30/30 通过；最差 bbox 0.0326 mm，最低 IoU 0.99998。
+
+## 检查范围
+
+本检查只比较同一光栅化流程中的张量端网格与物化 OBJ；不覆盖坐标系/轴转换、Blender 重新导入朝向。后者见 `scoring_checks.md` 的上限测试。

@@ -71,6 +71,20 @@ def _run_render(request: dict[str, Any], out_dir: Path, timeout: float,
     return payload
 
 
+def _restore_mask_orientation(out: Path) -> None:
+    """The benchmark glTF path expects top-down masks (the dev npz path differs).
+
+    `render_entry._save_mask` writes the bottom-up EXR raster; for benchmark
+    renders the PNG must be top-down like the RGB, so flip it back.
+    """
+    from PIL import Image
+    paths = list((out / "gt" / "mask").glob("*.png"))
+    paths += list((out / "gt" / "mask_parts").glob("*/*.png"))
+    for path in paths:
+        image = Image.open(path).convert("L")
+        Image.fromarray(np.flipud(np.asarray(image))).save(path)
+
+
 def render_benchmark(source_dir: str | Path, out_dir: str | Path,
                      resolution: int = 768, samples: int = 32,
                      timeout: float = DEFAULT_TIMEOUT_S) -> dict[str, Any]:
@@ -108,6 +122,7 @@ def render_benchmark(source_dir: str | Path, out_dir: str | Path,
                "cameras": str((out / "cameras.json").resolve()),
                "links": links, "render_rgb": True, "samples": samples}
     payload = _run_render(request, out, timeout)
+    _restore_mask_orientation(out)
     return {"object_id": source.name, "out": str(out), "result": payload}
 
 
@@ -117,12 +132,17 @@ def render_dev(program_dir: str | Path, out_dir: str | Path,
     from p2s.dsl.twin.scene import TwinProgram
 
     source = Path(program_dir)
+    source_dir = source if source.is_dir() else source.parent
     out = Path(out_dir)
-    program = source / "program.py"
+    program = source_dir / "program.py"
     if not program.exists():
         program = source
     out.mkdir(parents=True, exist_ok=True)
     shutil.copy2(program, out / "program.py")
+    # Programs may reference local assets (e.g. sheet.obj); keep them together.
+    for asset in source_dir.iterdir():
+        if asset.is_file() and asset.name != "program.py":
+            shutil.copy2(asset, out / asset.name)
 
     build_dir = out / ".build"
     build(program, build_dir, timeout=timeout)
@@ -141,4 +161,7 @@ def render_dev(program_dir: str | Path, out_dir: str | Path,
                "cameras": str((out / "cameras.json").resolve()),
                "links": links, "render_rgb": False, "samples": 1}
     payload = _run_render(request, out, timeout)
-    return {"object_id": program.stem, "out": str(out), "result": payload}
+    # The dev npz path needs top-down GT depth like the tensor side.
+    for path in (out / "gt" / "depth").glob("*.npy"):
+        np.save(path, np.load(path)[::-1].astype(np.float32))
+    return {"object_id": program.parent.name, "out": str(out), "result": payload}

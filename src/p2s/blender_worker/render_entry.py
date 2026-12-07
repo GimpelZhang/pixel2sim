@@ -131,7 +131,9 @@ def _load_exr(path: Path, width: int, height: int) -> np.ndarray:
 def _save_mask(mask: np.ndarray, path: Path) -> None:
     h, w = mask.shape
     rgba = np.zeros((h, w, 4), dtype=np.float32)
-    rgba[..., 0:3] = mask[..., None].astype(np.float32)
+    # Blender image pixels are bottom-up; the EXR-loaded masks are bottom-up
+    # too, but the saved PNG must be top-down like the RGB render.
+    rgba[..., 0:3] = mask[::-1, :, None].astype(np.float32)
     rgba[..., 3] = 1.0
     image = bpy.data.images.new(path.stem, width=w, height=h, alpha=False)
     image.pixels = rgba.ravel().tolist()
