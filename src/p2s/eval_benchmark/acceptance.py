@@ -161,9 +161,9 @@ def build_report(positive_runs: Path, negative_runs: Path, reference_runs: Path,
               "", "## 未解决的问题", "",
               "- `extrude`/`revolve` 的法线方向依赖 bmesh 重算；极端自交轮廓仍可能生成"
               "非流形网格，由 T5 的 D/E 兜底并报告 `geometry_changed`。",
-              "- 参考集的静止穿透主要是父子 Link 对（数据集粗凸包填满内腔）。"
-              "「导入资产是否默认重新生成碰撞体」与「稳态检查对固定/可滚动物体的规则」"
-              "是 CP2 决策项，见 `docs/phase1/gate_calibration.md` 与两个实验。",
+              "- 参考集的静止穿透主要是同链 Link 对（数据集粗凸包填满内腔）。CP2 已决定："
+              "导入资产保留数据集碰撞体；`fixed*` 根 Link 视为 anchored，其余仅整体漂移/速度"
+              "失败记为只报告 `steady_state_motion`；详见 `docs/phase1/gate_calibration.md`。",
               "- 2 个 >20 MB 网格的闭合检查未执行，仅记录 `closure_check_skipped`。", ""]
     return "\n".join(lines)
 

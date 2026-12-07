@@ -105,6 +105,26 @@ def summarize(runs_dir: str | Path) -> dict[str, Any]:
                      "max_rest_parent_child": max_pc,
                      "categories": cats})
 
+    def _solimp_details() -> dict[str, Any] | None:
+        root = Path("runs/solimp_exp")
+        if not root.is_dir():
+            return None
+        fixed, remaining = [], []
+        checks: Counter[str] = Counter()
+        for path in sorted(root.glob("*/report.json")):
+            report = json.loads(path.read_text(encoding="utf-8"))
+            failing = [f for f in report.get("findings", [])
+                       if f.get("category") == "steady_state_failed"]
+            if not failing:
+                fixed.append(path.parent.name)
+                continue
+            kinds = sorted({str(x.get("check")) for f in failing
+                            for x in f.get("failures", [])})
+            remaining.append({"asset_id": path.parent.name, "checks": kinds})
+            checks.update(kinds)
+        return {"fixed": fixed, "remaining": remaining,
+                "check_counts": dict(sorted(checks.items()))}
+
     def _experiment(name: str) -> dict[str, Any] | None:
         path = Path("runs") / name / "result.json"
         if not path.exists():
@@ -131,24 +151,39 @@ def summarize(runs_dir: str | Path) -> dict[str, Any]:
         "steady_checks": dict(sorted(steady_checks.items())),
         "worst": sorted(rows, key=lambda r: -r["max_rest_all"])[:12],
         "collider_experiment": _experiment("collider_exp"),
+        "collider_light_experiment": _experiment("collider_exp_light"),
         "solimp_experiment": _experiment("solimp_exp"),
+        "solimp_details": _solimp_details(),
         "gates": load_gates(),
     }
 
 
 def _experiment_tables(lines: list[str], summary: dict[str, Any]) -> None:
     collider = summary.get("collider_experiment")
+    light = summary.get("collider_light_experiment")
     lines += ["", "## 实验 1：导入资产重新生成碰撞体（T6）", ""]
-    if not collider:
+    if not collider and not light:
         lines.append("尚未运行（`tools/analysis/experiments.py collider-exp 25`）。")
     else:
-        rows = [r for r in collider.get("rows", [])
-                if "error" in r or "max_parent_child" in r]
+        rows = []
+        seen = set()
+        for experiment in (collider, light):
+            if not experiment:
+                continue
+            for row in experiment.get("rows", []):
+                if row["object_id"] in seen:
+                    continue
+                seen.add(row["object_id"])
+                rows.append(row)
+        rows = [r for r in rows if "error" in r or "max_parent_child" in r]
         pc_ok = sum(1 for r in rows if r.get("max_parent_child", 9e9) <= 0.002)
-        lines += [f"- 资产数：{collider.get('assets')}；重生成后全门禁通过 "
-                  f"**{collider.get('passed')}/{collider.get('assets')}**；"
-                  f"父子最大穿透 ≤2 mm 的资产：**{pc_ok}/{len(rows)}**。",
-                  "", "| 资产 | 通过 | 最大穿透(全部) | 最大穿透(父子) |",
+        full_pass = sum(1 for r in rows if r.get("passed"))
+        lines += [f"- 资产数：{len(rows)}（主批次 + 小网格批次，按 object_id 去重）；"
+                  f"重生成后全门禁通过 **{full_pass}/{len(rows)}**；"
+                  f"同链最大穿透 ≤2 mm 的资产：**{pc_ok}/{len(rows)}**。",
+                  "- 小网格批次（`collider_exp_light`）用于在有限时间内补足样本，"
+                  "选择最小的视觉网格；主批次按字母序。",
+                  "", "| 资产 | 通过 | 最大穿透(全部) | 最大穿透(同链) |",
                   "| :--- | :--- | ---: | ---: |"]
         for row in rows:
             lines.append(f"| {row['object_id']} | {'是' if row.get('passed') else '否'} | "
@@ -156,19 +191,25 @@ def _experiment_tables(lines: list[str], summary: dict[str, Any]) -> None:
                          f"{row.get('max_parent_child', 0):.4f} |")
 
     solimp = summary.get("solimp_experiment")
+    details = summary.get("solimp_details")
     lines += ["", "## 实验 2：写入数据集 mjc_friction_solimp 后的稳态结果", ""]
     if not solimp:
         lines.append("尚未运行（`tools/analysis/experiments.py solimp-exp`）。")
     else:
         before = len([f for f in summary["failures"]
                       if "steady_state_failed" in f["categories"]])
-        lines += [f"- 原稳态失败资产：{before}；重导出+重校验后通过 "
-                  f"**{solimp.get('passed')}/{solimp.get('assets')}**。",
-                  "", "| 资产 | 通过 | 剩余失败类别 |", "| :--- | :--- | :--- |"]
-        for row in solimp.get("rows", []):
-            categories = ", ".join(row.get("findings", [])) or "—"
-            lines.append(f"| {row['object_id']} | {'是' if row.get('passed') else '否'} | "
-                         f"{row.get('error') or categories} |")
+        if details:
+            lines += [f"- 原稳态失败资产：{before}；写入 solimp 后稳态通过 "
+                      f"**{len(details['fixed'])}/{before}**"
+                      f"（全门禁通过仍为 {solimp.get('passed')}/{solimp.get('assets')}，"
+                      "因为其他门禁也失败）。",
+                      f"- 剩余稳态失败的检查项分布：`{details['check_counts']}`。",
+                      "", "| 资产 | 剩余检查项 |", "| :--- | :--- |"]
+            for row in details["remaining"]:
+                lines.append(f"| {row['asset_id']} | {', '.join(row['checks']) or '—'} |")
+        else:
+            lines += [f"- 原稳态失败资产：{before}；重导出+重校验后通过 "
+                      f"**{solimp.get('passed')}/{solimp.get('assets')}**。"]
 
 
 def write_markdown(path: str | Path, summary: dict[str, Any]) -> Path:
@@ -209,15 +250,17 @@ def write_markdown(path: str | Path, summary: dict[str, Any]) -> Path:
 
     _experiment_tables(lines, summary)
 
-    lines += ["", "## 结论与 CP2（待用户决定）", "",
-              "1. 参考集的静止穿透绝大多数是**父子 Link 对**（数据集碰撞体为粗凸包并填满内腔，"
-              "且数据集自身禁用同物体自碰撞）。这既是“沿用数据集碰撞体”的结果，"
-              "也与扫描门禁冲突。",
-              "2. 不做任何放宽，等待实验 1 结果：若重新生成碰撞体后多数资产的父子穿透"
-              "降到 2 mm 以内，建议导入资产默认改用自生成碰撞体；否则才考虑按子 Link 尺寸"
-              "的相对容差，这属于门禁策略变更，必须由用户确认。",
-              "3. 实验 2 检验数据集的 `mjc_friction_solimp` 对稳态的影响；剩余失败需区分"
-              "“真不稳”与“自由落体检查不适用于固定/可滚动物体”，规则同样交 CP2 确认。",
+    lines += ["", "## 结论与 CP2 决策（用户已确认，2026-12-07）", "",
+              "1. 参考集的静止穿透绝大多数是**同链 Link 对**（数据集碰撞体为粗凸包并填满内腔，"
+              "且数据集自身禁用同物体自碰撞）。实验 1 显示重新生成碰撞体**没有改善**"
+              "（见上，20 个资产仅 1 个全门禁通过、3 个同链 ≤2 mm，部分更差），"
+              "因此**导入资产保留数据集碰撞体**，不默认重新生成；`--regenerate-colliders` 保留为显式选项。",
+              "2. 参考资产稳态：根 Link 名称以 `fixed` 开头的视为 anchored，稳态检查跳过整体"
+              "漂移/速度项（仍检查 NaN/警告/关节漂移）；其余资产若仅整体漂移/速度失败，"
+              "记为只报告 finding `steady_state_motion`；关节漂移/警告仍按失败处理。"
+              "`mjc_friction_solimp` 已写入，25 个原稳态失败中 8 个修复。",
+              "3. DSL 测试程序（source.kind 非 neoworld）仍使用严格自由基座稳态检查。",
+              "4. 用户确认：完成上述补做与决策后，Phase 1 可以结项。",
               ""]
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

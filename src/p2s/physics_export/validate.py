@@ -23,7 +23,7 @@ FAIL_CATEGORIES = {
     "fk_mismatch", "steady_state_failed",
 }
 REPORT_ONLY = {"decomposition_poor", "geometry_changed",
-               "closure_check_skipped"}
+               "closure_check_skipped", "steady_state_motion"}
 
 
 class ValidationError(RuntimeError):
@@ -162,11 +162,24 @@ def validate_asset(run_dir: str | Path, gates_path: str | Path | None = None,
     model = mujoco.MjModel.from_xml_path(str(object_xml))
     anchored = not any(int(model.jnt_type[j]) == int(mujoco.mjtJoint.mjJNT_FREE)
                        for j in range(model.njnt))
-    steady = steady_state.check_steady(scene_xml, gates=gates, anchored=anchored)
+    reference = spec.source.get("kind") == "neoworld"
+    anchored_hint = bool(spec.source.get("anchored_hint")) if reference else False
+    steady = steady_state.check_steady(scene_xml, gates=gates,
+                                       anchored=anchored or anchored_hint)
     if not steady["ok"]:
-        findings.append({"category": "steady_state_failed",
-                         "failures": steady["failures"],
-                         "checks": steady["checks"]})
+        kinds = {str(f.get("check")) for f in steady["failures"]}
+        internal = kinds & {"joint_drift", "warning", "nan"}
+        if reference and not internal and kinds <= {"drift", "speed"}:
+            # Whole-object rolling/tipping on a free base: report only, per
+            # the CP2 decision.  Internal joint instability still fails.
+            findings.append({"category": "steady_state_motion",
+                             "failures": steady["failures"],
+                             "checks": steady["checks"],
+                             "note": "free-body motion on a reference asset"})
+        else:
+            findings.append({"category": "steady_state_failed",
+                             "failures": steady["failures"],
+                             "checks": steady["checks"]})
 
     findings.sort(key=lambda f: json.dumps(f, sort_keys=True, ensure_ascii=False))
     passed = not any(f.get("category") in FAIL_CATEGORIES for f in findings)
@@ -181,7 +194,8 @@ def validate_asset(run_dir: str | Path, gates_path: str | Path | None = None,
             "fk": fk,
             "sweep": sweep_stats,
             "steady": steady["checks"],
-            "anchored": anchored,
+            "anchored": anchored or anchored_hint,
+            "anchored_hint": anchored_hint,
         },
         "thresholds": {k: gates[k] for k in sorted(gates)},
         "passed": passed,

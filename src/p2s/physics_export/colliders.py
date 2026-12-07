@@ -224,6 +224,8 @@ def make_colliders(link: Link, visual_mesh: trimesh.Trimesh | None = None,
 # --------------------------------------------------------------------------
 
 def _isolated_worker(vertices, faces, params, conn) -> None:
+    import os
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
     try:
         mesh = trimesh.Trimesh(vertices=np.asarray(vertices),
                                faces=np.asarray(faces), process=False)
@@ -234,7 +236,7 @@ def _isolated_worker(vertices, faces, params, conn) -> None:
 
 
 def _decompose_isolated(mesh: trimesh.Trimesh, params: dict[str, Any],
-                        timeout: float = 60.0) -> list[trimesh.Trimesh]:
+                        timeout: float = 20.0) -> list[trimesh.Trimesh]:
     """Run CoACD in a child process so a C++ assert/segfault cannot kill us."""
     from p2s.physics_export.mesh_integrity import safe_convex_hull
 
@@ -305,15 +307,21 @@ def build_colliders(spec, meshes: dict[str, trimesh.Trimesh],
     if jobs:
         if regenerate_imported:
             # Dataset meshes can trigger a CoACD C++ assert/segfault; isolate
-            # every link and fall back to its convex hull on failure.
-            outputs = []
-            for name, vertices, faces, params_job in jobs:
+            # every link and fall back to its convex hull on failure.  Links of
+            # one asset are decomposed in parallel.
+            from concurrent.futures import ThreadPoolExecutor
+
+            def run_job(job):
+                name, vertices, faces, params_job = job
                 mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
                 hulls = _decompose_isolated(mesh, params_job)
                 check = check_decomposition(mesh, hulls)
                 check.update({"threshold_used": params_job["threshold"],
                               "retried": False, "hulls": len(hulls)})
-                outputs.append((name, [(h.vertices, h.faces) for h in hulls], check))
+                return (name, [(h.vertices, h.faces) for h in hulls], check)
+
+            with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as pool:
+                outputs = list(pool.map(run_job, jobs))
         elif workers == 1 or len(jobs) == 1:
             outputs = [_worker(job) for job in jobs]
         else:

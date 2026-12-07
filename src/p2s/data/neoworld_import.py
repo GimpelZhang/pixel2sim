@@ -376,8 +376,13 @@ def import_asset(asset_dir: str | Path, out_dir: str | Path) -> AssetSpec:
         if key in coords:
             spec.frame[key] = coords[key]
     spec.physics_override = {"links": physics_links, "joints": joint_dynamics} or None
+    child_links = {joint.child for joint in spec.joints}
+    root_links = [link.name for link in spec.links if link.name not in child_links]
+    anchored_hint = any(str(name).lower().startswith("fixed") for name in root_links)
     spec.source = {
         "kind": "neoworld",
+        "anchored_hint": anchored_hint,
+        "root_links": root_links,
         "asset_dir": str(asset_dir.resolve()),
         "urdf": str(urdf_path),
         "articulation": str(art_path),

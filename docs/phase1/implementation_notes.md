@@ -69,3 +69,17 @@ MuJoCo 的 `<equality><joint>` 约束作用在 `qpos - ref`（即 qpos0）上，
 mimic offset 相同），否则 q0≠0 时会驱动从动关节到错误的参考位置。已修正
 `mjcf_export.write_mjcf` 并加入单元测试：在一致状态 q_master=q0+δ、
 q_child=b+m*q_master 下 equality violation < 1e-8。
+
+## 7. CP2 补做（2026-12-07）
+
+- 设计复核指出：参考集的 rest_overlap 477 条中 467 条是同链（430 直接父子 +
+  37 祖先后代），只有 10 条无关；失败根因是导入资产沿用了数据集的粗凸包碰撞体，
+  而数据集自身禁用同物体自碰撞。为此 export/run-all 增加 `--regenerate-colliders`，
+  导入资产也可走 T6 CoACD。
+- 数据集的 `behavior.mjc_friction_solimp` 与 `mjc_mimic_solver` 现在由导入器保留，
+  MJCF 写出 `solimpfriction` 与 equality 的 `solref/solimp`。
+- 重新生成碰撞体时，CoACD 在独立 spawn 子进程中运行（45 s 超时）；C++ assert/segfault
+  或超时会回退到凸包，避免一个坏网格杀掉整批。>200k 面先 decimate 到 200k。
+- 两个实验脚本：`tools/analysis/experiments.py collider-exp|solimp-exp`；
+  结果在 `runs/collider_exp/result.json`、`runs/solimp_exp/result.json`，
+  并进入 `docs/phase1/gate_calibration.md` 供 CP2 决策。

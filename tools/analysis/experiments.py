@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -88,8 +89,7 @@ def collider_experiment(n: int = 25) -> dict:
                       if _has(report, "rest_overlap"))[:n]
     root = REPO / "runs" / "collider_exp"
     root.mkdir(parents=True, exist_ok=True)
-    rows = []
-    for index, name in enumerate(selected, 1):
+    def work(name: str) -> dict:
         source = REFERENCE / name
         target = root / name
         try:
@@ -97,15 +97,65 @@ def collider_experiment(n: int = 25) -> dict:
             export_asset(target, repair=True, regenerate_colliders=True, workers=8)
             report = validate_asset(target)
             values = _penetrations(target, report)
-            rows.append({"object_id": name, "passed": report["passed"],
-                         **values,
-                         "findings": sorted({f["category"] for f in report["findings"]})})
-        except Exception as exc:  # keep going; report per asset
-            rows.append({"object_id": name, "passed": False,
-                         "error": f"{type(exc).__name__}: {exc}"})
-        print(f"[collider-exp] {index}/{len(selected)} {name} "
-              f"{'PASS' if rows[-1]['passed'] else 'FAIL'}", flush=True)
+            return {"object_id": name, "passed": report["passed"], **values,
+                    "findings": sorted({f["category"] for f in report["findings"]})}
+        except Exception as exc:
+            return {"object_id": name, "passed": False,
+                    "error": f"{type(exc).__name__}: {exc}"}
+
+    rows = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {pool.submit(work, name): name for name in selected}
+        for future in as_completed(futures):
+            row = future.result()
+            rows.append(row)
+            print(f"[collider-exp] {len(rows)}/{len(selected)} {row['object_id']} "
+                  f"{'PASS' if row['passed'] else 'FAIL'}", flush=True)
+    rows.sort(key=lambda r: r["object_id"])
     summary = {"experiment": "regenerate_colliders", "assets": len(rows),
+               "passed": sum(1 for r in rows if r["passed"]), "rows": rows}
+    (root / "result.json").write_text(json.dumps(summary, indent=2) + "\n",
+                                      encoding="utf-8")
+    return summary
+
+
+def collider_light_experiment(n: int = 20) -> dict:
+    """Same experiment on the smallest visual meshes (fast CP2 evidence)."""
+    reports = _reports()
+    candidates = [name for name, report in reports.items()
+                  if _has(report, "rest_overlap")]
+
+    def size(name: str) -> int:
+        directory = REFERENCE / name / "meshes" / "visual"
+        return sum(p.stat().st_size for p in directory.glob("*.obj")) if directory.is_dir() else 0
+
+    selected = sorted(candidates, key=size)[:n]
+    root = REPO / "runs" / "collider_exp_light"
+    root.mkdir(parents=True, exist_ok=True)
+
+    def work(name: str) -> dict:
+        target = root / name
+        try:
+            _prepare(REFERENCE / name, target)
+            export_asset(target, repair=True, regenerate_colliders=True, workers=8)
+            report = validate_asset(target)
+            return {"object_id": name, "passed": report["passed"],
+                    **_penetrations(target, report),
+                    "findings": sorted({f["category"] for f in report["findings"]}),
+                    "visual_bytes": size(name)}
+        except Exception as exc:
+            return {"object_id": name, "passed": False,
+                    "error": f"{type(exc).__name__}: {exc}"}
+
+    rows = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {pool.submit(work, name): name for name in selected}
+        for future in as_completed(futures):
+            row = future.result(); rows.append(row)
+            print(f"[collider-light] {len(rows)}/{len(selected)} {row['object_id']} "
+                  f"{'PASS' if row['passed'] else 'FAIL'}", flush=True)
+    rows.sort(key=lambda r: r["object_id"])
+    summary = {"experiment": "regenerate_colliders_light", "assets": len(rows),
                "passed": sum(1 for r in rows if r["passed"]), "rows": rows}
     (root / "result.json").write_text(json.dumps(summary, indent=2) + "\n",
                                       encoding="utf-8")
@@ -141,12 +191,15 @@ def solimp_experiment() -> dict:
 
 
 def main(argv: list[str]) -> int:
-    if not argv or argv[0] not in ("collider-exp", "solimp-exp"):
+    if not argv or argv[0] not in ("collider-exp", "collider-light", "solimp-exp"):
         print(__doc__)
         return 2
     if argv[0] == "collider-exp":
         n = int(argv[1]) if len(argv) > 1 else 25
         print(json.dumps(collider_experiment(n), indent=2))
+    elif argv[0] == "collider-light":
+        n = int(argv[1]) if len(argv) > 1 else 20
+        print(json.dumps(collider_light_experiment(n), indent=2))
     else:
         print(json.dumps(solimp_experiment(), indent=2))
     return 0
