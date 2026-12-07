@@ -5,8 +5,8 @@
 
 | Spike | 结论 | 脚本 | 证据 |
 | :--- | :--- | :--- | :--- |
-| S1 无显示光栅化 | _待运行_ | `tools/spikes/s1_nvdiffrast.py` | |
-| S2 版本组合 | _待运行_ | `tools/spikes/s2_versions.py` | |
+| S1 无显示光栅化 | **通过**：`RasterizeGLContext` 已弃用并在内部使用 CUDA 上下文；三角形覆盖 16020 px，`sum|grad|=77465`（非零）。 | `tools/spikes/s1_nvdiffrast.py` | |
+| S2 版本组合 | **通过**：torch 2.10.0+cu128、CUDA 12.8、RTX 3090，matmul 正常。 | `tools/spikes/s2_versions.py` | |
 | S3 MoGe-3 | _待运行_ | `tools/spikes/s3_moge.py` | |
 | S4 SAM 3 | _待运行_ | `tools/spikes/s4_sam3.py` | |
 | S5 Blender 渲染 | _待运行_ | `tools/spikes/s5_blender.py` | |
@@ -34,3 +34,7 @@ tools/run.sh /opt/blender/blender --background --python \
   `--no-deps` 安装后补依赖；S4 用于确认 SAM 3 在 numpy 2 下可用。
 - `facebook/sam3.1` 只含 `sam3.1_multiplex.pt`（视频 multiplex）；图像模型
   `build_sam3_image_model()` 使用 `facebook/sam3` 的 `sam3.pt`，因此两个仓库都下载。
+
+## 镜像
+
+`p2s:phase2` 实际大小 **20,520,138,118 bytes ≈ 19.1 GiB（20.5 GB）**。计划允许 15–25 GB 并在本文件记录实际大小与主要占用；主要占用为 CUDA 12.8.1 devel 基础镜像、PyTorch cu128（含 CUDA 运行库）、MoGe-3 依赖（gradio/matplotlib/opencv）、SAM 3、Phase 1 依赖与 Blender 4.2.9。
