@@ -79,6 +79,17 @@ def _import_obj(path: Path, name: str):
     return _join(list(bpy.context.selected_objects), name)
 
 
+def _arrays_object(name: str, verts, faces):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([tuple(map(float, v)) for v in verts], [],
+                     [tuple(map(int, f)) for f in faces])
+    mesh.validate(verbose=False)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+
 def _apply_matrix(obj, matrix) -> None:
     m = Matrix([[float(v) for v in row] for row in matrix])
     obj.matrix_world = m
@@ -198,7 +209,10 @@ def render(request: dict) -> dict:
 
     links = []
     for index, link in enumerate(request["links"]):
-        if link.get("obj"):
+        if link.get("npz"):
+            data = np.load(link["npz"])
+            objects = [_arrays_object(link["name"], data["verts"], data["faces"])]
+        elif link.get("obj"):
             objects = [_import_obj(Path(link["obj"]), link["name"])]
         else:
             objects = [_import_glb(Path(path), link["name"])

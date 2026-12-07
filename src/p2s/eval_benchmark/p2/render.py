@@ -134,8 +134,8 @@ def render_dev(program_dir: str | Path, out_dir: str | Path,
     links = []
     for link in scene.links:
         links.append({"name": link.name,
-                      "obj": str((build_dir / "meshes" / "visual" /
-                                  f"{link.name}.obj").resolve()),
+                      "npz": str((build_dir / "meshes" / "twin" /
+                                  f"{link.name}.npz").resolve()),
                       "matrix": link.pose.detach().cpu().tolist()})
     request = {"mode": "render", "out": str(out.resolve()),
                "cameras": str((out / "cameras.json").resolve()),

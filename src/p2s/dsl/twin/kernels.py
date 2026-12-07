@@ -426,7 +426,7 @@ def build_extrude(params: dict[str, Any], res: dict[str, Any] | None = None):
                 side_quads.append([a, b, n_total + b, n_total + a])
             else:
                 side_quads.append([a, n_total + a, n_total + b, b])
-    side_faces = _faces(side_quads)
+    side_faces = _faces(side_quads).to(verts.device)
 
     face_parts = [side_faces]
     if cap:
