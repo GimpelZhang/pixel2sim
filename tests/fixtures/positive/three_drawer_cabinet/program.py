@@ -36,7 +36,13 @@ def add_door(p, name, W=0.40, D=0.35, H=0.50, t=0.02, left=True, hinge_x=None):
     return link
 
 p = Program("three_drawer_cabinet")
-add_shell(p)
+W = p.param("W", 0.40)
+D = p.param("D", 0.35)
+H = p.param("H", 0.50)
+t = p.param("t", 0.02)
+drawer_h = p.param("drawer_h", 0.10)
+travel = p.param("travel", 0.18)
+add_shell(p, W=W, D=D, H=H, t=t)
 for index, z in enumerate((0.13, 0.25, 0.37)):
-    add_drawer(p, f"drawer{index}", z, height=0.10, travel=0.18)
+    add_drawer(p, f"drawer{index}", z, W=W, t=t, height=drawer_h, travel=travel)
 p.build()

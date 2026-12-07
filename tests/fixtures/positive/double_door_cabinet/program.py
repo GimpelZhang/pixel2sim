@@ -36,15 +36,21 @@ def add_door(p, name, W=0.40, D=0.35, H=0.50, t=0.02, left=True, hinge_x=None):
     return link
 
 p = Program("double_door_cabinet")
-add_shell(p)
-w = (0.40 - 2 * 0.02) / 2 - 0.003
+W = p.param("W", 0.40)
+D = p.param("D", 0.35)
+H = p.param("H", 0.50)
+t = p.param("t", 0.02)
+add_shell(p, W=W, D=D, H=H, t=t)
+w = (W - 2 * t) / 2 - 0.003
 left = p.link("door_l", material="wood")
-left.box(size=(w, 0.02, 0.456), center=(w / 2, 0, 0))
+left.box(size=(w, t, H - 2 * t - 0.004), center=(w / 2, 0, 0))
 p.joint("hinge_l", parent="cabinet", child="door_l", type="revolute",
-        axis=(0, 0, -1), origin=(-0.181, -0.186, 0.25), limits=(0.0, 1.5), q0=0.0)
+        axis=(0, 0, -1), origin=(-W / 2 + t - 0.001, -D / 2 - t / 2 - 0.001, H / 2),
+        limits=(0.0, 1.5), q0=0.0)
 right = p.link("door_r", material="wood")
-right.box(size=(w, 0.02, 0.456), center=(-w / 2, 0, 0))
+right.box(size=(w, t, H - 2 * t - 0.004), center=(-w / 2, 0, 0))
 p.joint("hinge_r", parent="cabinet", child="door_r", type="revolute",
-        axis=(0, 0, 1), origin=(0.181, -0.186, 0.25), limits=(0.0, 1.5), q0=0.0,
+        axis=(0, 0, 1), origin=(W / 2 - t + 0.001, -D / 2 - t / 2 - 0.001, H / 2),
+        limits=(0.0, 1.5), q0=0.0,
         mimic_joint="hinge_l", mimic_multiplier=1.0)
 p.build()

@@ -2,8 +2,12 @@ from p2s.dsl import Program
 
 
 p = Program("perforated_extrude")
-outer = [[-0.10, -0.10], [0.10, -0.10], [0.10, 0.10], [-0.10, 0.10]]
-hole = [[-0.03, -0.03], [0.03, -0.03], [0.03, 0.03], [-0.03, 0.03]]
+half = p.param("half", 0.10)
+hole_half = p.param("hole_half", 0.03)
+thickness = p.param("thickness", 0.01)
+outer = [[-half, -half], [half, -half], [half, half], [-half, half]]
+hole = [[-hole_half, -hole_half], [hole_half, -hole_half],
+        [hole_half, hole_half], [-hole_half, hole_half]]
 p.link("plate", material="metal").extrude(
-    profile=outer, height=0.01, holes=[hole], center=(0, 0, 0.005))
+    profile=outer, height=thickness, holes=[hole], center=(0, 0, thickness / 2))
 p.build()

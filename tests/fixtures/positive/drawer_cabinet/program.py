@@ -37,16 +37,16 @@ def add_door(p, name, W=0.40, D=0.35, H=0.50, t=0.02, left=True, hinge_x=None):
 
 W, D, H = 0.40, 0.35, 0.60
 p = Program("drawer_cabinet")
-link = p.link("cabinet", material="wood")
-t = 0.02
-link.box(size=(t, D, H), center=(-W / 2 + t / 2, 0, H / 2))
-link.box(size=(t, D, H), center=(W / 2 - t / 2, 0, H / 2))
-link.box(size=(W - 2 * t - 0.002, t - 0.002, H - 0.004),
-         center=(0, D / 2 - t / 2, H / 2))
-link.box(size=(W + 0.001, D + 0.001, t - 0.002), center=(0, 0, H - t / 2))
-link.box(size=(W + 0.001, D + 0.001, t - 0.002), center=(0, 0, t / 2))
+W = p.param("W", W)
+D = p.param("D", D)
+H = p.param("H", H)
+t = p.param("t", 0.02)
+drawer_h = p.param("drawer_h", 0.16)
+drawer_z = p.param("drawer_z", 0.28)
+travel = p.param("travel", 0.24)
+add_shell(p, W=W, D=D, H=H, t=t)
 drawer = p.link("drawer", material="wood")
-drawer.box(size=(W - 2 * t - 0.004, 0.34, 0.16), center=(0, -0.02, 0))
+drawer.box(size=(W - 2 * t - 0.004, 0.34, drawer_h), center=(0, -0.02, 0))
 p.joint("drawer_slide", parent="cabinet", child="drawer", type="prismatic",
-        axis=(0, -1, 0), origin=(0, 0, 0.28), limits=(0.0, 0.24), q0=0.0)
+        axis=(0, -1, 0), origin=(0, 0, drawer_z), limits=(0.0, travel), q0=0.0)
 p.build()

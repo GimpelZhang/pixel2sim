@@ -36,9 +36,15 @@ def add_door(p, name, W=0.40, D=0.35, H=0.50, t=0.02, left=True, hinge_x=None):
     return link
 
 p = Program("single_door_cabinet")
-add_shell(p)
+W = p.param("W", 0.40)
+D = p.param("D", 0.35)
+H = p.param("H", 0.50)
+t = p.param("t", 0.02)
+add_shell(p, W=W, D=D, H=H, t=t)
 link = p.link("door", material="wood")
-link.box(size=(0.356, 0.02, 0.456), center=(0.178, 0, 0))
+link.box(size=(W - 2 * t - 0.004, t, H - 2 * t - 0.004),
+         center=(W / 2 - t - 0.002, 0, 0))
 p.joint("door_hinge", parent="cabinet", child="door", type="revolute",
-        axis=(0, 0, -1), origin=(-0.181, -0.186, 0.25), limits=(0.0, 1.5), q0=0.0)
+        axis=(0, 0, -1), origin=(-W / 2 + t - 0.001, -D / 2 - t / 2 - 0.001, H / 2),
+        limits=(0.0, 1.5), q0=0.0)
 p.build()
