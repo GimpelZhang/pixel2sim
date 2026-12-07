@@ -83,16 +83,21 @@ def select_objects(data_root: str | Path | None = None, n: int = 30,
 
     domains: set[str] = set()
     selected: list[dict[str, Any]] = []
+    selected_ids: set[str] = set()
 
     def add(c: dict[str, Any], reason: str) -> None:
+        if c["object_id"] in selected_ids:
+            return
         c = dict(c)
         c["selection_reason"] = reason
         selected.append(c)
+        selected_ids.add(c["object_id"])
         domains.add(c["domain"])
 
     def pick_until(predicate, count: int, reason: str) -> None:
         while sum(1 for c in selected if predicate(c)) < count:
-            pool = [c for c in candidates if c not in selected and predicate(c)]
+            pool = [c for c in candidates
+                    if c["object_id"] not in selected_ids and predicate(c)]
             if not pool:
                 return
             add(min(pool, key=sort_key), reason)
@@ -101,12 +106,13 @@ def select_objects(data_root: str | Path | None = None, n: int = 30,
     pick_until(lambda c: "prismatic" in c["joint_types"], 8, "prismatic")
     pick_until(lambda c: "revolute" in c["joint_types"], 10, "revolute")
     while len(domains) < 12 and len(selected) < n:
-        pool = [c for c in candidates if c not in selected and c["domain"] not in domains]
+        pool = [c for c in candidates
+                if c["object_id"] not in selected_ids and c["domain"] not in domains]
         if not pool:
             break
         add(min(pool, key=lambda c: sort_key(c, prefer_new_domain=False)), "domain_coverage")
     while len(selected) < n:
-        pool = [c for c in candidates if c not in selected]
+        pool = [c for c in candidates if c["object_id"] not in selected_ids]
         if not pool:
             break
         add(min(pool, key=sort_key), "fill_alphabetical")
