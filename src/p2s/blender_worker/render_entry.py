@@ -128,6 +128,8 @@ def _setup_compositor(scene, index_dir: Path, depth_dir: Path) -> None:
     tree = scene.node_tree
     tree.nodes.clear()
     layers = tree.nodes.new("CompositorNodeRLayers")
+    composite = tree.nodes.new("CompositorNodeComposite")
+    tree.links.new(layers.outputs["Image"], composite.inputs["Image"])
     for socket, base in (("IndexOB", index_dir), ("Depth", depth_dir)):
         node = tree.nodes.new("CompositorNodeOutputFile")
         node.base_path = str(base) + "/"
