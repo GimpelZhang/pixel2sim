@@ -74,6 +74,68 @@ def _pair_ratios(j: dict[str, Any], k: dict[str, Any],
     return float(np.median(logs[keep])), int(keep.sum())
 
 
+def visual_hull_scales(depths: dict[str, np.ndarray],
+                       views: list[dict[str, Any]],
+                       masks: dict[str, np.ndarray],
+                       bbox_min, bbox_max, resolution: int = 96) -> dict[str, Any]:
+    """Metric per-view scales from the visual hull of the four masks.
+
+    The cameras are metric, so the hull surface depth is metric.  For each
+    view, the median ratio ``hull_depth / raw_depth`` inside the mask estimates
+    that view's model scale.  This recovers the global scale that A.5's
+    per-view consistency cannot see (p2s_design, 2026-12-08).
+    """
+    from p2s.eval_benchmark.p2.cameras import project
+
+    lo = np.asarray(bbox_min, dtype=float)
+    hi = np.asarray(bbox_max, dtype=float)
+    pad = 0.05 * (hi - lo)
+    lo, hi = lo - pad, hi + pad
+    axes = [np.linspace(lo[i], hi[i], resolution) for i in range(3)]
+    grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
+    inside = np.ones(len(grid), dtype=bool)
+    for view in views:
+        mask = masks[view["name"]]
+        h, w = mask.shape
+        uv, z = project(grid, view)
+        ui = np.rint(uv[:, 0]).astype(int)
+        vi = np.rint(uv[:, 1]).astype(int)
+        ok = (z > 1e-6) & (ui >= 0) & (ui < w) & (vi >= 0) & (vi < h)
+        hit = np.zeros(len(grid), dtype=bool)
+        hit[ok] = mask[vi[ok], ui[ok]]
+        inside &= hit
+    hull = grid[inside]
+    scales: dict[str, float] = {}
+    ratios: dict[str, float] = {}
+    if len(hull) < 10:
+        return {"scales": {v["name"]: 1.0 for v in views}, "ratios": {},
+                "method": "visual_hull_empty", "hull_points": len(hull)}
+    for view in views:
+        name = view["name"]
+        h, w = masks[name].shape
+        uv, z = project(hull, view)
+        ui = np.rint(uv[:, 0]).astype(int)
+        vi = np.rint(uv[:, 1]).astype(int)
+        ok = (z > 1e-6) & (ui >= 0) & (ui < w) & (vi >= 0) & (vi < h)
+        depth_img = np.full((h, w), np.inf)
+        np.minimum.at(depth_img, (vi[ok], ui[ok]), z[ok])
+        raw = depths[name]
+        valid = (masks[name] & np.isfinite(raw) & (raw > 1e-6)
+                 & np.isfinite(depth_img) & (depth_img > 1e-6))
+        if valid.any():
+            ratio = depth_img[valid] / raw[valid]
+            ratio = ratio[np.isfinite(ratio) & (ratio > 0)]
+        else:
+            ratio = np.empty(0)
+        if len(ratio):
+            scales[name] = float(np.median(ratio))
+            ratios[name] = scales[name]
+        else:
+            scales[name] = 1.0
+    return {"scales": scales, "ratios": ratios, "method": "visual_hull",
+            "hull_points": int(len(hull))}
+
+
 def align_scales(depths: dict[str, np.ndarray], views: list[dict[str, Any]],
                  masks: dict[str, np.ndarray],
                  seed: int = 0) -> dict[str, Any]:
