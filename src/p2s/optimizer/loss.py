@@ -51,10 +51,10 @@ def depth_loss(pred: torch.Tensor, target: torch.Tensor, valid: torch.Tensor,
 
 
 def _boundary(mask: torch.Tensor) -> torch.Tensor:
-    if mask.dim() == 3:
-        mask = mask[:, None]
-    dilated = F.max_pool2d(mask, 3, stride=1, padding=1)
-    return (dilated - mask).clamp_min(0)
+    shape = mask.shape
+    flat = mask.reshape(-1, 1, shape[-2], shape[-1])
+    dilated = F.max_pool2d(flat, 3, stride=1, padding=1)
+    return (dilated - flat).clamp_min(0).reshape(shape)
 
 
 def part_boundary_loss(pred_masks: torch.Tensor, target_masks: torch.Tensor,
