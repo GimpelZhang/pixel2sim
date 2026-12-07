@@ -147,6 +147,8 @@ def _body_xml(spec: AssetSpec, link_name: str, joints_by_child: dict[str, Joint]
         lines.extend(_joint_xml(spec, parent_joint, priors, indent + 1))
     lines.append(f'{pad}  <inertial pos="{_fmt(mass.com)}" mass="{mass.mass:.12g}" '
                  f'fullinertia="{_fmt(mass.inertia6())}"/>')
+    friction_mu, _friction_source = priors_mod.friction_for(priors, link.material)
+    friction_attr = f'friction="{friction_mu:.6g} 0.005 0.0001"' 
     lines.append(f'{pad}  <geom name="v_{link_name}" type="mesh" mesh="v_{link_name}" '
                  f'contype="0" conaffinity="0" group="2" mass="0"/>')
     for index, collider in enumerate(colliders.get(link_name, [])):
@@ -156,19 +158,20 @@ def _body_xml(spec: AssetSpec, link_name: str, joints_by_child: dict[str, Joint]
         if collider.type == "box":
             size = [float(v) / 2 for v in collider.params["size"]]
             lines.append(f'{pad}  <geom name="{name}" type="box" size="{_fmt(size)}" '
-                         f'pos="{pos}" quat="{quat}" group="3"/>')
+                         f'pos="{pos}" quat="{quat}" group="3" {friction_attr}/>')
         elif collider.type == "cylinder":
             half = float(collider.params["height"]) / 2
             lines.append(f'{pad}  <geom name="{name}" type="cylinder" '
                          f'size="{float(collider.params["radius"]):.12g} {half:.12g}" '
-                         f'pos="{pos}" quat="{quat}" group="3"/>')
+                         f'pos="{pos}" quat="{quat}" group="3" {friction_attr}/>')
         elif collider.type == "sphere":
             lines.append(f'{pad}  <geom name="{name}" type="sphere" '
                          f'size="{float(collider.params["radius"]):.12g}" '
-                         f'pos="{pos}" quat="{quat}" group="3"/>')
+                         f'pos="{pos}" quat="{quat}" group="3" {friction_attr}/>')
         else:
             lines.append(f'{pad}  <geom name="{name}" type="mesh" '
-                         f'mesh="c_{link_name}_{index}" pos="{pos}" quat="{quat}" group="3"/>')
+                         f'mesh="c_{link_name}_{index}" pos="{pos}" quat="{quat}" '
+                         f'group="3" {friction_attr}/>')
 
     for joint in spec.children_of(link_name):
         lines.append(_body_xml(spec, joint.child, joints_by_child, colliders, props,
@@ -200,7 +203,7 @@ def _joint_xml(spec: AssetSpec, joint: Joint, priors: dict[str, Any], indent: in
 def write_mjcf(spec: AssetSpec, out_dir: str | Path,
                colliders: dict[str, list[col.Collider]],
                massprops: dict[str, mp.MassProps], priors: dict[str, Any],
-               anchored: bool = False) -> Path:
+               anchored: bool = False, floor_friction: float = 0.6) -> Path:
     out_dir = Path(out_dir)
     mesh_assets, _ = _mesh_assets(spec, None or {}, out_dir)  # visual meshes only
     # collision mesh assets
@@ -263,11 +266,12 @@ def write_mjcf(spec: AssetSpec, out_dir: str | Path,
     xml.append('</mujoco>')
     path = out_dir / "object.xml"
     path.write_text("\n".join(xml) + "\n", encoding="utf-8")
-    write_scene(spec, out_dir)
+    write_scene(spec, out_dir, floor_friction=floor_friction)
     return path
 
 
-def write_scene(spec: AssetSpec, out_dir: str | Path) -> Path:
+def write_scene(spec: AssetSpec, out_dir: str | Path,
+                floor_friction: float = 0.6) -> Path:
     out_dir = Path(out_dir)
     tilt_deg = float((spec.scene or {}).get("floor_tilt_deg", 0.0))
     tilt = math.radians(tilt_deg)
@@ -278,7 +282,8 @@ def write_scene(spec: AssetSpec, out_dir: str | Path) -> Path:
   <worldbody>
     <light name="key" pos="0 0 3" dir="0 0 -1" directional="true"/>
     <geom name="floor" type="plane" size="2 2 0.1" pos="0 0 0" quat="{quat}"
-          contype="1" conaffinity="1" condim="3" friction="0.6 0.005 0.0001"/>
+          contype="1" conaffinity="1" condim="3"
+          friction="{floor_friction:.6g} 0.005 0.0001"/>
   </worldbody>
 </mujoco>
 """

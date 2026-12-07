@@ -14,6 +14,7 @@ from p2s.dsl.spec import AssetSpec
 from p2s.physics_export import colliders as col
 from p2s.physics_export import massprops as mp
 from p2s.physics_export import mesh_integrity as mi
+from p2s.physics_export import gates as gates_mod
 from p2s.physics_export import mjcf_export, priors as priors_mod, urdf_export
 
 
@@ -117,6 +118,7 @@ def export_asset(run_dir: str | Path, anchored: bool = False, repair: bool = Tru
         raise ExportError(f"{spec_path} missing; run build/import-neoworld first")
     spec = AssetSpec.from_json(spec_path)
     priors = priors_mod.load_priors(priors_path)
+    gates = gates_mod.load_gates()
     result = ExportResult(spec.asset_id)
 
     # 1. visual meshes: repair per link (never across links)
@@ -195,8 +197,9 @@ def export_asset(run_dir: str | Path, anchored: bool = False, repair: bool = Tru
 
     # 4. write MJCF / URDF / physics.json
     excludes = mjcf_export.collect_excludes(spec)
-    object_xml = mjcf_export.write_mjcf(spec, run_dir, colliders, massprops, priors,
-                                        anchored=anchored)
+    object_xml = mjcf_export.write_mjcf(
+        spec, run_dir, colliders, massprops, priors, anchored=anchored,
+        floor_friction=float(gates.get("floor_friction", 0.6)))
     scene_xml = run_dir / "scene.xml"
     urdf = urdf_export.write_urdf(spec, run_dir, colliders, massprops)
     physics_json = mjcf_export.write_physics_json(spec, run_dir, colliders, massprops,

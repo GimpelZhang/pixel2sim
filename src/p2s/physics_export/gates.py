@@ -19,6 +19,7 @@ DEFAULTS: dict[str, float] = {
     "steady_max_speed_m_s": 5.0,
     "steady_steps": 1000,
     "steady_timestep_s": 0.002,
+    "floor_friction": 0.6,
 }
 
 

@@ -118,8 +118,8 @@ def build_report(positive_runs: Path, negative_runs: Path, reference_runs: Path,
     a4 = "**通过**" if "steady_state_failed" not in pos_categories else "未通过"
     lines.append(f"| A4 | MuJoCo 稳态 | {a4} | steady_state_failed="
                  f"{pos_categories.get('steady_state_failed', 0)} |")
-    a5 = "**通过**" if neg["passed"] == neg["total"] and neg["total"] >= 6 else "未通过"
-    lines.append(f"| A5 | 负向样本 6/6 | {a5} | `runs/phase1_negative/summary.json`："
+    a5 = "**通过**" if neg["passed"] == neg["total"] and neg["total"] >= 7 else "未通过"
+    lines.append(f"| A5 | 负向样本（含审查回归 n7） | {a5} | `runs/phase1_negative/summary.json`："
                  f"{neg['passed']}/{neg['total']} |")
     lines.append(f"| A6 | 确定性 | {det} | 对 `{determinism_run}` 连续两次 validate |")
     if ref:
@@ -170,17 +170,21 @@ def build_report(positive_runs: Path, negative_runs: Path, reference_runs: Path,
               "validate 记录 `closure_check_skipped`（只报告），未做闭合验证："
               + (", ".join(f"{asset}/{link}" for asset, link in _closure_skipped(reference_runs))
                  or "无") + "。",
-              "8. **独立审查**：三次委派的 code-reviewer agent 均长时间无输出后挂起；"
-              "p2s_design 对验收逻辑与实验结果做了独立复核，另手动复核并修复了 "
-              "MJCF mimic/ref 语义。因此门禁逻辑的四个文件（validate.py、joint_sweep.py、"
-              "steady_state.py、mjcf_export.py）**未做独立代码审查**。",
+              "8. **独立审查**：三次委派的 code-reviewer agent 挂起后，p2s_design 直接"
+              "审查了门禁逻辑四文件（validate.py、joint_sweep.py、steady_state.py、"
+              "mjcf_export.py），发现并已修复：单关节扫描漏检固定连接的随动子树、"
+              "collider_fallback 未进入 report.json、碰撞摩擦未按材质写入、fixed 关节的"
+              "closure_gap、大网格跳检数量；新增负向回归 `n7_arm_pad`。",
               "", "## 未解决的问题", "",
               "- `extrude`/`revolve` 的法线方向依赖 bmesh 重算；极端自交轮廓仍可能生成"
               "非流形网格，由 T5 的 D/E 兜底并报告 `geometry_changed`。",
               "- 参考集的静止穿透主要是同链 Link 对（数据集粗凸包填满内腔）。CP2 已决定："
               "导入资产保留数据集碰撞体；`fixed*` 根 Link 视为 anchored，其余仅整体漂移/速度"
               "失败记为只报告 `steady_state_motion`；详见 `docs/phase1/gate_calibration.md`。",
-              "- 2 个 >20 MB 网格的闭合检查未执行，仅记录 `closure_check_skipped`。", ""]
+              f"- {len(_closure_skipped(reference_runs))} 个 >20 MB 网格的闭合检查未执行，"
+              "仅记录 `closure_check_skipped`："
+              + (", ".join(f"{a}/{l}" for a, l in _closure_skipped(reference_runs)) or "无")
+              + "。", ""]
     return "\n".join(lines)
 
 

@@ -8,3 +8,4 @@ settle_joint_drift_revolute_rad: 0.02
 steady_max_speed_m_s: 5.0
 steady_steps: 1000                # 1000 * 0.002 s = 2 s
 steady_timestep_s: 0.002
+floor_friction: 0.6                # scene floor sliding friction

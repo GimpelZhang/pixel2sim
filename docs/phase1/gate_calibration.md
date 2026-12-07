@@ -7,6 +7,7 @@
 | gate | value |
 | :--- | ---: |
 | closure_gap_max_m | 0.005 |
+| floor_friction | 0.6 |
 | penetration_tol_m | 0.002 |
 | settle_drift_m | 0.002 |
 | settle_joint_drift_prismatic_m | 0.002 |
@@ -54,10 +55,10 @@
 | closure_gap | 6 |
 | collision | 76 |
 | rest_overlap | 73 |
-| steady_state_failed | 14 |
+| steady_state_failed | 13 |
 | travel_leaves_parent | 3 |
 
-稳态失败按检查项统计（次数）：`{'drift': 3, 'joint_drift': 78, 'speed': 2, 'warning': 1}`。
+稳态失败按检查项统计（次数）：`{'drift': 3, 'joint_drift': 74, 'speed': 2, 'warning': 1}`。
 
 ## 实验 1：导入资产重新生成碰撞体（T6）
 

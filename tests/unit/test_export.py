@@ -155,3 +155,13 @@ def test_solimp_friction_and_mimic_solver_are_written(tmp_path: Path) -> None:
     assert 'solimpfriction="0.9999 0.9999 0.001 0.5 2"' in xml
     assert 'solref="0.002 1"' in xml
     assert 'solimp="0.9999 0.9999 0.001 0.5 2"' in xml
+
+
+def test_collision_friction_uses_priors_and_floor_is_configurable(tmp_path: Path) -> None:
+    run = make_run(tmp_path)
+    export_asset(run, workers=1)
+    xml = (run / "object.xml").read_text(encoding="utf-8")
+    # wood is an assumed prior (0.5 sliding friction) in physics_priors.yaml.
+    assert 'friction="0.5 0.005 0.0001"' in xml
+    scene = (run / "scene.xml").read_text(encoding="utf-8")
+    assert 'friction="0.6 0.005 0.0001"' in scene

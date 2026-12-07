@@ -81,7 +81,8 @@ def _export_findings(run_dir: Path) -> list[dict[str, Any]]:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except ValueError:
         return []
-    keep = {"decomposition_poor", "geometry_changed", "inertia_consistency_failed"}
+    keep = {"decomposition_poor", "geometry_changed", "inertia_consistency_failed",
+            "collider_fallback"}
     return [f for f in payload.get("findings", []) if f.get("category") in keep]
 
 

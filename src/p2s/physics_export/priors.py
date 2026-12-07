@@ -124,6 +124,14 @@ def density_for(priors: dict[str, Any], material: str | None) -> tuple[float, st
     return float(entry["value"]), entry.get("source", "assumed")
 
 
+def friction_for(priors: dict[str, Any], material: str | None) -> tuple[float, str]:
+    group = priors["material_sliding_friction"]
+    entry = group.get(material or "") or group.get("default")
+    if entry is None:
+        return DEFAULT_FRICTION, "assumed"
+    return float(entry["value"]), entry.get("source", "assumed")
+
+
 def joint_props(priors: dict[str, Any], joint_type: str,
                 behavior: str | None = None) -> dict[str, float]:
     damping_entry = priors["joint_damping"].get(joint_type, {"value": DEFAULT_DAMPING})

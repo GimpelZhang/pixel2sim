@@ -132,6 +132,20 @@ def sweep(model_path_or_model, spec: AssetSpec,
     adjacent = {frozenset((j.parent, j.child)) for j in spec.joints}
     fixed_pairs = {frozenset((j.parent, j.child))
                    for j in spec.joints if j.type == "fixed"}
+    children: dict[str, list[str]] = {}
+    for joint in spec.joints:
+        children.setdefault(joint.parent, []).append(joint.child)
+
+    def subtree(link_name: str) -> set[str]:
+        out: set[str] = set()
+        stack = [link_name]
+        while stack:
+            current = stack.pop()
+            for child in children.get(current, []):
+                if child not in out:
+                    out.add(child)
+                    stack.append(child)
+        return out
 
     def scan_state(values: dict[str, float], state_label: str,
                    check_links: set[str], allow_combined: bool,
@@ -203,6 +217,8 @@ def sweep(model_path_or_model, spec: AssetSpec,
 
     # closure gap at rest and travel-leaves-parent
     for joint in spec.joints:
+        if joint.type == "fixed":
+            continue
         if joint.parent not in geoms or joint.child not in geoms:
             continue
         if frozenset((joint.parent, joint.child)) in exempt:
@@ -240,7 +256,10 @@ def sweep(model_path_or_model, spec: AssetSpec,
         for value in np.linspace(limits[0], limits[1], options.points):
             values = dict(rest_values)
             values[joint.name] = float(value)
-            scan_state(values, f"{joint.name}={value:.6g}", {joint.child}, False, None)
+            # Fixed-attached children (handles, pads, knobs) move with the
+            # driven link and must be scanned too.
+            scan_state(values, f"{joint.name}={value:.6g}",
+                       {joint.child} | subtree(joint.child), False, None)
     for finding in findings[before:]:
         single_pairs.add(frozenset((finding["link_a"], finding["link_b"])))
         finding["joint"] = finding["state"].split("=")[0]

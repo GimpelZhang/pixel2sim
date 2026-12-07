@@ -118,3 +118,15 @@ def test_run_all_positive_and_negative(tmp_path: Path) -> None:
     assert (tmp_path / "runs" / "summary.json").exists()
     by_name = {e["name"]: e for e in summary["entries"]}
     assert by_name["ok"]["passed"] and by_name["bad"]["passed"]
+
+
+def test_collider_fallback_is_carried_into_report(tmp_path: Path) -> None:
+    run = make_run(tmp_path)
+    export_asset(run, workers=1)
+    path = run / "export_findings.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["findings"].append({"category": "collider_fallback", "link": "base",
+                                "reason": "probe"})
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    report = validate_asset(run)
+    assert any(f["category"] == "collider_fallback" for f in report["findings"])

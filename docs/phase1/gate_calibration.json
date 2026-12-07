@@ -7,7 +7,7 @@
     "closure_gap": 6,
     "collision": 76,
     "rest_overlap": 73,
-    "steady_state_failed": 14,
+    "steady_state_failed": 13,
     "travel_leaves_parent": 3
   },
   "failures": [
@@ -144,8 +144,7 @@
       "asset_id": "bath_hand_dryer-f954a64b44--00002",
       "categories": [
         "collision",
-        "rest_overlap",
-        "steady_state_failed"
+        "rest_overlap"
       ]
     },
     {
@@ -590,7 +589,7 @@
   },
   "steady_checks": {
     "drift": 3,
-    "joint_drift": 78,
+    "joint_drift": 74,
     "speed": 2,
     "warning": 1
   },
@@ -1371,6 +1370,7 @@
     "settle_joint_drift_revolute_rad": 0.02,
     "steady_max_speed_m_s": 5.0,
     "steady_steps": 1000.0,
-    "steady_timestep_s": 0.002
+    "steady_timestep_s": 0.002,
+    "floor_friction": 0.6
   }
 }
