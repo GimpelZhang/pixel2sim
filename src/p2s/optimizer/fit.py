@@ -289,6 +289,29 @@ def _adam(program, bounds, initial_unit, pose_unit, start_iou, cameras, targets,
     return best_loss, best, best_iou
 
 
+def _line_search(program, bounds, search_names, search_ranges, unit, pose,
+                 cameras, targets, resolution, config, base_scene, device):
+    """Sweep each identifiable constant over 9 values, keeping the best IoU."""
+    index = {name: i for i, name in enumerate(bounds)}
+    best_unit = unit.clone()
+    for name in search_names:
+        lo, hi = search_ranges[name]
+        idx = index[name]
+        b = bounds[name]
+        units = []
+        for value in np.linspace(lo, hi, 9):
+            candidate = best_unit.clone()
+            candidate[idx] = ((float(value) - b.lo) / b.width
+                              if b.width > 1e-12 else 0.0)
+            units.append(candidate)
+        poses = pose[None].expand(len(units), 5).contiguous()
+        _losses, ious = _evaluate_batch(program, bounds, units, poses, cameras,
+                                        targets, resolution, config, base_scene,
+                                        device)
+        best_unit = units[int(torch.argmax(ious))]
+    return best_unit
+
+
 def _per_view_iou(output, target_mask: torch.Tensor) -> list[float]:
     pred = (output.alpha[0, :, :, :, 0] > 0.5)
     tgt = target_mask > 0.5
@@ -388,6 +411,10 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         device)
     if adam_iou[0] >= best_iou_value:
         best_unit, best_pose = adam_iou[1], adam_iou[2]
+    # Per-constant line search (paper A.3.3 one-direction-at-a-time idea).
+    best_unit = _line_search(
+        program, bounds, search_names, search_ranges, best_unit, best_pose,
+        cameras["views"], targets, search_res, config, base_scene, device)
 
     values = {name: float(b.lo + b.width * best_unit[i])
               for i, (name, b) in enumerate(bounds.items())}

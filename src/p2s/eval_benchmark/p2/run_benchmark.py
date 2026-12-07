@@ -31,14 +31,19 @@ def _recovery(result: dict[str, Any], true_values: dict[str, float],
     searched = [name for name, info in result["identifiable"].items()
                 if info["identifiable"]]
     hits = []
+    unrecovered = []
     for name in searched:
         truth = float(true_values[name])
         got = float(result["parameters"][name])
         rel = abs(got - truth) / max(abs(truth), 1e-9)
         hits.append(rel <= 0.10)
+        if rel > 0.10:
+            unrecovered.append({"param": name, "truth": truth, "fit": got,
+                                "relative_error": rel})
     fraction = (sum(hits) / len(hits)) if hits else 1.0
     rot = _rotation_error_deg(result["pose"]["rpy"], true_pose.get("rpy", [0, 0, 0]))
     return {"searched": searched, "fraction": fraction, "rotation_error_deg": rot,
+            "unrecovered": unrecovered,
             "recovered": fraction >= 0.90 and rot <= 3.0}
 
 
