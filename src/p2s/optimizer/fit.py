@@ -128,8 +128,8 @@ def _identifiability(program, bounds, initial_unit, pose_unit, cameras,
 
 def _evaluate_batch(program, bounds, units, pose_unit, cameras, targets,
                     resolution, config, base_scene, device):
-    scenes = [_make_scene(program, bounds, u, pose_unit, device=device)
-              for u in units]
+    scenes = [_make_scene(program, bounds, u, pose, device=device)
+              for u, pose in zip(units, pose_unit)]
     out = rasterize(scenes, cameras, resolution, device=device)
     target_batch = resize_targets(targets, resolution, resolution,
                                   batch=len(units), device=device)
