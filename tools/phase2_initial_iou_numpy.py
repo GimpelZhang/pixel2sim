@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P4 initial IoU of the drafted box programs, without torch.
+"""P4 initial IoU of the drafted programs, without torch.
 
 Evaluates the draft's boxes and joint poses with numpy, rasterizes the
 silhouette with the same CPU rasterizer used by `p2s parity`, and compares to
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import runpy
 from pathlib import Path
 
@@ -31,6 +32,28 @@ def _box(size, center, rpy):
     for q in quads:
         faces += [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]
     return verts, np.array(faces, dtype=np.int64)
+
+
+def _cylinder(radius, height, center, rpy, segments=32):
+    radius, height = float(radius), float(height)
+    angles = np.arange(segments) * (2 * math.pi / segments)
+    ring = np.stack([radius * np.cos(angles), radius * np.sin(angles)], axis=1)
+    bot = np.concatenate([ring, np.full((segments, 1), -height / 2)], axis=1)
+    top = np.concatenate([ring, np.full((segments, 1), height / 2)], axis=1)
+    bc = np.array([[0.0, 0.0, -height / 2]])
+    tc = np.array([[0.0, 0.0, height / 2]])
+    verts = np.concatenate([bc, tc, bot, top], axis=0)
+    faces = []
+    for k in range(segments):
+        k2 = (k + 1) % segments
+        faces.append([2 + k, 2 + k2, 2 + segments + k2])
+        faces.append([2 + k, 2 + segments + k2, 2 + segments + k])
+        faces.append([0, 2 + k2, 2 + k])
+        faces.append([1, 2 + segments + k, 2 + segments + k2])
+    faces = np.array(faces, dtype=np.int64)
+    rot = rotation_matrix(rpy)
+    verts = verts @ rot.T + np.asarray(center, dtype=float)
+    return verts, faces
 
 
 def _motion(joint):
@@ -75,9 +98,15 @@ def evaluate(program: Path, cameras: dict, size: int = 256) -> dict:
     verts_all, faces_all, offset = [], [], 0
     for link in spec.links:
         for solid in link.solids:
-            if solid.primitive != "box":
+            if solid.primitive == "box":
+                verts, faces = _box(solid.params["size"], solid.pose.xyz,
+                                    solid.pose.rpy)
+            elif solid.primitive == "cylinder":
+                verts, faces = _cylinder(solid.params["radius"],
+                                         solid.params["height"],
+                                         solid.pose.xyz, solid.pose.rpy)
+            else:
                 continue
-            verts, faces = _box(solid.params["size"], solid.pose.xyz, solid.pose.rpy)
             pose = poses[link.name]
             verts = verts @ pose[:3, :3].T + pose[:3, 3]
             verts_all.append(verts)
@@ -111,11 +140,13 @@ def evaluate(program: Path, cameras: dict, size: int = 256) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", default="/mnt/E/pixel2sim/benchmark_p2")
+    parser.add_argument("--selection", default=None)
     parser.add_argument("--size", type=int, default=256)
     parser.add_argument("--out", default="/mnt/E/pixel2sim/benchmark_p2/initial_iou.json")
     args = parser.parse_args()
     root = Path(args.root)
-    rows = [json.loads(line) for line in (root / "selection.jsonl").read_text(
+    selection = Path(args.selection) if args.selection else root / "selection.jsonl"
+    rows = [json.loads(line) for line in selection.read_text(
         encoding="utf-8").splitlines() if line.strip()]
     results = {}
     for row in rows:

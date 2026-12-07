@@ -56,3 +56,15 @@
 ## 草稿的已知结构化简
 
 初稿直接复用 Phase 1 导入器的 `spec.json`：Link 名与关节名沿用数据集，但导入器会把 screw 关节拆成「旋转 + 平移」两个 Link（例如 `*_turn__screw_rotation`）。因此部分草稿的 Link 数多于 articulation.json 的计数（选择时按 articulation 计数）。P4 第 4 步会按渲染图与初始 IoU 复核，必要时合并回 articulation 的 Link 划分。
+
+## P4 初始 IoU（2026-12-07）
+
+使用 `tools/phase2_initial_iou_numpy.py` 在 256² 下对草稿与 P3 真值掩码测量：**27/30 ≥ 0.50**。低于门槛的 3 个：
+
+| object | initial IoU | 处理 |
+| :--- | ---: | :--- |
+| `spr_fixed_length_deploying_trekking_pole-ce955dd8f6--00001` | 0.472 | 替换或改 tube |
+| `wear_hinged_hoop_earring-4e95b89eac--00013` | 0.492 | 替换或改 tube |
+| `spr_lat_pulldown_machine-2d04999290--00009` | 0.463 | 替换 |
+
+替换池：`unused.jsonl`（15 个候选），其 P3 渲染与初始 IoU 正在生成；替换后重新验证 30/30 与选择条件。
