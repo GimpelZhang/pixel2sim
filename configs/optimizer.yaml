@@ -1,0 +1,40 @@
+# Phase 2 fitting configuration. Frozen as optimizer.frozen.yaml after P8.
+loss:
+  silhouette_weight: 1.0
+  depth_weight: 0.5
+  part_boundary_weight: 0.3
+  depth_huber_delta: 0.02
+  eps: 1.0e-6
+
+raster:
+  search_resolution: 256
+  score_resolution: 512
+
+identifiability:
+  min_changed_pixels: 20
+  step_fraction: 0.1
+
+bounds:
+  relative_half_width: 0.25
+  absolute_half_width_m: 0.025
+
+initial_search:
+  population: 64
+  generations: 3
+  keep: 16
+  pose_rotation_deg: 20.0
+  pose_translation_m: 0.2
+
+gradient:
+  steps: 150
+  learning_rate: 0.05
+
+admission:
+  min_mean_iou_gain: 0.002
+  max_worst_view_drop: 0.02
+  max_any_view_drop: 0.05
+  max_edge_growth_ratio: 2.0
+  max_rotation_deg: 20.0
+  max_translation_m: 0.2
+
+time_budget_s: 30.0

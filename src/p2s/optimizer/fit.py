@@ -1,0 +1,406 @@
+"""End-to-end parameter fitting (P7).
+
+Pipeline: bounds -> identifiability -> CEM pose/constant search -> Adam
+refinement -> admission check.  The time budget starts once the rasterizer
+context exists and ends when fit.json is written.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Mapping
+
+import numpy as np
+import torch
+
+from p2s.dsl.twin.render import get_context, rasterize
+from p2s.dsl.twin.scene import TwinProgram, TwinScene
+from p2s.optimizer.loss import compute_losses
+from p2s.optimizer.params import (
+    POSE_ROT,
+    POSE_TRANS,
+    ParamBounds,
+    all_bounds,
+    edge_growth,
+    pose_from_raw,
+    pose_from_unit,
+    pose_in_bounds,
+)
+from p2s.optimizer.score import framed_iou
+from p2s.optimizer.targets import load_targets, resize_targets
+
+
+class FitError(RuntimeError):
+    pass
+
+
+def _load_config(path: str | Path) -> dict[str, Any]:
+    import yaml
+    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+
+
+def _unit_initial(bounds: dict[str, ParamBounds],
+                  values: Mapping[str, float] | None = None) -> torch.Tensor:
+    out = []
+    for name, b in bounds.items():
+        width = b.width if b.width > 1e-12 else 1.0
+        value = float(values[name]) if values and name in values else b.initial
+        out.append((value - b.lo) / width)
+    return torch.tensor(out, dtype=torch.float32).clamp(0.0, 1.0)
+
+
+def _make_scene(program: TwinProgram, bounds: dict[str, ParamBounds],
+                unit: torch.Tensor, pose_unit: torch.Tensor,
+                dtype=torch.float32, device="cuda") -> TwinScene:
+    values = {}
+    for i, (name, b) in enumerate(bounds.items()):
+        values[name] = (b.lo + b.width * unit[i]) * torch.ones(
+            (), dtype=dtype, device=device)
+    xyz, rpy = pose_from_unit(pose_unit.to(device=device, dtype=dtype))
+    return program.evaluate(values, object_xyz=xyz, object_rpy=rpy)
+
+
+def _make_scene_raw(program: TwinProgram, bounds: dict[str, ParamBounds],
+                    unit: torch.Tensor, pose_raw: torch.Tensor,
+                    dtype=torch.float32, device="cuda") -> TwinScene:
+    values = {}
+    for i, (name, b) in enumerate(bounds.items()):
+        values[name] = (b.lo + b.width * unit[i]) * torch.ones(
+            (), dtype=dtype, device=device)
+    xyz, rpy = pose_from_raw(pose_raw.to(device=device, dtype=dtype))
+    return program.evaluate(values, object_xyz=xyz, object_rpy=rpy)
+
+
+def _unit_tensor(bounds: dict[str, ParamBounds], values: Mapping[str, float],
+                 device="cuda") -> torch.Tensor:
+    out = []
+    for name, b in bounds.items():
+        width = b.width if b.width > 1e-12 else 1.0
+        out.append((float(values[name]) - b.lo) / width)
+    return torch.tensor(out, dtype=torch.float32, device=device)
+
+
+def _count_changed(a: torch.Tensor, b: torch.Tensor) -> int:
+    return int(((a > 0.5) != (b > 0.5)).sum())
+
+
+def _identifiability(program, bounds, initial_unit, pose_unit, cameras,
+                     resolution, min_pixels, step_fraction, device):
+    base_scene = _make_scene(program, bounds, initial_unit, pose_unit,
+                             device=device)
+    base_alpha = rasterize([base_scene], cameras, resolution,
+                           device=device).alpha[0]
+    result = {}
+    search = {name: [b.lo, b.hi] for name, b in bounds.items()}
+    for i, (name, b) in enumerate(bounds.items()):
+        step = max(step_fraction * abs(b.initial), 1e-6)
+        unit_step = step / b.width if b.width > 1e-12 else 0.0
+        changed = {}
+        for sign, label in ((1.0, "plus"), (-1.0, "minus")):
+            unit = initial_unit.clone()
+            unit[i] = unit[i] + sign * unit_step
+            valid = 0.0 <= float(unit[i]) <= 1.0
+            if not valid or unit_step == 0:
+                changed[label] = 0
+                continue
+            scene = _make_scene(program, bounds, unit, pose_unit, device=device)
+            alpha = rasterize([scene], cameras, resolution, device=device).alpha[0]
+            changed[label] = _count_changed(base_alpha, alpha)
+        if changed["plus"] < min_pixels and changed["minus"] < min_pixels:
+            result[name] = {"identifiable": False, "changed": changed}
+        else:
+            lo, hi = b.lo, b.hi
+            if changed["plus"] < min_pixels:
+                hi = b.initial
+            if changed["minus"] < min_pixels:
+                lo = b.initial
+            if hi - lo <= 1e-12:
+                result[name] = {"identifiable": False, "changed": changed}
+            else:
+                search[name] = [lo, hi]
+                result[name] = {"identifiable": True, "changed": changed}
+    return result, search
+
+
+def _evaluate_batch(program, bounds, units, pose_unit, cameras, targets,
+                    resolution, config, base_scene, device):
+    scenes = [_make_scene(program, bounds, u, pose_unit, device=device)
+              for u in units]
+    out = rasterize(scenes, cameras, resolution, device=device)
+    target_batch = resize_targets(targets, resolution, resolution,
+                                  batch=len(units), device=device)
+    losses = compute_losses(out, target_batch, config)["total"]
+    max_edge = float(config["admission"]["max_edge_growth_ratio"])
+    values = losses.detach().cpu().tolist()
+    for i, scene in enumerate(scenes):
+        _raw, norm = edge_growth(base_scene, scene)
+        if not math.isfinite(norm) or norm > max_edge:
+            values[i] = float("inf")
+    return torch.tensor(values, dtype=torch.float32)
+
+
+def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
+         cameras, targets, resolution, config, base_scene, rng, deadline, device):
+    cfg = config["initial_search"]
+    population = int(cfg["population"])
+    keep = int(cfg["keep"])
+    searched_index = [i for i, name in enumerate(bounds) if name in search_names]
+    init_units = [float((search_ranges[name][0] - bounds[name].lo) / bounds[name].width)
+                  for name in search_names]
+    init_units = [min(max(v, 0.0), 1.0) for v in init_units]
+
+    def full_unit(pose_vec: np.ndarray, const_vec: np.ndarray) -> torch.Tensor:
+        unit = initial_unit.clone()
+        for j, name in enumerate(search_names):
+            idx = list(bounds).index(name)
+            lo, hi = search_ranges[name]
+            b = bounds[name]
+            phys = lo + (hi - lo) * float(const_vec[j])
+            unit[idx] = (phys - b.lo) / b.width if b.width > 1e-12 else 0.0
+        return unit
+
+    best = (float("inf"), initial_unit.clone(), pose_unit.clone())
+
+    # Stage 1: pose only, constants at their initial values.
+    mean = np.full(5, 0.5)
+    std = np.full(5, 0.25)
+    for _generation in range(1):  # one pose-only generation, then pose+constants
+        if time.monotonic() > deadline:
+            break
+        samples = np.clip(mean + std * rng.standard_normal((population, 5)), 0, 1)
+        samples[0] = mean
+        pose_t = torch.tensor(samples, dtype=torch.float32, device=device)
+        units = [initial_unit.clone() for _ in range(population)]
+        losses = _evaluate_batch(program, bounds, units, pose_t, cameras, targets,
+                                 resolution, config, base_scene, device)
+        order = torch.argsort(losses)
+        elites = samples[order[:keep].cpu().numpy()]
+        mean = elites.mean(axis=0)
+        std = elites.std(axis=0) + 1e-3
+        best_local = int(order[0])
+        if float(losses[best_local]) < best[0]:
+            best = (float(losses[best_local]), initial_unit.clone(),
+                    pose_t[best_local].detach().clone())
+
+    # Stage 2: pose + identifiable constants.
+    if search_names:
+        dim = 5 + len(search_names)
+        mean_full = np.concatenate([best[2].cpu().numpy(), np.asarray(init_units)])
+        std_full = np.concatenate([np.full(5, 0.1), np.full(len(search_names), 0.25)])
+        generations = max(0, int(cfg["generations"]) - 1)
+        for _generation in range(generations):
+            if time.monotonic() > deadline:
+                break
+            samples = np.clip(mean_full + std_full *
+                              rng.standard_normal((population, dim)), 0, 1)
+            samples[0] = mean_full
+            pose_t = torch.tensor(samples[:, :5], dtype=torch.float32, device=device)
+            units = [full_unit(samples[i, :5], samples[i, 5:])
+                     for i in range(population)]
+            losses = _evaluate_batch(program, bounds, units, pose_t, cameras,
+                                     targets, resolution, config, base_scene,
+                                     device)
+            order = torch.argsort(losses)
+            elites = samples[order[:keep].cpu().numpy()]
+            mean_full = elites.mean(axis=0)
+            std_full = elites.std(axis=0) + 1e-3
+            best_local = int(order[0])
+            if float(losses[best_local]) < best[0]:
+                best = (float(losses[best_local]), units[best_local].clone(),
+                        pose_t[best_local].detach().clone())
+    return best
+
+
+def _adam(program, bounds, initial_unit, pose_unit, cameras, targets,
+          resolution, config, base_scene, deadline, device):
+    cfg = config["gradient"]
+    u0 = initial_unit.clamp(1e-4, 1 - 1e-4)
+    raw = torch.log(u0 / (1 - u0)).requires_grad_(True).to(device)
+    z0 = (pose_unit * 2 - 1).clamp(-0.999, 0.999)
+    pose_raw = torch.atanh(z0).requires_grad_(True).to(device)
+    opt = torch.optim.Adam([raw, pose_raw], lr=float(cfg["learning_rate"]))
+    best_loss = float("inf")
+    best = (initial_unit.clone(), pose_unit.clone())
+    max_edge = float(config["admission"]["max_edge_growth_ratio"])
+    target_batch = resize_targets(targets, resolution, resolution, batch=1,
+                                  device=device)
+    for _step in range(int(cfg["steps"])):
+        if time.monotonic() > deadline:
+            break
+        unit = torch.sigmoid(raw)
+        scene = _make_scene_raw(program, bounds, unit, pose_raw, device=device)
+        out = rasterize([scene], cameras, resolution, device=device)
+        loss = compute_losses(out, target_batch, config)["total"].mean()
+        opt.zero_grad()
+        loss.backward()
+        prev_raw = raw.detach().clone()
+        prev_pose = pose_raw.detach().clone()
+        opt.step()
+        with torch.no_grad():
+            unit_new = torch.sigmoid(raw)
+            scene_new = _make_scene_raw(program, bounds, unit_new, pose_raw,
+                                        device=device)
+            _raw_edge, norm = edge_growth(base_scene, scene_new)
+            if not math.isfinite(norm) or norm > max_edge:
+                raw.data.copy_(prev_raw)
+                pose_raw.data.copy_(prev_pose)
+                continue
+        value = float(loss)
+        if value < best_loss:
+            best_loss = value
+            with torch.no_grad():
+                best = (torch.sigmoid(raw).detach().clone(),
+                        ((torch.tanh(pose_raw) + 1) / 2).detach().clone())
+    return best_loss, best
+
+
+def _per_view_iou(output, target_mask: torch.Tensor) -> list[float]:
+    pred = (output.alpha[0, :, :, :, 0] > 0.5)
+    tgt = target_mask > 0.5
+    out = []
+    for view in range(pred.shape[0]):
+        inter = (pred[view] & tgt[view]).sum().item()
+        union = (pred[view] | tgt[view]).sum().item()
+        out.append(1.0 if union == 0 else inter / union)
+    return out
+
+
+def _admit(before, after, raw_edge, normalized_edge, values, bounds, rpy, xyz,
+           config):
+    cfg = config["admission"]
+    reasons = []
+    mean_before = float(np.mean(before))
+    mean_after = float(np.mean(after))
+    if mean_after - mean_before < float(cfg["min_mean_iou_gain"]):
+        reasons.append("mean_iou_gain")
+    drops = [a - b for a, b in zip(after, before)]
+    if min(drops) < -float(cfg["max_worst_view_drop"]):
+        reasons.append("worst_view_drop")
+    if min(drops) < -float(cfg["max_any_view_drop"]):
+        reasons.append("any_view_drop")
+    if normalized_edge > float(cfg["max_edge_growth_ratio"]):
+        reasons.append("edge_growth")
+    if not pose_in_bounds(rpy, xyz):
+        reasons.append("pose_out_of_bounds")
+    for name, b in bounds.items():
+        if not (b.lo - 1e-9 <= float(values[name]) <= b.hi + 1e-9):
+            reasons.append(f"param_out_of_bounds:{name}")
+    return len(reasons) == 0, reasons, {"mean_before": mean_before,
+                                        "mean_after": mean_after,
+                                        "edge_raw": raw_edge,
+                                        "edge_normalized": normalized_edge}
+
+
+def fit_program(program_path: str | Path, evidence_dir: str | Path,
+                out_path: str | Path, max_seconds: float = 30.0,
+                seed: int = 0, config_path: str | Path = "configs/optimizer.yaml",
+                device: str = "cuda", cameras_path: str | Path | None = None,
+                initial_values: Mapping[str, float] | None = None,
+                initial_pose: Mapping[str, Any] | None = None
+                ) -> dict[str, Any]:
+    config = _load_config(config_path)
+    program = TwinProgram(program_path)
+    from p2s.dsl.twin.scene import run_program
+    spec = run_program(program_path, None)
+    bounds = all_bounds(program, float(config["bounds"]["relative_half_width"]),
+                        float(config["bounds"]["absolute_half_width_m"]))
+    evidence = Path(evidence_dir)
+    cameras_file = Path(cameras_path) if cameras_path else evidence / "cameras.json"
+    if not cameras_file.exists():
+        cameras_file = evidence.parent / "cameras.json"
+    if not cameras_file.exists():
+        cameras_file = Path(program_path).resolve().parent / "cameras.json"
+    cameras = json.loads(cameras_file.read_text(encoding="utf-8"))
+    cameras["views"] = [{**v, "image_size": v.get(
+        "image_size", cameras.get("resolution", [768, 768]))}
+        for v in cameras["views"]]
+    link_names = [link.name for link in spec.links]
+    targets = load_targets(evidence, cameras["views"], link_names, device)
+
+    get_context(device)
+    start = time.monotonic()
+    deadline = start + float(max_seconds)
+    rng = np.random.default_rng(seed)
+    torch.manual_seed(seed)
+
+    initial_unit = _unit_initial(bounds, initial_values).to(device)
+    if initial_pose is not None:
+        from p2s.optimizer.params import pose_to_unit
+        pose_unit = pose_to_unit(initial_pose.get("rpy", (0, 0, 0)),
+                                 initial_pose.get("xyz", (0, 0, 0))).to(device)
+    else:
+        pose_unit = torch.full((5,), 0.5, dtype=torch.float32, device=device)
+    base_scene = _make_scene(program, bounds, initial_unit, pose_unit,
+                             device=device)
+    search_res = int(config["raster"]["search_resolution"])
+    score_res = int(config["raster"]["score_resolution"])
+
+    identifiability, search_ranges = _identifiability(
+        program, bounds, initial_unit, pose_unit, cameras["views"], search_res,
+        int(config["identifiability"]["min_changed_pixels"]),
+        float(config["identifiability"]["step_fraction"]), device)
+    search_names = [name for name, info in identifiability.items()
+                    if info["identifiable"]]
+
+    best_loss, best_unit, best_pose = _cem(
+        program, bounds, search_names, search_ranges, pose_unit, initial_unit,
+        cameras["views"], targets, search_res, config, base_scene, rng,
+        deadline, device)
+    grad_loss, (best_unit, best_pose) = _adam(
+        program, bounds, best_unit, best_pose, cameras["views"], targets,
+        search_res, config, base_scene, deadline, device)
+
+    values = {name: float(b.lo + b.width * best_unit[i])
+              for i, (name, b) in enumerate(bounds.items())}
+    scene_final = _make_scene(program, bounds, best_unit, best_pose, device=device)
+    xyz, rpy = pose_from_unit(best_pose)
+
+    # Admission at score resolution.
+    score_targets = resize_targets(targets, score_res, score_res, batch=1,
+                                   device=device)
+    out_before = rasterize([base_scene], cameras["views"], score_res, device=device)
+    out_after = rasterize([scene_final], cameras["views"], score_res, device=device)
+    before_iou = _per_view_iou(out_before, score_targets["object_mask"][0])
+    after_iou = _per_view_iou(out_after, score_targets["object_mask"][0])
+    raw_edge, norm_edge = edge_growth(base_scene, scene_final)
+    admitted, reasons, diag = _admit(before_iou, after_iou, raw_edge, norm_edge,
+                                     values, bounds, rpy, xyz, config)
+
+    from p2s.optimizer.score import framed_iou as _framed
+    pred_masks = [(out_after.alpha[0, i, :, :, 0] > 0.5).cpu().numpy()
+                  for i in range(len(cameras["views"]))]
+    target_masks = [(score_targets["object_mask"][0, i] > 0.5).cpu().numpy()
+                    for i in range(len(cameras["views"]))]
+    framed, average = _framed(pred_masks, target_masks)
+
+    losses = compute_losses(out_after, score_targets, config)
+    result = {
+        "program": str(program_path),
+        "evidence": str(evidence),
+        "evidence_kind": targets["kind"],
+        "seed": int(seed),
+        "parameters": values,
+        "bounds": {name: [b.lo, b.hi] for name, b in bounds.items()},
+        "search_ranges": search_ranges,
+        "identifiable": identifiability,
+        "pose": {"rpy": rpy.detach().cpu().tolist(),
+                 "xyz": xyz.detach().cpu().tolist()},
+        "iou_per_view": after_iou,
+        "iou_before": before_iou,
+        "mean_iou": average,
+        "framed_iou": framed,
+        "losses": {k: float(v.detach().mean()) for k, v in losses.items()},
+        "duration_s": round(time.monotonic() - start, 3),
+        "admitted": admitted,
+        "rejection_reasons": reasons,
+        "admission": diag,
+        "search_loss": grad_loss if math.isfinite(grad_loss) else best_loss,
+    }
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    return result

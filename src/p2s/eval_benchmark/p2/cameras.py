@@ -73,7 +73,8 @@ def cameras_for_bbox(bbox_min: Sequence[float], bbox_max: Sequence[float],
     for name, position in positions.items():
         transform, _ = _look_at(position, center, up)
         views.append({"name": name, "K": k.tolist(),
-                      "T_world_to_cam": transform.tolist()})
+                      "T_world_to_cam": transform.tolist(),
+                      "image_size": [resolution, resolution]})
     return {"resolution": [resolution, resolution], "views": views}
 
 
@@ -85,7 +86,11 @@ def save_cameras(cameras: dict[str, Any], path: str | Path) -> Path:
 
 
 def load_cameras(path: str | Path) -> dict[str, Any]:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    default = list(data.get("resolution", [DEFAULT_RESOLUTION, DEFAULT_RESOLUTION]))
+    for view in data.get("views", []):
+        view.setdefault("image_size", default)
+    return data
 
 
 def project(points_world: np.ndarray, view: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:

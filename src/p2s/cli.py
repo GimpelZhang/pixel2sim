@@ -168,6 +168,58 @@ def cmd_benchmark_select(args: argparse.Namespace) -> int:
     return 0 if all(result["criteria_met"].values()) else 1
 
 
+def cmd_benchmark_perturb(args: argparse.Namespace) -> int:
+    from p2s.eval_benchmark.p2.perturb import perturb, write_perturbation
+
+    source = Path(args.object_dir)
+    program = source / "program.py" if source.is_dir() else source
+    result = perturb(program, args.seed)
+    out = Path(args.out) if args.out else (
+        (source if source.is_dir() else source.parent)
+        / f"perturb_seed{args.seed}.json")
+    write_perturbation(result, out)
+    print(f"perturbation -> {out}")
+    return 0
+
+
+def cmd_benchmark_run(args: argparse.Namespace) -> int:
+    import os
+    from p2s.eval_benchmark.p2.run_benchmark import run_set
+
+    root = Path(args.root) if args.root else Path(
+        os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim")) / "benchmark_p2"
+    config = Path(args.config) if args.config else Path(
+        "configs/optimizer.frozen.yaml").resolve()
+    if not config.exists():
+        config = Path("configs/optimizer.yaml")
+    seeds = [int(s) for s in args.seeds.split(",") if s.strip()]
+    summary = run_set(root, args.set_name, args.evidence, seeds, args.out,
+                      config, max_seconds=args.max_seconds, device=args.device)
+    if args.json:
+        _print(summary)
+    else:
+        totals = summary["totals"]
+        print(f"{args.set_name}/{args.evidence}: {totals['passed']}/"
+              f"{totals['programs']} passed; IoU {totals['iou_passed']}, "
+              f"param {totals['param_passed']}; max {totals['max_duration_s']}s")
+    return 0 if summary["totals"]["passed"] == summary["totals"]["programs"] else 1
+
+
+def cmd_benchmark_calibrate(args: argparse.Namespace) -> int:
+    import os
+    from p2s.eval_benchmark.p2.calibrate import calibrate
+
+    root = Path(args.root) if args.root else Path(
+        os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim")) / "benchmark_p2"
+    result = calibrate(root, args.config, max_seconds=args.max_seconds,
+                       seed=args.seed, device=args.device,
+                       threshold=args.threshold, doc=args.doc)
+    ok = sum(1 for row in result["rows"] if row["ok"])
+    print(f"calibration: {ok}/{len(result['rows'])} at Framed IoU >= "
+          f"{args.threshold}; frozen={result['frozen']}")
+    return 0 if result["all_ok"] else 1
+
+
 def cmd_benchmark_render(args: argparse.Namespace) -> int:
     import os
     from p2s.eval_benchmark.p2.render import RenderError, render_benchmark, render_dev
@@ -210,6 +262,34 @@ def cmd_perceive(args: argparse.Namespace) -> int:
         print(f"  scales: { {k: round(v, 4) for k, v in result['scales'].items()} }")
         if result["missing_part_masks"]:
             print(f"  missing part masks: {result['missing_part_masks']}")
+    return 0
+
+
+def cmd_fit(args: argparse.Namespace) -> int:
+    from p2s.optimizer.fit import FitError, fit_program
+
+    run_dir = Path(args.run_dir)
+    program = run_dir / "program.py" if run_dir.is_dir() else run_dir
+    try:
+        result = fit_program(program, args.evidence, args.out,
+                             max_seconds=args.max_seconds, seed=args.seed,
+                             config_path=args.config, device=args.device,
+                             cameras_path=args.cameras)
+    except (FitError, FileNotFoundError, ValueError) as exc:
+        print(f"fit failed: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        _print(result)
+    else:
+        print(f"fit {result['program']}: framed_iou={result['framed_iou']:.4f} "
+              f"mean_iou={result['mean_iou']:.4f} "
+              f"admitted={result['admitted']} duration={result['duration_s']}s")
+        if result["rejection_reasons"]:
+            print(f"  rejection: {result['rejection_reasons']}")
+        ident = [name for name, info in result["identifiable"].items()
+                 if not info["identifiable"]]
+        if ident:
+            print(f"  unidentifiable: {ident}")
     return 0
 
 
@@ -522,6 +602,34 @@ def build_parser() -> argparse.ArgumentParser:
     ren.add_argument("--timeout", type=float, default=1800.0)
     ren.set_defaults(func=cmd_benchmark_render)
 
+    per2 = bsub.add_parser("perturb", help="write a seeded perturbation")
+    per2.add_argument("object_dir")
+    per2.add_argument("--seed", type=int, default=0)
+    per2.add_argument("--out", default=None)
+    per2.set_defaults(func=cmd_benchmark_perturb)
+
+    run = bsub.add_parser("run", help="batch perturb -> fit -> score")
+    run.add_argument("--set", dest="set_name", choices=["dev", "test"], required=True)
+    run.add_argument("--evidence", choices=["gt", "perceived"], default="gt")
+    run.add_argument("--seeds", default="0,1,2,3,4")
+    run.add_argument("--out", required=True)
+    run.add_argument("--root", default=None)
+    run.add_argument("--config", default=None)
+    run.add_argument("--max-seconds", type=float, default=30.0)
+    run.add_argument("--device", default="cuda")
+    run.add_argument("--json", action="store_true")
+    run.set_defaults(func=cmd_benchmark_run)
+
+    cal = bsub.add_parser("calibrate", help="P8: fit and write theta_star.json")
+    cal.add_argument("--root", default=None)
+    cal.add_argument("--config", default="configs/optimizer.yaml")
+    cal.add_argument("--max-seconds", type=float, default=300.0)
+    cal.add_argument("--seed", type=int, default=0)
+    cal.add_argument("--device", default="cuda")
+    cal.add_argument("--threshold", type=float, default=0.80)
+    cal.add_argument("--doc", default="docs/phase2/calibration.md")
+    cal.set_defaults(func=cmd_benchmark_calibrate)
+
     per = sub.add_parser("perceive",
                          help="SAM 3 masks + MoGe-3 depth + scale alignment")
     per.add_argument("object_dir")
@@ -533,6 +641,18 @@ def build_parser() -> argparse.ArgumentParser:
     per.add_argument("--timeout", type=float, default=1800.0)
     per.add_argument("--json", action="store_true")
     per.set_defaults(func=cmd_perceive)
+
+    fit = sub.add_parser("fit", help="fit constants and object pose (P7)")
+    fit.add_argument("run_dir", help="directory containing program.py")
+    fit.add_argument("--evidence", required=True)
+    fit.add_argument("--out", required=True)
+    fit.add_argument("--max-seconds", type=float, default=30.0)
+    fit.add_argument("--seed", type=int, default=0)
+    fit.add_argument("--config", default="configs/optimizer.yaml")
+    fit.add_argument("--device", default="cuda")
+    fit.add_argument("--cameras", default=None)
+    fit.add_argument("--json", action="store_true")
+    fit.set_defaults(func=cmd_fit)
 
     par = sub.add_parser("parity",
                          help="tensor-side mesh vs Blender OBJ (P2/B3)")

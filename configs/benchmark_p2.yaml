@@ -1,0 +1,16 @@
+# Phase 2 benchmark camera and render settings (P3 step 2).
+cameras:
+  fov_deg: 40.0
+  resolution: 768
+  fill: 0.8
+  views:
+    - front
+    - side
+    - top_front_30
+    - isometric
+
+render:
+  engine: CYCLES
+  device: CPU
+  samples: 32
+  background: [0.5, 0.5, 0.5]
