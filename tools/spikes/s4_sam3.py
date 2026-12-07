@@ -31,19 +31,24 @@ def main() -> int:
                                    load_from_HF=False, device=device,
                                    eval_mode=True, enable_segmentation=True,
                                    enable_inst_interactivity=False)
+    # The released checkpoint mixes bf16 and fp32 weights; use one dtype.
+    model = model.float()
     processor = Sam3Processor(model, device=device, confidence_threshold=0.5)
     load_s = time.monotonic() - load_start
     image = Image.open(args.image).convert("RGB")
     start = time.monotonic()
-    state = processor.set_image(image)
-    out = processor.set_text_prompt(prompt=args.prompt, state=state)
+    # SAM 3's fused MLP emits bf16, matching the video predictor's autocast.
+    with torch.autocast(device_type="cuda", dtype=torch.bfloat16,
+                        enabled=device == "cuda"):
+        state = processor.set_image(image)
+        out = processor.set_text_prompt(prompt=args.prompt, state=state)
     elapsed = time.monotonic() - start
     masks, scores = out.get("masks"), out.get("scores")
     count = 0 if masks is None else len(masks)
     report = {"ok": count > 0, "load_seconds": round(load_s, 3),
               "infer_seconds": round(elapsed, 3), "masks": int(count)}
     if count:
-        best = int(np.asarray(scores.detach().cpu()).argmax())
+        best = int(scores.detach().float().cpu().numpy().argmax())
         mask = masks[best][0].detach().cpu().numpy().astype(bool)
         report["best_score"] = float(scores[best])
         report["mask_pixels"] = int(mask.sum())

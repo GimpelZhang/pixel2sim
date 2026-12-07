@@ -48,7 +48,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 RUN python3.12 -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir -U pip setuptools wheel
+    && /opt/venv/bin/pip install --no-cache-dir -U pip setuptools wheel \
+    && /opt/venv/bin/pip install --no-cache-dir "setuptools==80.9.0"
+# setuptools >= 81 removed pkg_resources, which SAM 3's model_builder imports.
 ENV PATH=/opt/venv/bin:$PATH
 
 # --- PyTorch (cu128) -------------------------------------------------------
@@ -69,7 +71,8 @@ RUN git clone https://github.com/facebookresearch/sam3.git /opt/sam3 \
     && git -C /opt/sam3 checkout ${SAM3_REF} \
     && pip install --no-cache-dir --no-build-isolation --no-deps -e /opt/sam3 \
     && pip install --no-cache-dir \
-        "timm>=1.0.17" "ftfy==6.1.1" regex "iopath>=0.1.10" tqdm typing_extensions
+        "timm>=1.0.17" "ftfy==6.1.1" regex "iopath>=0.1.10" tqdm typing_extensions \
+        einops pycocotools psutil
 
 # --- Phase 1 dependencies on Python 3.12 -----------------------------------
 COPY requirements/phase1.py312.txt /tmp/phase1.py312.txt

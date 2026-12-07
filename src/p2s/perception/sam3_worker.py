@@ -31,7 +31,7 @@ def _best_mask(state) -> tuple[np.ndarray | None, float]:
     scores = state.get("scores")
     if masks is None or len(masks) == 0:
         return None, 0.0
-    scores_np = np.asarray(scores.detach().cpu(), dtype=float)
+    scores_np = scores.detach().float().cpu().numpy().astype(float)
     best = int(scores_np.argmax())
     mask = masks[best][0].detach().cpu().numpy().astype(bool)
     return mask, float(scores_np[best])
@@ -61,19 +61,27 @@ def main() -> int:
     for view in request["views"]:
         name = view["name"]
         image = Image.open(view["image"]).convert("RGB")
-        state = processor.set_image(image)
+        # SAM 3's fused MLP emits bf16, matching the video predictor's autocast.
+        with torch.autocast(device_type="cuda", dtype=torch.bfloat16,
+                            enabled=device == "cuda"):
+            state = processor.set_image(image)
         diagnostics[name] = {}
 
         def run(prompt: str | None, box: list[float] | None, key: str) -> np.ndarray | None:
             processor.reset_all_prompts(state)
             if prompt:
-                state_out = processor.set_text_prompt(prompt=prompt, state=state)
+                with torch.autocast(device_type="cuda", dtype=torch.bfloat16,
+                                    enabled=device == "cuda"):
+                    state_out = processor.set_text_prompt(prompt=prompt, state=state)
                 mask, score = _best_mask(state_out)
                 if mask is not None:
                     diagnostics[name][key] = {"method": "text", "score": score}
                     return mask
             if box is not None:
-                state_out = processor.add_geometric_prompt(box=box, label=True, state=state)
+                with torch.autocast(device_type="cuda", dtype=torch.bfloat16,
+                                    enabled=device == "cuda"):
+                    state_out = processor.add_geometric_prompt(box=box, label=True,
+                                                               state=state)
                 mask, score = _best_mask(state_out)
                 if mask is not None:
                     diagnostics[name][key] = {"method": "box", "score": score}
