@@ -20,9 +20,17 @@ def calibrate(root: str | Path, config: str | Path,
               device: str = "cuda", threshold: float = 0.80,
               doc: str | Path | None = None) -> dict[str, Any]:
     root = Path(root)
-    dirs = sorted(p for p in root.iterdir()
-                  if p.is_dir() and (p / "program.py").exists()
-                  and (p / "gt" / "mask").is_dir())
+    selection = root / "selection.jsonl"
+    if selection.exists():
+        ids = [json.loads(line)["object_id"] for line in
+               selection.read_text(encoding="utf-8").splitlines() if line.strip()]
+        dirs = [root / object_id for object_id in ids
+                if (root / object_id / "program.py").exists()
+                and (root / object_id / "gt" / "mask").is_dir()]
+    else:
+        dirs = sorted(p for p in root.iterdir()
+                      if p.is_dir() and (p / "program.py").exists()
+                      and (p / "gt" / "mask").is_dir())
     rows = []
     for directory in dirs:
         out = directory / "fit_calibration.json"
