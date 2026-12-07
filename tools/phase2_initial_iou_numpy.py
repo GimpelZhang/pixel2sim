@@ -88,9 +88,18 @@ def evaluate(program: Path, cameras: dict, size: int = 256) -> dict:
     verts = np.concatenate(verts_all)
     faces = np.concatenate(faces_all)
     values = []
+    from PIL import Image
+    origin = cameras.get("resolution", [size, size])
+    sx, sy = size / float(origin[0]), size / float(origin[1])
     for view in cameras["views"]:
-        pred = silhouette(verts, faces, view, size)
-        from PIL import Image
+        scaled = dict(view)
+        k = np.asarray(view["K"], dtype=float).copy()
+        k[0, 0] *= sx
+        k[0, 2] *= sx
+        k[1, 1] *= sy
+        k[1, 2] *= sy
+        scaled["K"] = k.tolist()
+        pred = silhouette(verts, faces, scaled, size)
         target = np.asarray(Image.open(Path(cameras["_dir"]) / "gt" / "mask"
                                        / f"{view['name']}.png").convert("L").resize(
                                             (size, size), Image.NEAREST)) > 127
@@ -115,6 +124,9 @@ def main() -> int:
             continue
         cameras = json.loads((directory / "cameras.json").read_text(encoding="utf-8"))
         cameras["_dir"] = str(directory)
+        if not all((directory / "gt" / "mask" / f"{v['name']}.png").exists()
+                   for v in cameras["views"]):
+            continue
         result = evaluate(directory / "program.py", cameras, args.size)
         results[row["object_id"]] = result
         print(f"{result['mean_iou']:.4f} {row['object_id']}", flush=True)

@@ -3,9 +3,15 @@
 
 For every object in the P3 selection manifest, read
 ``runs/phase1_reference/<object_id>/spec.json`` (link-local Z-up visual meshes
-plus joint frames) and emit one ``box`` per Link with three fitted size
-parameters, copying every joint.  These are starting points: P4 step 3 measures
-the initial IoU and refines structure where needed.
+plus joint frames) and emit one primitive per Link:
+
+* a ``cylinder`` when the local bounding box is disc- or rod-like, otherwise
+* a ``box``.
+
+Three size parameters (box) or two (cylinder) are declared with ``p.param``;
+the total is kept within the plan's 4-20 range.  Every joint is copied.  These
+are starting points: P4 step 3 measures the initial IoU and refines structure
+where needed.
 
 Existing programs are never overwritten unless ``--force`` is given.
 """
@@ -14,11 +20,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from pathlib import Path
 
 import numpy as np
 import trimesh
+from scipy.spatial.transform import Rotation
 
 
 def _ident(name: str) -> str:
@@ -39,44 +47,102 @@ def _bbox(path: Path):
     return lo, hi
 
 
+def _classify(size: np.ndarray):
+    """Return ('box', None) or ('cylinder', (axis, radius, height))."""
+    order = np.argsort(size)
+    s, m, l = (float(size[i]) for i in order)
+    small, _mid, large = (int(i) for i in order)
+
+    def close(a, b):
+        return abs(a - b) <= 0.12 * max(a, b, 1e-9)
+
+    if l >= 1.5 * m and close(s, m):
+        return "cylinder", (large, (s + m) / 4.0, l)
+    if m >= 1.5 * s and close(m, l):
+        return "cylinder", (small, (m + l) / 4.0, s)
+    return "box", None
+
+
+_RPY = {0: (0.0, math.pi / 2.0, 0.0),
+        1: (-math.pi / 2.0, 0.0, 0.0),
+        2: (0.0, 0.0, 0.0)}
+
+
 def draft(object_id: str, spec_path: Path, source_dir: Path) -> str:
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
-    lines = ["from p2s.dsl import Program", "", f'p = Program("{spec["asset_id"]}")', ""]
-    sizes = {}
-    link_count = max(1, len(spec["links"]))
-    per_link = max(1, min(3, 20 // link_count))
-    extra_center = 4 - per_link * link_count  # bring small programs to >= 4 params
-    first = True
+    infos = []
     for link in spec["links"]:
-        name = link["name"]
         solid = link["solids"][0] if link.get("solids") else None
-        path = source_dir / solid["params"]["path"] if solid and solid.get("primitive") == "mesh_file" else None
+        path = (source_dir / solid["params"]["path"]
+                if solid and solid.get("primitive") == "mesh_file" else None)
         if path is not None and path.exists():
             lo, hi = _bbox(path)
             center = 0.5 * (lo + hi)
             size = np.maximum(hi - lo, 1e-4)
         else:
             center, size = np.zeros(3), np.full(3, 1e-3)
+        kind, info = _classify(size)
+        infos.append({"link": link, "center": center, "size": size,
+                      "kind": kind, "info": info})
+
+    # Parameter budget: 3 per box, 2 per cylinder; pad tiny programs to 4.
+    n_params = sum(3 if i["kind"] == "box" else 2 for i in infos)
+    extras = ["cz", "cx", "cy"]
+    extra_count = max(0, 4 - n_params)
+    while n_params > 20:
+        for i in infos:
+            if i["kind"] == "box" and i.get("drop", 0) < 2:
+                i["drop"] = i.get("drop", 0) + 1
+                n_params -= 1
+                break
+        else:
+            break
+
+    lines = ["from p2s.dsl import Program", "", f'p = Program("{spec["asset_id"]}")', ""]
+    first = True
+    for info in infos:
+        link = info["link"]
+        name = link["name"]
         prefix = _ident(name)
-        size_expr = []
-        for axis, value in enumerate(size):
-            if axis < per_link:
-                lines.append(f"{prefix}_s{axis} = p.param(\"{prefix}_s{axis}\", "
-                             f"{_fmt(value)})")
-                size_expr.append(f"{prefix}_s{axis}")
-            else:
-                size_expr.append(_fmt(value))
-        center_expr = [ _fmt(v) for v in center ]
-        if first and extra_center > 0:
-            lines.append(f"{prefix}_cz = p.param(\"{prefix}_cz\", {_fmt(center[2])})")
-            center_expr[2] = f"{prefix}_cz"
-        first = False
+        center = [float(v) for v in info["center"]]
+        if info["kind"] == "box":
+            rpy = (0.0, 0.0, 0.0)
+        else:
+            rpy = _RPY[info["info"][0]]
+        if first and extra_count:
+            for axis, label in ((2, "cz"), (0, "cx"), (1, "cy"))[:extra_count]:
+                lines.append(f"{prefix}_{label} = p.param(\"{prefix}_{label}\", "
+                             f"{_fmt(center[axis])})")
+                center[axis] = f"{prefix}_{label}"
+            first = False
         material = link.get("material") or "default"
-        lines.append(
-            f'p.link("{name}", material="{material}").box('
-            f'size=({", ".join(size_expr)}), center=({", ".join(center_expr)}))')
-        sizes[name] = size
+        center_text = ", ".join(
+            c if isinstance(c, str) else _fmt(float(c)) for c in center)
+        if info["kind"] == "box":
+            size = info["size"]
+            drop = info.get("drop", 0)
+            size_expr = []
+            for axis in range(3):
+                if axis < 3 - drop:
+                    lines.append(f"{prefix}_s{axis} = p.param(\"{prefix}_s{axis}\", "
+                                 f"{_fmt(size[axis])})")
+                    size_expr.append(f"{prefix}_s{axis}")
+                else:
+                    size_expr.append(_fmt(size[axis]))
+            extra = f", rpy={_vec(rpy)}" if any(abs(float(v)) > 1e-12 for v in rpy) else ""
+            lines.append(
+                f'p.link("{name}", material="{material}").box('
+                f'size=({", ".join(size_expr)}), center=({center_text}){extra})')
+        else:
+            _axis, radius, height = info["info"]
+            lines.append(f"{prefix}_r = p.param(\"{prefix}_r\", {_fmt(radius)})")
+            lines.append(f"{prefix}_h = p.param(\"{prefix}_h\", {_fmt(height)})")
+            lines.append(
+                f'p.link("{name}", material="{material}").cylinder('
+                f'radius={prefix}_r, height={prefix}_h, '
+                f'center=({center_text}), rpy={_vec(rpy)})')
         lines.append("")
+
     for joint in spec["joints"]:
         args = [f'"{joint["name"]}"',
                 f'parent="{joint["parent"]}"', f'child="{joint["child"]}"',

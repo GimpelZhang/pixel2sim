@@ -78,6 +78,30 @@ def cameras_for_bbox(bbox_min: Sequence[float], bbox_max: Sequence[float],
     return {"resolution": [resolution, resolution], "views": views}
 
 
+def root_inverse(articulation: dict[str, Any]) -> np.ndarray:
+    """Inverse of the dataset root-link rest transform.
+
+    Benchmark renders and programs use the root link frame as the object frame,
+    so the dataset's (possibly translated) root transform must be removed.
+    """
+    links = articulation.get("links", [])
+    root_name = articulation.get("root_link")
+    if root_name is None:
+        children = {j.get("child") for j in articulation.get("joints", [])}
+        root_name = next((l.get("name") for l in links
+                          if l.get("name") not in children), None)
+    matrix = np.eye(4)
+    for link in links:
+        if link.get("name") == root_name and link.get("world_from_link_at_rest") is not None:
+            matrix = np.asarray(link["world_from_link_at_rest"], dtype=float)
+            break
+    rot, trans = matrix[:3, :3], matrix[:3, 3]
+    out = np.eye(4)
+    out[:3, :3] = rot.T
+    out[:3, 3] = -rot.T @ trans
+    return out
+
+
 def save_cameras(cameras: dict[str, Any], path: str | Path) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

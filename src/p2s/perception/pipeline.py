@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from p2s.eval_benchmark.p2.cameras import project
+from p2s.eval_benchmark.p2.cameras import project, root_inverse
 from p2s.perception.align import align_scales
 from p2s.perception.evidence import write_evidence
 from p2s.perception.workers import PerceptionError, run_moge, run_sam3
@@ -25,6 +25,7 @@ def _link_bboxes(object_dir: Path, articulation: dict[str, Any]) -> dict[str, An
     import trimesh
 
     repo = Path(os.environ.get("P2S_REPO_ROOT", "/workspace"))
+    m_inv = root_inverse(articulation)
     out = {}
     for link in articulation.get("links", []):
         name = link["name"]
@@ -48,7 +49,7 @@ def _link_bboxes(object_dir: Path, articulation: dict[str, Any]) -> dict[str, An
                 verts = np.stack([raw[:, 0], -raw[:, 2], raw[:, 1]], axis=1)
         except Exception:
             continue
-        m = np.asarray(matrix, dtype=float)
+        m = m_inv @ np.asarray(matrix, dtype=float)
         world = verts @ m[:3, :3].T + m[:3, 3]
         out[name] = {"min": world.min(axis=0).tolist(),
                      "max": world.max(axis=0).tolist()}

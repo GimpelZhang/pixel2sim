@@ -11,7 +11,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from p2s.eval_benchmark.p2.cameras import cameras_for_bbox, save_cameras
+import numpy as np
+
+from p2s.eval_benchmark.p2.cameras import cameras_for_bbox, root_inverse, save_cameras
 
 DEFAULT_TIMEOUT_S = 1800.0
 
@@ -75,18 +77,28 @@ def render_benchmark(source_dir: str | Path, out_dir: str | Path,
     source = Path(source_dir)
     out = Path(out_dir)
     articulation = json.loads((source / "articulation.json").read_text(encoding="utf-8"))
+    m_inv = root_inverse(articulation)
     links = []
     for link in articulation["links"]:
         mesh = link.get("mesh")
         if not mesh:
             raise RenderError(f"link {link['name']} has no mesh path")
+        matrix = link.get("world_from_link_at_rest")
+        if matrix is not None:
+            matrix = (m_inv @ np.asarray(matrix, dtype=float)).tolist()
         links.append({"name": link["name"],
                       "meshes": [str((source / mesh).resolve())],
-                      "matrix": link.get("world_from_link_at_rest")})
+                      "matrix": matrix})
     bbox = articulation.get("bbox_object")
     if not bbox:
         raise RenderError("articulation.json lacks bbox_object")
-    cameras = cameras_for_bbox(bbox["min"], bbox["max"], resolution=resolution)
+    lo = np.asarray(bbox["min"], dtype=float)
+    hi = np.asarray(bbox["max"], dtype=float)
+    corners = np.array([[x, y, z] for x in (lo[0], hi[0])
+                        for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    corners = corners @ m_inv[:3, :3].T + m_inv[:3, 3]
+    cameras = cameras_for_bbox(corners.min(axis=0), corners.max(axis=0),
+                               resolution=resolution)
     save_cameras(cameras, out / "cameras.json")
     request = {"mode": "render", "out": str(out.resolve()),
                "cameras": str((out / "cameras.json").resolve()),
