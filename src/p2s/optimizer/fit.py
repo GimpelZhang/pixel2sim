@@ -142,7 +142,7 @@ def _evaluate_batch(program, bounds, units, pose_unit, cameras, targets,
             values[i] = float("inf")
     pred = out.alpha[..., 0] > 0.5
     tgt = target_batch["object_mask"] > 0.5
-    dims = (2, 3)
+    dims = (1, 2, 3)
     inter = (pred & tgt).sum(dim=dims).float()
     union = (pred | tgt).sum(dim=dims).float().clamp_min(1.0)
     ious = (inter / union).detach().cpu()
