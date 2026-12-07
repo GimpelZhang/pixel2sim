@@ -31,7 +31,7 @@
 
 ## 基准集（30 个程序）
 
-_待 P4 容器内 build/export/parity 完成后追加。_
+
 
 ## 开发集（P3 透视相机，20 个目录）
 
@@ -59,3 +59,38 @@ _待 P4 容器内 build/export/parity 完成后追加。_
 | toolbox | 0.0000 | 1.0000 | PASS |
 
 20/20 通过（bbox 0.0000 mm，IoU 1.0000）。
+
+| 程序 | bbox diff (mm) | mean IoU | 结果 |
+| :--- | ---: | ---: | :--- |
+| hh_folding_laundry_hamper-ed38261b22--00005 | 0.00035 | 1.00000 | PASS |
+| opt_articulated_stand_magnifier-f4a66aac87--00002 | 0.00050 | 1.00000 | PASS |
+| ind_adjustable_wrench-223d2c9d47--00001 | 0.00040 | 0.99999 | PASS |
+| lighting_articulated_portable_lantern-771667c390--00001 | 0.00035 | 0.99999 | PASS |
+| fur_folding_table-0366e4df06--00007 | 0.00050 | 1.00000 | PASS |
+| bath_heated_eyelash_comb-51d03edfca--00003 | 0.00031 | 1.00000 | PASS |
+| aud_home_audiovisual_receiver-9cbc5d49ae--00001 | 0.00013 | 1.00000 | PASS |
+| ce_indoor_intercom_station-39fbef6daf--00004 | 0.00050 | 1.00000 | PASS |
+| kit_baby_bottle_warmer-bb1dc30c54--00002 | 0.00011 | 1.00000 | PASS |
+| oe_adhesive_transfer_applicator-34161dfae0--00001 | 0.00035 | 1.00000 | PASS |
+| tpm_packing_tape_gun-530de30d9e--00004 | 0.00040 | 0.99999 | PASS |
+| safety_compact_security_safe-05e3dffd1c--00001 | 0.00008 | 1.00000 | PASS |
+| garden_folding_pruning_saw-03ab72620e--00006 | 0.00050 | 1.00000 | PASS |
+| med_manual_injection_syringe-ba31d38111--00001 | 0.00005 | 0.99999 | PASS |
+| opt_adjustable_continuous_photo_light-7f6236830e--00001 | 0.00006 | 1.00000 | PASS |
+| bath_adjustable_grooming_mirror-4fa48b8a51--00004 | 0.00044 | 0.99999 | PASS |
+| bath_floss_dispenser-1f809f8aab--00006 | 0.00050 | 1.00000 | PASS |
+| aud_adjustable_loudspeaker-ddf8e3b3c2--00005 | 0.00012 | 1.00000 | PASS |
+| aud_adjustable_loudspeaker-ddf8e3b3c2--00001 | 0.03262 | 1.00000 | PASS |
+| fur_pivot_mounted_sand_art-8aaa2272cb--00003 | 0.00010 | 1.00000 | PASS |
+| hh_drying_support_clip-862d90469e--00001 | 0.00047 | 1.00000 | PASS |
+| fur_pedestal_stool-33352e7f20--00005 | 0.00050 | 1.00000 | PASS |
+| bath_articulated_back_scrubber-569842aeea--00005 | 0.00046 | 1.00000 | PASS |
+| hh_ceiling_fan-3182f38ad0--00003 | 0.00044 | 0.99998 | PASS |
+| ce_convertible_laptop-cec49fe665--00006 | 0.00000 | 1.00000 | PASS |
+| hh_room_humidifier-e3830e45d6--00003 | 0.00040 | 0.99999 | PASS |
+| ce_indoor_intercom_station-39fbef6daf--00014 | 0.00050 | 1.00000 | PASS |
+| fur_expanding_compartment_organizer-da127130fe--00007 | 0.00050 | 1.00000 | PASS |
+| ce_tv_set_top_box_rigid_controls-00da53b610--00003 | 0.00015 | 1.00000 | PASS |
+| aud_stationary_powered_speaker_rigid_controls-5127652201--00004 | 0.00015 | 1.00000 | PASS |
+
+30/30 通过；最差 bbox 0.0326 mm，最低 IoU 0.99998。
