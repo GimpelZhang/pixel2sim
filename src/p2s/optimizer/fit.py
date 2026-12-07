@@ -149,10 +149,13 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
     population = int(cfg["population"])
     keep = int(cfg["keep"])
     init_units = []
+    bound_index = {name: i for i, name in enumerate(bounds)}
     for name in search_names:
         lo, hi = search_ranges[name]
         width = hi - lo
-        initial = float(bounds[name].initial)
+        b = bounds[name]
+        idx = bound_index[name]
+        initial = b.lo + b.width * float(initial_unit[idx])
         init_units.append(0.5 if width <= 1e-12 else
                           min(max((initial - lo) / width, 0.0), 1.0))
 
