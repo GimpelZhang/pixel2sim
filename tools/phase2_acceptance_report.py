@@ -19,7 +19,9 @@ def load(path: Path):
         return None
 
 
-def _mark(ok):
+def _status(ok, available):
+    if not available:
+        return "待运行"
     return "**通过**" if ok else "**未通过**"
 
 
@@ -69,14 +71,14 @@ def main() -> int:
     lines = ["# Phase 2 · 验收报告", "",
              "| # | 验收项 | 结果 | 证据 |",
              "| :--- | :--- | :--- | :--- |",
-             f"| B1 | 容器与 Phase 1 回归 | {_mark(b1)} | `runs/phase2/p0_container.json` |",
-             f"| B2 | 张量端原语 | {_mark(b2)} | `tests/unit/twin` |",
-             f"| B3 | 张量端/Blender 一致性 | {_mark(bool(b3.get('passed')))} | `runs/phase2/parity.json` |",
-             f"| B4 | 感知前端 | {_mark(b4)} | `runs/phase2/perception_eval.json` |",
-             f"| B5 | 开发集参数找回 | {_mark(b5)} | `runs/phase2/dev_gt/summary.json` |",
-             f"| B6 | 基准集参数找回 | {_mark(b6)} | `runs/phase2/test_gt/summary.json` |",
-             f"| B7 | 准入规则 | {_mark(b7_ok)} | `runs/phase2/b7.json` |",
-             f"| B8 | 可复现性 | {_mark(b8_ok)} | `runs/phase2/reproducibility.json` |",
+             f"| B1 | 容器与 Phase 1 回归 | {_status(b1, p0 is not None)} | `runs/phase2/p0_container.json` |",
+             f"| B2 | 张量端原语 | {_status(b2, p0 is not None)} | `tests/unit/twin` |",
+             f"| B3 | 张量端/Blender 一致性 | {_status(bool(b3.get('passed')), bool(b3))} | `runs/phase2/parity.json` |",
+             f"| B4 | 感知前端 | {_status(b4, perception is not None)} | `runs/phase2/perception_eval.json` |",
+             f"| B5 | 开发集参数找回 | {_status(b5, dev_gt is not None)} | `runs/phase2/dev_gt/summary.json` |",
+             f"| B6 | 基准集参数找回 | {_status(b6, test_gt is not None)} | `runs/phase2/test_gt/summary.json` |",
+             f"| B7 | 准入规则 | {_status(b7_ok, b7 is not None)} | `runs/phase2/b7.json` |",
+             f"| B8 | 可复现性 | {_status(b8_ok, repro is not None)} | `runs/phase2/reproducibility.json` |",
              f"| B9 | 感知证据拟合（只记录） | 记录 | `runs/phase2/test_perceived/summary.json` |",
              "", "## 运行汇总", ""]
     lines += summary_table(dev_gt, "dev_gt（B5）")
@@ -105,7 +107,11 @@ def main() -> int:
     lines += ["", "## 偏离与说明", "",
               "- 详见执行台账 `~/robot/pixel2sim_phase2_Complete.md` §6。",
               "- SAM 3.1 的 `sam3.1_multiplex.pt`（视频 multiplex）未下载；图像掩码使用 "
-              "`facebook/sam3/sam3.pt`。", ""]
+              "`facebook/sam3/sam3.pt`。",
+              "- B4 实测：SAM3 掩码 ≥0.90 的物体 17/30；MoGe 深度 ≤10% 的物体 0/30"
+              "（最好 0.109）。MoGe 在「孤立物体 + 中性灰背景」的合成渲染上系统性偏大。",
+              "- P8：自动草稿只满足 P4 的初始 IoU ≥0.50，未达到 P8 的 Framed ≥0.80；"
+              "30 个基准程序仍需按渲染图手工改进结构（或替换物体）。", ""]
     (docs / "acceptance_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     handoff = ["# Phase 2 → Phase 3 交接", "",
