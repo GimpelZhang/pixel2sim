@@ -377,13 +377,27 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
                                      values, bounds, rpy, xyz, config)
 
     from p2s.optimizer.score import framed_iou as _framed
-    pred_masks = [(out_after.alpha[0, i, :, :, 0] > 0.5).cpu().numpy()
-                  for i in range(len(cameras["views"]))]
     target_masks = [(score_targets["object_mask"][0, i] > 0.5).cpu().numpy()
                     for i in range(len(cameras["views"]))]
-    framed, average = _framed(pred_masks, target_masks)
 
-    losses = compute_losses(out_after, score_targets, config)
+    def score_state(output):
+        pred = [(output.alpha[0, i, :, :, 0] > 0.5).cpu().numpy()
+                for i in range(len(cameras["views"]))]
+        return _framed(pred, target_masks)
+
+    candidate_framed, candidate_mean = score_state(out_after)
+    kept_initial = not admitted
+    if kept_initial:
+        # P7 step 6: a rejected fit keeps the original state.
+        values = {name: float(b.lo + b.width * float(initial_unit[i]))
+                  for i, (name, b) in enumerate(bounds.items())}
+        xyz, rpy = pose_from_unit(pose_unit)
+        after_iou = list(before_iou)
+        framed, average = score_state(out_before)
+        losses = compute_losses(out_before, score_targets, config)
+    else:
+        framed, average = candidate_framed, candidate_mean
+        losses = compute_losses(out_after, score_targets, config)
     result = {
         "program": str(program_path),
         "evidence": str(evidence),
@@ -400,6 +414,9 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         "mean_iou": average,
         "framed_iou": framed,
         "losses": {k: float(v.detach().mean()) for k, v in losses.items()},
+        "candidate_framed_iou": candidate_framed,
+        "candidate_mean_iou": candidate_mean,
+        "kept_initial": kept_initial,
         "duration_s": round(time.monotonic() - start, 3),
         "admitted": admitted,
         "rejection_reasons": reasons,
