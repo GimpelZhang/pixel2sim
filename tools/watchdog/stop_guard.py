@@ -28,9 +28,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_JOBS_DIR = REPO_ROOT / "runs" / "watchdog"
 DEFAULT_STATE_FILE = REPO_ROOT / ".omc" / "p2s" / "session_state.json"
-DEFAULT_LEDGER = Path.home() / "robot" / "pixel2sim_phase1_Complete.md"
+DEFAULT_LEDGER = Path.home() / "robot" / "pixel2sim_phase2_Complete.md"
 
-TASK_RE = re.compile(r"^\s*-\s*\[(?P<mark>[ xX])\]\s*(?P<id>(?:T|W)\d+)\b(?P<rest>.*)$")
+TASK_RE = re.compile(r"^\s*-\s*\[(?P<mark>[ xX])\]\s*(?P<id>(?:P|T|W)\d+)\b(?P<rest>.*)$")
 
 
 def _read_json(path: Path):

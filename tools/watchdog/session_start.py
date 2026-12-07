@@ -15,12 +15,14 @@ import re
 import sys
 from pathlib import Path
 
-TASK_RE = re.compile(r"^\s*-\s*\[(?P<mark>[ xX])\]\s*(?P<id>(?:T|W)\d+)\b")
+TASK_RE = re.compile(r"^\s*-\s*\[(?P<mark>[ xX])\]\s*(?P<id>(?:P|T|W)\d+)\b")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 JOBS_DIR = Path(os.environ.get("P2S_JOBS_DIR", str(REPO_ROOT / "runs" / "watchdog")))
 STATE_FILE = Path(os.environ.get("P2S_STATE_FILE", str(REPO_ROOT / ".omc" / "p2s" / "session_state.json")))
-LEDGER = Path(os.environ.get("P2S_LEDGER", str(Path.home() / "robot" / "pixel2sim_phase1_Complete.md")))
+LEDGER = Path(os.environ.get("P2S_LEDGER", str(Path.home() / "robot" / "pixel2sim_phase2_Complete.md")))
+TERMINAL_WINDOW_S = 24 * 3600  # show only recent terminal jobs; older ones are noise
+TERMINAL_LIMIT = 10
 
 
 def read_json(path: Path):
@@ -51,6 +53,8 @@ def main() -> int:
     lines.append(f"[P2S watchdog] session_state={state}")
 
     if JOBS_DIR.is_dir():
+        import time as _time
+        terminal: list[tuple[float, str]] = []
         for entry in sorted(JOBS_DIR.iterdir()):
             st = read_json(entry / "status.json")
             if not st:
@@ -65,8 +69,16 @@ def main() -> int:
                     lines.append(f"[P2S watchdog] job {st.get('name')}: running pid={st.get('pid')} "
                                  f"idle={st.get('idle_s')}s log={st.get('log')}")
             elif st_state in ("failed", "timeout", "stalled", "killed", "error"):
-                lines.append(f"[P2S watchdog] job {st.get('name')}: {st_state} "
-                             f"exit={st.get('exit_code')} reason={st.get('reason')} log={st.get('log')}")
+                try:
+                    age = _time.time() - (entry / "status.json").stat().st_mtime
+                except OSError:
+                    age = 0.0
+                if age <= TERMINAL_WINDOW_S:
+                    terminal.append((age, f"[P2S watchdog] job {st.get('name')}: {st_state} "
+                                          f"exit={st.get('exit_code')} reason={st.get('reason')} "
+                                          f"log={st.get('log')}"))
+        terminal.sort()
+        lines.extend(text for _, text in terminal[:TERMINAL_LIMIT])
 
     try:
         text = LEDGER.read_text(encoding="utf-8")
