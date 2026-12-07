@@ -14,28 +14,48 @@ def _reduce_dims(x: torch.Tensor) -> tuple[int, ...]:
     return tuple(range(1, x.dim()))
 
 
+def _class_balanced_bce(pred: torch.Tensor, target: torch.Tensor,
+                        eps: float, dims: tuple[int, ...]) -> torch.Tensor:
+    bce = F.binary_cross_entropy(pred.clamp(eps, 1 - eps), target,
+                                 reduction="none")
+    pos = (target > 0.5).to(bce.dtype)
+    neg = 1.0 - pos
+    pos_loss = (bce * pos).sum(dim=dims) / pos.sum(dim=dims).clamp_min(1.0)
+    neg_loss = (bce * neg).sum(dim=dims) / neg.sum(dim=dims).clamp_min(1.0)
+    return 0.5 * (pos_loss + neg_loss)
+
+
 def silhouette_loss(alpha: torch.Tensor, target: torch.Tensor,
                     eps: float = 1e-6) -> torch.Tensor:
-    """Soft IoU plus binary cross entropy on the whole-object silhouette.
-
-    Accepts (C,H,W,1) or (B,C,H,W,1); returns a scalar or one value per batch.
-    """
+    """Soft IoU plus class-balanced BCE on the whole-object silhouette."""
     a = alpha.clamp(eps, 1.0 - eps).squeeze(-1)
     t = target.to(a.dtype)
     dims = _reduce_dims(a)
     inter = (a * t).sum(dim=dims)
     union = (a + t - a * t).sum(dim=dims).clamp_min(eps)
     iou = 1.0 - inter / union
-    bce_map = F.binary_cross_entropy(a, t, reduction="none")
-    bce = bce_map.mean(dim=dims)
+    # Equal total weight for foreground and background prevents the trivial
+    # "predict nothing" minimum when the object is small.
+    bce = _class_balanced_bce(a, t, eps, dims)
     return iou + bce
 
 
 def depth_loss(pred: torch.Tensor, target: torch.Tensor, valid: torch.Tensor,
-               delta: float = 0.02, eps: float = 1e-6) -> torch.Tensor:
-    """Huber on camera-space depth, inside the target mask and valid pixels."""
+               coverage: torch.Tensor | None = None,
+               delta: float = 0.02, eps: float = 1e-6,
+               far: float = 100.0) -> torch.Tensor:
+    """Huber on camera-space depth over every valid target-mask pixel.
+
+    Pixels without predicted coverage take the far-clip depth, so shrinking
+    the prediction cannot reduce this term (p2s_design, 2026-12-08).
+    """
     p = pred.squeeze(-1)
     mask = valid & (target > 0)
+    if coverage is not None:
+        cov = coverage
+        if cov.dim() == pred.dim() and cov.shape[-1] == 1:
+            cov = cov.squeeze(-1)
+        p = torch.where(cov > 0.5, p, torch.full_like(p, far))
     loss = F.huber_loss(p, target.to(p.dtype), reduction="none", delta=delta)
     if p.dim() == 3:
         if mask.sum() == 0:
@@ -71,10 +91,17 @@ def part_boundary_loss(pred_masks: torch.Tensor, target_masks: torch.Tensor,
         return pred_masks.sum() * 0.0
     bce_map = F.binary_cross_entropy(pred_b.clamp(eps, 1 - eps), target_b,
                                      reduction="none")
+    pos = (target_b > 0.5).to(bce_map.dtype)
+    neg = 1.0 - pos
     if pred_masks.dim() == 5:  # (B,C,L,H,W)
         dims = tuple(range(1, bce_map.dim()))
-        return (bce_map * weight).sum(dim=dims) / weight.sum(dim=dims).clamp_min(1.0)
-    return (bce_map * weight).sum() / weight.sum().clamp_min(1.0)
+    else:
+        dims = tuple(range(0, bce_map.dim() - 2)) or (0,)
+    pos_w = (pos * weight).sum(dim=dims).clamp_min(1.0)
+    neg_w = (neg * weight).sum(dim=dims).clamp_min(1.0)
+    pos_loss = (bce_map * pos * weight).sum(dim=dims) / pos_w
+    neg_loss = (bce_map * neg * weight).sum(dim=dims) / neg_w
+    return 0.5 * (pos_loss + neg_loss)
 
 
 def compute_losses(output: RasterOutput, targets: dict[str, Any],
@@ -83,6 +110,7 @@ def compute_losses(output: RasterOutput, targets: dict[str, Any],
     silhouette = silhouette_loss(output.alpha, targets["object_mask"],
                                  eps=float(loss_cfg.get("eps", 1e-6)))
     depth = depth_loss(output.depth, targets["depth"], targets["depth_valid"],
+                       coverage=output.alpha[..., 0],
                        delta=float(loss_cfg.get("depth_huber_delta", 0.02)))
     if "part_masks" in targets and targets["part_masks"] is not None:
         part = part_boundary_loss(output.link_masks, targets["part_masks"],

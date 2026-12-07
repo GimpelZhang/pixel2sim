@@ -140,7 +140,13 @@ def _evaluate_batch(program, bounds, units, pose_unit, cameras, targets,
         _raw, norm = edge_growth(base_scene, scene)
         if not math.isfinite(norm) or norm > max_edge:
             values[i] = float("inf")
-    return torch.tensor(values, dtype=torch.float32)
+    pred = out.alpha[..., 0] > 0.5
+    tgt = target_batch["object_mask"] > 0.5
+    dims = (2, 3, 4)
+    inter = (pred & tgt).sum(dim=dims).float()
+    union = (pred | tgt).sum(dim=dims).float().clamp_min(1.0)
+    ious = (inter / union).detach().cpu()
+    return torch.tensor(values, dtype=torch.float32), ious
 
 
 def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
@@ -169,7 +175,17 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
             unit[idx] = (phys - b.lo) / b.width if b.width > 1e-12 else 0.0
         return unit
 
-    best = (float("inf"), initial_unit.clone(), pose_unit.clone())
+    _loss0, iou0 = _evaluate_batch(
+        program, bounds, [initial_unit], pose_unit[None], cameras, targets,
+        resolution, config, base_scene, device)
+    best_iou = (float(iou0[0]), initial_unit.clone(), pose_unit.clone())
+
+    def note_iou(ious, units, poses):
+        nonlocal best_iou
+        for j in range(len(ious)):
+            if float(ious[j]) > best_iou[0]:
+                best_iou = (float(ious[j]), units[j].clone(),
+                            poses[j].detach().clone())
 
     # Stage 1: pose only, starting from the (possibly perturbed) initial pose.
     mean = pose_unit.detach().cpu().numpy().astype(float)
@@ -178,24 +194,24 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
         if time.monotonic() > deadline:
             break
         samples = np.clip(mean + std * rng.standard_normal((population, 5)), 0, 1)
-        samples[0] = mean
+        # Keep the current (perturbed initial) state as a candidate.
+        samples[0] = pose_unit.detach().cpu().numpy()
         pose_t = torch.tensor(samples, dtype=torch.float32, device=device)
         units = [initial_unit.clone() for _ in range(population)]
-        losses = _evaluate_batch(program, bounds, units, pose_t, cameras, targets,
-                                 resolution, config, base_scene, device)
-        order = torch.argsort(losses)
+        losses, ious = _evaluate_batch(program, bounds, units, pose_t, cameras,
+                                       targets, resolution, config, base_scene,
+                                       device)
+        note_iou(ious, units, pose_t)
+        order = torch.argsort(ious, descending=True)
         elites = samples[order[:keep].cpu().numpy()]
         mean = elites.mean(axis=0)
         std = elites.std(axis=0) + 1e-3
-        best_local = int(order[0])
-        if float(losses[best_local]) < best[0]:
-            best = (float(losses[best_local]), initial_unit.clone(),
-                    pose_t[best_local].detach().clone())
 
     # Stage 2: pose + identifiable constants.
     if search_names:
         dim = 5 + len(search_names)
-        mean_full = np.concatenate([best[2].cpu().numpy(), np.asarray(init_units)])
+        mean_full = np.concatenate([best_iou[2].cpu().numpy(),
+                                    np.asarray(init_units)])
         std_full = np.concatenate([np.full(5, 0.1), np.full(len(search_names), 0.25)])
         generations = max(0, int(cfg["generations"]) - 1)
         for _generation in range(generations):
@@ -203,25 +219,23 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
                 break
             samples = np.clip(mean_full + std_full *
                               rng.standard_normal((population, dim)), 0, 1)
-            samples[0] = mean_full
+            samples[0] = np.concatenate([
+                pose_unit.detach().cpu().numpy(), np.asarray(init_units)])
             pose_t = torch.tensor(samples[:, :5], dtype=torch.float32, device=device)
             units = [full_unit(samples[i, :5], samples[i, 5:])
                      for i in range(population)]
-            losses = _evaluate_batch(program, bounds, units, pose_t, cameras,
-                                     targets, resolution, config, base_scene,
-                                     device)
-            order = torch.argsort(losses)
+            losses, ious = _evaluate_batch(program, bounds, units, pose_t,
+                                           cameras, targets, resolution, config,
+                                           base_scene, device)
+            note_iou(ious, units, pose_t)
+            order = torch.argsort(ious, descending=True)
             elites = samples[order[:keep].cpu().numpy()]
             mean_full = elites.mean(axis=0)
             std_full = elites.std(axis=0) + 1e-3
-            best_local = int(order[0])
-            if float(losses[best_local]) < best[0]:
-                best = (float(losses[best_local]), units[best_local].clone(),
-                        pose_t[best_local].detach().clone())
-    return best
+    return best_iou
 
 
-def _adam(program, bounds, initial_unit, pose_unit, cameras, targets,
+def _adam(program, bounds, initial_unit, pose_unit, start_iou, cameras, targets,
           resolution, config, base_scene, deadline, device):
     cfg = config["gradient"]
     u0 = initial_unit.clamp(1e-4, 1 - 1e-4)
@@ -231,6 +245,7 @@ def _adam(program, bounds, initial_unit, pose_unit, cameras, targets,
     opt = torch.optim.Adam([raw, pose_raw], lr=float(cfg["learning_rate"]))
     best_loss = float("inf")
     best = (initial_unit.clone(), pose_unit.clone())
+    best_iou = (float(start_iou), initial_unit.clone(), pose_unit.clone())
     max_edge = float(config["admission"]["max_edge_growth_ratio"])
     target_batch = resize_targets(targets, resolution, resolution, batch=1,
                                   device=device)
@@ -241,6 +256,16 @@ def _adam(program, bounds, initial_unit, pose_unit, cameras, targets,
         scene = _make_scene_raw(program, bounds, unit, pose_raw, device=device)
         out = rasterize([scene], cameras, resolution, device=device)
         loss = compute_losses(out, target_batch, config)["total"].mean()
+        with torch.no_grad():
+            pred = out.alpha[0, :, :, :, 0] > 0.5
+            tgt = target_batch["object_mask"][0] > 0.5
+            inter = (pred & tgt).sum(dim=(1, 2)).float()
+            union = (pred | tgt).sum(dim=(1, 2)).float().clamp_min(1.0)
+            step_iou = float((inter / union).mean())
+            if step_iou > best_iou[0]:
+                best_iou = (step_iou,
+                            torch.sigmoid(raw).detach().clone(),
+                            ((torch.tanh(pose_raw) + 1) / 2).detach().clone())
         opt.zero_grad()
         loss.backward()
         prev_raw = raw.detach().clone()
@@ -261,7 +286,7 @@ def _adam(program, bounds, initial_unit, pose_unit, cameras, targets,
             with torch.no_grad():
                 best = (torch.sigmoid(raw).detach().clone(),
                         ((torch.tanh(pose_raw) + 1) / 2).detach().clone())
-    return best_loss, best
+    return best_loss, best, best_iou
 
 
 def _per_view_iou(output, target_mask: torch.Tensor) -> list[float]:
@@ -352,13 +377,17 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
     search_names = [name for name, info in identifiability.items()
                     if info["identifiable"]]
 
-    best_loss, best_unit, best_pose = _cem(
+    cem_iou = _cem(
         program, bounds, search_names, search_ranges, pose_unit, initial_unit,
         cameras["views"], targets, search_res, config, base_scene, rng,
         deadline, device)
-    grad_loss, (best_unit, best_pose) = _adam(
-        program, bounds, best_unit, best_pose, cameras["views"], targets,
-        search_res, config, base_scene, deadline, device)
+    best_iou_value, best_unit, best_pose = cem_iou
+    grad_loss, _loss_state, adam_iou = _adam(
+        program, bounds, best_unit, best_pose, best_iou_value,
+        cameras["views"], targets, search_res, config, base_scene, deadline,
+        device)
+    if adam_iou[0] >= best_iou_value:
+        best_unit, best_pose = adam_iou[1], adam_iou[2]
 
     values = {name: float(b.lo + b.width * best_unit[i])
               for i, (name, b) in enumerate(bounds.items())}
