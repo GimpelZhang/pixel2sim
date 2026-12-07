@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""P9: build docs/phase2/acceptance_report.md and phase3_handoff.md.
+
+All inputs are JSON produced by the Phase 2 runs; missing inputs are reported
+as pending rather than silently passed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+
+def load(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _mark(ok):
+    return "**通过**" if ok else "**未通过**"
+
+
+def summary_table(summary, label):
+    if not summary:
+        return [f"- {label}: _待运行_"]
+    totals = summary["totals"]
+    lines = [f"- {label}: {totals['passed']}/{totals['programs']} 程序达标；"
+             f"Framed IoU 达标 {totals['iou_passed']}；参数找回达标 "
+             f"{totals['param_passed']}；用时中位数 {totals['median_duration_s']} s，"
+             f"最大 {totals['max_duration_s']} s"]
+    return lines
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", default="runs/phase2")
+    parser.add_argument("--docs", default="docs/phase2")
+    args = parser.parse_args()
+    root = Path(args.root)
+    docs = Path(args.docs)
+    docs.mkdir(parents=True, exist_ok=True)
+
+    p0 = load(root / "p0_container.json")
+    b7 = load(root / "b7.json")
+    repro = load(root / "reproducibility.json")
+    perception = load(root / "perception_eval.json")
+    dev_gt = load(root / "dev_gt" / "summary.json")
+    test_gt = load(root / "test_gt" / "summary.json")
+    test_perceived = load(root / "test_perceived" / "summary.json")
+    calibration = load(root / "calibration.json")
+
+    b1 = bool(p0 and p0.get("image_built") and p0.get("pytest")
+              and p0.get("positive") and p0.get("negative")
+              and p0.get("s1") and p0.get("s2"))
+    b2 = bool(p0 and p0.get("pytest"))
+    b3 = load(root / "parity.json") or {}
+    b4 = bool(perception and perception.get("mask_ok", 0) >= 27
+              and perception.get("depth_ok", 0) >= 27)
+    b5 = bool(dev_gt and dev_gt["totals"]["passed"] == dev_gt["totals"]["programs"]
+              and dev_gt["totals"]["param_passed"] >= 19)
+    b6 = bool(test_gt and test_gt["totals"]["passed"] == test_gt["totals"]["programs"]
+              and test_gt["totals"]["param_passed"] >= 28)
+    b7_ok = bool(b7 and b7.get("passed"))
+    b8_ok = bool(repro and repro.get("passed"))
+
+    lines = ["# Phase 2 · 验收报告", "",
+             "| # | 验收项 | 结果 | 证据 |",
+             "| :--- | :--- | :--- | :--- |",
+             f"| B1 | 容器与 Phase 1 回归 | {_mark(b1)} | `runs/phase2/p0_container.json` |",
+             f"| B2 | 张量端原语 | {_mark(b2)} | `tests/unit/twin` |",
+             f"| B3 | 张量端/Blender 一致性 | {_mark(bool(b3.get('passed')))} | `runs/phase2/parity.json` |",
+             f"| B4 | 感知前端 | {_mark(b4)} | `runs/phase2/perception_eval.json` |",
+             f"| B5 | 开发集参数找回 | {_mark(b5)} | `runs/phase2/dev_gt/summary.json` |",
+             f"| B6 | 基准集参数找回 | {_mark(b6)} | `runs/phase2/test_gt/summary.json` |",
+             f"| B7 | 准入规则 | {_mark(b7_ok)} | `runs/phase2/b7.json` |",
+             f"| B8 | 可复现性 | {_mark(b8_ok)} | `runs/phase2/reproducibility.json` |",
+             f"| B9 | 感知证据拟合（只记录） | 记录 | `runs/phase2/test_perceived/summary.json` |",
+             "", "## 运行汇总", ""]
+    lines += summary_table(dev_gt, "dev_gt（B5）")
+    lines += summary_table(test_gt, "test_gt（B6）")
+    lines += summary_table(test_perceived, "test_perceived（B9）")
+    if calibration:
+        lines.append(f"- calibration: {calibration.get('ok', '?')} 个物体达到 P8 阈值；"
+                     f"frozen={calibration.get('frozen')}")
+    if b8_ok:
+        lines.append(f"- 可复现性：常量最大差 {repro.get('max_param_diff')}，"
+                     f"Framed IoU 最大差 {repro.get('max_framed_diff')}")
+    lines += ["", "## 未达标程序", ""]
+    any_fail = False
+    for summary, label in ((dev_gt, "dev_gt"), (test_gt, "test_gt")):
+        if not summary:
+            continue
+        for program in summary.get("programs", []):
+            if not program.get("passed"):
+                any_fail = True
+                lines.append(f"- {label}/{program['program']}: IoU_all="
+                             f"{program['iou_all']}, "
+                             f"param_recovered={program['param_recovered']}, "
+                             f"max_duration={program['max_duration_s']} s")
+    if not any_fail:
+        lines.append("- 无")
+    lines += ["", "## 偏离与说明", "",
+              "- 详见执行台账 `~/robot/pixel2sim_phase2_Complete.md` §6。",
+              "- SAM 3.1 的 `sam3.1_multiplex.pt`（视频 multiplex）未下载；图像掩码使用 "
+              "`facebook/sam3/sam3.pt`。", ""]
+    (docs / "acceptance_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    handoff = ["# Phase 2 → Phase 3 交接", "",
+               "## `p2s fit` 接口", "",
+               "```bash",
+               "p2s fit <run_dir> --evidence <dir> --out fit.json "
+               "[--max-seconds 30] [--seed 0] [--config configs/optimizer.yaml]",
+               "```", "",
+               "输出字段：`parameters`、`pose`、`identifiable`、`framed_iou`、`mean_iou`、"
+               "`iou_per_view`、`losses`、`duration_s`、`admitted`、`rejection_reasons`。",
+               "",
+               "## 证据包", "",
+               "`gt/` 或 `evidence/`：`mask/<view>.npy|png`、`mask_parts/<link>/<view>.npy|png`、"
+               "`depth/<view>.npy`（米，相机 z），`cameras.json` 为 OpenCV K/T。",
+               "",
+               "## 不可识别常量", "",
+               "`identifiable=false` 的常量保持初值、不计入找回率分母；Phase 3 不要用它们作为"
+               "可恢复的几何自由度。",
+               "",
+               "## 实测耗时", ""]
+    for summary, label in ((dev_gt, "dev_gt"), (test_gt, "test_gt")):
+        if summary:
+            handoff.append(f"- {label}: 中位数 {summary['totals']['median_duration_s']} s，"
+                           f"最大 {summary['totals']['max_duration_s']} s")
+    (docs / "phase3_handoff.md").write_text("\n".join(handoff) + "\n", encoding="utf-8")
+    print(f"wrote {docs/'acceptance_report.md'} and {docs/'phase3_handoff.md'}")
+    return 0 if (b1 and b2 and b3 and b4 and b5 and b6 and b7_ok and b8_ok) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
