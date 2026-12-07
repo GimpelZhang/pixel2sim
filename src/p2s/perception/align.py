@@ -31,7 +31,7 @@ def _pair_ratios(j: dict[str, Any], k: dict[str, Any],
                  depth_j: np.ndarray, depth_k: np.ndarray,
                  mask_j: np.ndarray, mask_k: np.ndarray,
                  rng: np.random.Generator) -> tuple[float, int]:
-    ys, xs = np.nonzero(mask_j & (depth_j > 1e-6))
+    ys, xs = np.nonzero(mask_j & np.isfinite(depth_j) & (depth_j > 1e-6))
     if len(xs) == 0:
         return float("nan"), 0
     if len(xs) > MAX_SAMPLES:
@@ -57,11 +57,15 @@ def _pair_ratios(j: dict[str, Any], k: dict[str, Any],
     if not ok.any():
         return float("nan"), 0
     ui, vi, zok = ui[ok], vi[ok], z[ok]
-    ok2 = mask_k[vi, ui] & (depth_k[vi, ui] > 1e-6)
+    sampled = depth_k[vi, ui]
+    ok2 = mask_k[vi, ui] & np.isfinite(sampled) & (sampled > 1e-6)
     if not ok2.any():
         return float("nan"), 0
-    ratio = depth_k[vi[ok2], ui[ok2]] / zok[ok2]
-    logs = np.log(np.clip(ratio, 1e-6, 1e6))
+    ratio = sampled[ok2] / zok[ok2]
+    ok3 = np.isfinite(ratio) & (ratio > 0)
+    if not ok3.any():
+        return float("nan"), 0
+    logs = np.log(np.clip(ratio[ok3], 1e-6, 1e6))
     # r = s_k / s_j; keep the central 90% and apply the 10% truncation.
     keep = np.abs(logs - np.median(logs)) <= math.log1p(TRUNCATION)
     keep &= np.abs(logs) <= math.log1p(10 * TRUNCATION)

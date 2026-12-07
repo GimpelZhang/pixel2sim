@@ -77,6 +77,10 @@ def render_benchmark(source_dir: str | Path, out_dir: str | Path,
     source = Path(source_dir)
     out = Path(out_dir)
     articulation = json.loads((source / "articulation.json").read_text(encoding="utf-8"))
+    out.mkdir(parents=True, exist_ok=True)
+    for name in ("articulation.json", "meta.json"):
+        if (source / name).exists():
+            shutil.copy2(source / name, out / name)
     m_inv = root_inverse(articulation)
     links = []
     for link in articulation["links"]:
