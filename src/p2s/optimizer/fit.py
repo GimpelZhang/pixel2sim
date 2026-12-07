@@ -450,7 +450,7 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         "admitted": admitted,
         "rejection_reasons": reasons,
         "admission": diag,
-        "search_loss": grad_loss if math.isfinite(grad_loss) else best_loss,
+        "search_loss": grad_loss,
     }
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
