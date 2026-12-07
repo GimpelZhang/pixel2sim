@@ -77,6 +77,7 @@ def run_set(root: str | Path, set_name: str, evidence: str, seeds: list[int],
                                 base_pose={"rpy": [0, 0, 0], "xyz": [0, 0, 0]})
             fit_out = out / directory.name / f"seed{seed}.json"
             fit_out.parent.mkdir(parents=True, exist_ok=True)
+            print(f"[run] {directory.name} seed {seed}", flush=True)
             result = fit_program(program, evidence_dir, fit_out,
                                  max_seconds=max_seconds, seed=seed,
                                  config_path=config, device=device,
@@ -84,6 +85,11 @@ def run_set(root: str | Path, set_name: str, evidence: str, seeds: list[int],
                                  initial_values=perturbed["parameters"],
                                  initial_pose=perturbed["pose"])
             recovery = _recovery(result, true_values, true_pose)
+            print(f"[run] {directory.name} seed {seed}: "
+                  f"framed={result['framed_iou']:.4f} "
+                  f"mean={result['mean_iou']:.4f} "
+                  f"recovered={recovery['recovered']} "
+                  f"duration={result['duration_s']}s", flush=True)
             per_seed.append({
                 "seed": seed,
                 "framed_iou": result["framed_iou"],
