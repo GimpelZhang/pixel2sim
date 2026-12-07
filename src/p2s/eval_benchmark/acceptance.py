@@ -174,7 +174,8 @@ def build_report(positive_runs: Path, negative_runs: Path, reference_runs: Path,
               "审查了门禁逻辑四文件（validate.py、joint_sweep.py、steady_state.py、"
               "mjcf_export.py），发现并已修复：单关节扫描漏检固定连接的随动子树、"
               "collider_fallback 未进入 report.json、碰撞摩擦未按材质写入、fixed 关节的"
-              "closure_gap、大网格跳检数量；新增负向回归 `n7_arm_pad`。",
+              "closure_gap、大网格跳检数量；新增负向回归 `n7_arm_pad`。"
+              "`p2s_design` 已对 `cce6e92` 最终确认结项，无遗留必须修改项。",
               "", "## 未解决的问题", "",
               "- `extrude`/`revolve` 的法线方向依赖 bmesh 重算；极端自交轮廓仍可能生成"
               "非流形网格，由 T5 的 D/E 兜底并报告 `geometry_changed`。",

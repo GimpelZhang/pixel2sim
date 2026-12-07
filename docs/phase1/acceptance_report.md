@@ -58,7 +58,7 @@
 5. **OBJ 顶点分裂**：加载时合并重合顶点（忽略法线/UV），否则完好的闭合网格会被误判为开放；不改变几何。
 6. **碰撞体自相交**：`python-fcl` 不在环境内，`self_intersections` 报告为空，按计划该项只报告、不参与门禁。
 7. **大网格闭合检查**：以下参考资产的视觉网格 >20 MB，导出时跳过修复，validate 记录 `closure_check_skipped`（只报告），未做闭合验证：aud_adjustable_loudspeaker-ddf8e3b3c2--00001/speaker_head, aud_adjustable_loudspeaker-ddf8e3b3c2--00005/speaker_assembly, aud_digital_piano-7e7ac65845--00001/fixed, aud_stationary_powered_speaker_rigid_controls-5127652201--00004/housing, fur_pivot_mounted_sand_art-8aaa2272cb--00003/rotating_chamber。
-8. **独立审查**：三次委派的 code-reviewer agent 挂起后，p2s_design 直接审查了门禁逻辑四文件（validate.py、joint_sweep.py、steady_state.py、mjcf_export.py），发现并已修复：单关节扫描漏检固定连接的随动子树、collider_fallback 未进入 report.json、碰撞摩擦未按材质写入、fixed 关节的closure_gap、大网格跳检数量；新增负向回归 `n7_arm_pad`。
+8. **独立审查**：三次委派的 code-reviewer agent 挂起后，p2s_design 直接审查了门禁逻辑四文件（validate.py、joint_sweep.py、steady_state.py、mjcf_export.py），发现并已修复：单关节扫描漏检固定连接的随动子树、collider_fallback 未进入 report.json、碰撞摩擦未按材质写入、fixed 关节的closure_gap、大网格跳检数量；新增负向回归 `n7_arm_pad`。`p2s_design` 已对 `cce6e92` 最终确认结项，无遗留必须修改项。
 
 ## 未解决的问题
 
