@@ -39,12 +39,12 @@ def _run_render(request: dict[str, Any], out_dir: Path, timeout: float,
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               timeout=timeout, cwd=str(cwd) if cwd else None)
     else:
-        repo_root = Path(__file__).resolve().parents[3]
+        src_p2s = Path(__file__).resolve().parents[2]
         name = f"p2s-render-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         cmd = ["docker", "run", "--rm", "--name", name, "--network", "none",
                "--user", f"{os.getuid()}:{os.getgid()}",
                "-e", "HOME=/tmp", "-e", "PYTHONPATH=/opt/p2s/src",
-               "-v", f"{repo_root / 'src' / 'p2s'}:/opt/p2s/src/p2s:ro",
+               "-v", f"{src_p2s}:/opt/p2s/src/p2s:ro",
                "-v", f"{out_dir}:{out_dir}",
                "-v", "/mnt/E:/mnt/E",
                "p2s-blender:4.2.9", "/opt/blender/blender", "--background",
