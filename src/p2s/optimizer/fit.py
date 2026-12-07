@@ -255,7 +255,7 @@ def _adam(program, bounds, initial_unit, pose_unit, cameras, targets,
                 raw.data.copy_(prev_raw)
                 pose_raw.data.copy_(prev_pose)
                 continue
-        value = float(loss)
+        value = float(loss.detach())
         if value < best_loss:
             best_loss = value
             with torch.no_grad():

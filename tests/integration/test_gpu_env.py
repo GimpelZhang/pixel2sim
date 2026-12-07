@@ -70,6 +70,21 @@ def test_silhouette_gradient_points_toward_larger_width():
     assert float(width.grad) < 0, float(width.grad)
 
 
+def test_perspective_camera_renders_the_object():
+    from p2s.eval_benchmark.p2.cameras import cameras_for_bbox
+
+    program = TwinProgram(BOX)
+    scene = program.evaluate({"W": torch.tensor(0.20, dtype=torch.float32,
+                                                device="cuda")},
+                             object_rpy=(0.0, 0.0, 0.1))
+    cameras = cameras_for_bbox([-0.1, -0.1, 0.0], [0.1, 0.1, 0.1], resolution=256)
+    out = rasterize(scene, cameras["views"], resolution=256)
+    assert float(out.alpha.sum()) > 100
+    inside = out.alpha[..., 0] > 0.5
+    assert bool(inside.any())
+    assert torch.isfinite(out.depth[..., 0][inside]).all()
+
+
 def test_depth_loss_is_zero_at_truth_and_positive_off():
     program = TwinProgram(BOX)
     scene = program.evaluate({"W": torch.tensor(0.20, dtype=torch.float32,
