@@ -26,6 +26,7 @@ gradient:
   steps: 300
   learning_rate: 0.02
   line_search: false
+  cosine: true
 admission:
   min_mean_iou_gain: 0.002
   max_worst_view_drop: 0.02

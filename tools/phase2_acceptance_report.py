@@ -129,8 +129,12 @@ def main() -> int:
                "`depth/<view>.npy`（米，相机 z），`cameras.json` 为 OpenCV K/T。",
                "",
                "## 不可识别常量", "",
-               "`identifiable=false` 的常量保持初值、不计入找回率分母；Phase 3 不要用它们作为"
-               "可恢复的几何自由度。",
+               "`identifiable=false` 的常量（10% 扰动对平均 IoU 或深度损失的影响都 <0.01）"
+               "保持的是扰动后的初值，不是正确值；它们不计入参数找回率的分母，但拟合结果"
+               "在这些常量上可能与正确值相差很大（B5 实测 z_floor 98%、hole_half 76%、"
+               "knob_r/h 28/34%、radius 27%）。它们同样无法从图像中确定，Phase 3 需要由 "
+               "Agent 用其他方式给出（结构先验、人工指定或交互确认），不要当作可恢复的"
+               "几何自由度。",
                "",
                "## 实测耗时", ""]
     for summary, label in ((dev_gt, "dev_gt"), (test_gt, "test_gt")):
