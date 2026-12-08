@@ -29,6 +29,7 @@ def main() -> int:
     parser.add_argument("--subdir", default="",
                         help="e.g. 'evidence' for the official evidence layout")
     parser.add_argument("--objects", nargs="*", required=True)
+    parser.add_argument("--out", default="runs/phase2/b4_variants.json")
     args = parser.parse_args()
     root = Path(args.root) / "benchmark_p2"
     rows = []
@@ -51,7 +52,7 @@ def main() -> int:
             row[key] = round(float(np.mean(vals)), 4) if vals else None
         rows.append(row)
         print(json.dumps(row), flush=True)
-    out = Path("runs/phase2") / "b4_variants.json"
+    out = Path(args.out)
     out.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {out}")
     return 0
