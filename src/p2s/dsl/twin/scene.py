@@ -58,6 +58,7 @@ def _read_source(program: str | Path) -> tuple[str, str]:
 
 
 _CODE_CACHE: dict[int, Any] = {}
+_NAMESPACES: dict[tuple, dict[str, Any]] = {}
 
 
 def _compiled(source: str, filename: str):
@@ -77,7 +78,12 @@ def run_program(program: str | Path,
     Program files end with ``p.build()``; the spec is the namespace's ``p``.
     """
     source, filename = _read_source(program)
-    namespace: dict[str, Any] = {"__name__": "p2s_program", "__file__": filename}
+    # Reuse one namespace per program so module-level caches in authored
+    # programs survive repeated fit evaluations (the top-level code still
+    # re-runs and rebinds its names).
+    namespace = _NAMESPACES.setdefault(
+        (filename, id(_compiled(source, filename))),
+        {"__name__": "p2s_program", "__file__": filename})
     inserted = False
     if filename != "<program>":
         parent = str(Path(filename).resolve().parent)
