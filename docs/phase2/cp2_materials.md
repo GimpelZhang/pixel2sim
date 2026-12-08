@@ -20,9 +20,11 @@ B6 中 4 个物体超过 30 s：`bottle_warmer` 47.3 s、`lantern` 45.9 s、`eye
 2. kernel 侧：编译缓存、按坐标列堆叠、标量→张量转换缓存、`_ring_area` 单次
    回读、loft 顶盖缓存、程序命名空间复用（提交 `fbc54c7`、`2ca8a1d`、`7f5cbf8`、
    `ca55e41`）；
-3. 评估从 0.44 s/次降到稳定 **~226 ms/次**；目标 ≤30 ms/次还需程序内标量缓存
-   跨评估保活（`_PROFILE_CACHE = globals().setdefault(...)`，最小改动）与后续的
-   拓扑 trace + 顶点批量重算。
+3. 程序侧标量缓存跨评估保活后，bottle_warmer 单次评估 **28 ms**；4 个超时物体
+   完整流程（frozen，含 Adam）：bottle_warmer **29.3 s** ✅、eyelash_comb **29.7 s** ✅、
+   lantern 35.8 s、back_scrubber 34.6 s（2/4 达标）。
+4. lantern/scrubber 仍超 30 s，后续批量评估工作单元（拓扑 trace + 顶点批量重算）
+   完成后重测；B5/B6 重跑排在其后。
 
 ## 2. 诊断：90% 是未收敛，不是可识别性
 

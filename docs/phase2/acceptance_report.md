@@ -9,7 +9,7 @@
 | B5 | 开发集参数找回 | **未通过** | `runs/phase2/dev_gt/summary.json` |
 | B6 | 基准集参数找回 | **未通过** | `runs/phase2/test_gt/summary.json` |
 | B7 | 准入规则 | **通过** | `runs/phase2/b7.json` |
-| B8 | 可复现性 | 待运行 | `runs/phase2/reproducibility.json` |
+| B8 | 可复现性 | **未通过** | `runs/phase2/reproducibility.json` |
 | B9 | 感知证据拟合（只记录） | 记录 | `runs/phase2/test_perceived/summary.json` |
 
 ## 运行汇总
