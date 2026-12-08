@@ -71,5 +71,13 @@ def calibrate(root: str | Path, config: str | Path,
                      f"{'yes' if row['ok'] else 'no'} |")
     lines += ["", f"frozen config written: {frozen if all_ok else 'no'}", ""]
     doc.write_text("\n".join(lines), encoding="utf-8")
+    summary = {"ok": sum(1 for row in rows if row["ok"]), "total": len(rows),
+               "all_ok": all_ok,
+               "frozen": str(frozen) if all_ok else None,
+               "rows": rows}
+    summary_path = Path("runs/phase2/calibration.json")
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n",
+                            encoding="utf-8")
     return {"rows": rows, "all_ok": all_ok, "frozen": str(frozen) if all_ok else None,
-            "doc": str(doc)}
+            "doc": str(doc), "summary": str(summary_path)}
