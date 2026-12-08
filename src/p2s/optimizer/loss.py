@@ -30,6 +30,11 @@ def silhouette_loss(alpha: torch.Tensor, target: torch.Tensor,
     """Soft IoU plus class-balanced BCE on the whole-object silhouette."""
     a = alpha.clamp(eps, 1.0 - eps).squeeze(-1)
     t = target.to(a.dtype)
+    # A single scene gives (C,H,W) while targets are always (B,C,H,W); without
+    # this the product broadcasts to (1,C,H,W) and the reduction below turns
+    # into a per-column IoU over the width axis.
+    if a.dim() == 3 and t.dim() == 4 and t.shape[0] == 1:
+        t = t[0]
     dims = _reduce_dims(a)
     inter = (a * t).sum(dim=dims)
     union = (a + t - a * t).sum(dim=dims).clamp_min(eps)
@@ -50,6 +55,9 @@ def depth_loss(pred: torch.Tensor, target: torch.Tensor, valid: torch.Tensor,
     the prediction cannot reduce this term (p2s_design, 2026-12-08).
     """
     p = pred.squeeze(-1)
+    if p.dim() == 3 and target.dim() == 4 and target.shape[0] == 1:
+        target = target[0]
+        valid = valid[0]
     mask = valid & (target > 0)
     if coverage is not None:
         cov = coverage
@@ -70,47 +78,39 @@ def depth_loss(pred: torch.Tensor, target: torch.Tensor, valid: torch.Tensor,
     return torch.stack(per_batch)
 
 
-def _boundary(mask: torch.Tensor) -> torch.Tensor:
-    shape = mask.shape
-    flat = mask.reshape(-1, 1, shape[-2], shape[-1])
-    dilated = F.max_pool2d(flat, 3, stride=1, padding=1)
-    return (dilated - flat).clamp_min(0).reshape(shape)
-
-
-def _boundary_band(mask: torch.Tensor, width: int = 5) -> torch.Tensor:
-    """Dilate a boundary into a band so one-pixel antialias offsets are free."""
-    boundary = _boundary(mask)
-    shape = boundary.shape
-    flat = boundary.reshape(-1, 1, shape[-2], shape[-1])
-    band = F.max_pool2d(flat, width, stride=1, padding=width // 2)
-    return band.reshape(shape)
-
-
 def part_boundary_loss(pred_masks: torch.Tensor, target_masks: torch.Tensor,
                        valid: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
-    """Boundary BCE over valid Link masks.
+    """Per-Link soft IoU + class-balanced BCE, averaged over valid Links.
 
-    pred_masks: (C, L, H, W) soft [0,1]; target_masks: (C, L, H, W) bool;
-    valid: (C, L) bool (a missing target part mask disables that term).
+    p2s_design (CP2): the boundary-band BCE had a 0.12-0.38 floor at the true
+    parameters and 3-6 at nearby fits, so it dominated the total loss and
+    pulled the optimizer away from the truth.  A Link's boundary is already
+    implicit in its mask, and this silhouette-style form is smooth and ~0 at
+    truth, the same form as the whole-object term.
+
+    pred_masks: (C, L, H, W) or (B, C, L, H, W) soft [0,1];
+    target_masks: same shape, bool; valid: (C, L) or (B, C, L) bool (a missing
+    target part mask disables that Link in that view).
     """
-    pred_b = _boundary_band(pred_masks)
-    target_b = _boundary_band(target_masks.to(pred_masks.dtype))
-    weight = valid.to(pred_masks.dtype)[..., None, None]
-    if weight.sum() == 0:
+    target = target_masks.to(pred_masks.dtype)
+    if pred_masks.dim() == 4 and target.dim() == 5 and target.shape[0] == 1:
+        target = target[0]
+        if valid.dim() == 3:
+            valid = valid[0]
+    pred = pred_masks.clamp(eps, 1.0 - eps)
+    inter = (pred * target).sum(dim=(-2, -1))
+    union = (pred + target - pred * target).sum(dim=(-2, -1)).clamp_min(eps)
+    iou = 1.0 - inter / union
+    bce = _class_balanced_bce(pred, target, eps, (-2, -1))
+    per_link = iou + bce                       # (..., L)
+    weight = valid.to(pred_masks.dtype)
+    if float(weight.sum()) == 0.0:
         return pred_masks.sum() * 0.0
-    bce_map = F.binary_cross_entropy(pred_b.clamp(eps, 1 - eps), target_b,
-                                     reduction="none")
-    pos = (target_b > 0.5).to(bce_map.dtype)
-    neg = 1.0 - pos
-    if pred_masks.dim() == 5:  # (B,C,L,H,W)
-        dims = tuple(range(1, bce_map.dim()))
-    else:
-        dims = tuple(range(0, bce_map.dim() - 2)) or (0,)
-    pos_w = (pos * weight).sum(dim=dims).clamp_min(1.0)
-    neg_w = (neg * weight).sum(dim=dims).clamp_min(1.0)
-    pos_loss = (bce_map * pos * weight).sum(dim=dims) / pos_w
-    neg_loss = (bce_map * neg * weight).sum(dim=dims) / neg_w
-    return 0.5 * (pos_loss + neg_loss)
+    per_entry = ((per_link * weight).sum(dim=-1)
+                 / weight.sum(dim=-1).clamp_min(1.0))
+    if pred_masks.dim() == 5:                  # (B,C,L,H,W) -> (B,)
+        return per_entry.mean(dim=-1)
+    return per_entry.mean()
 
 
 def compute_losses(output: RasterOutput, targets: dict[str, Any],

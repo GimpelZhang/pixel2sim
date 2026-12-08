@@ -175,17 +175,20 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
             unit[idx] = (phys - b.lo) / b.width if b.width > 1e-12 else 0.0
         return unit
 
-    _loss0, iou0 = _evaluate_batch(
+    loss0, iou0 = _evaluate_batch(
         program, bounds, [initial_unit], pose_unit[None], cameras, targets,
         resolution, config, base_scene, device)
-    best_iou = (float(iou0[0]), initial_unit.clone(), pose_unit.clone())
+    # p2s_design (CP2): rank by total loss once the loss-minimum test passes.
+    # The total loss carries depth and part information that mean IoU lacks.
+    best = (float(loss0[0]), initial_unit.clone(), pose_unit.clone(),
+            float(iou0[0]))
 
-    def note_iou(ious, units, poses):
-        nonlocal best_iou
-        for j in range(len(ious)):
-            if float(ious[j]) > best_iou[0]:
-                best_iou = (float(ious[j]), units[j].clone(),
-                            poses[j].detach().clone())
+    def note_best(losses, ious, units, poses):
+        nonlocal best
+        for j in range(len(losses)):
+            if float(losses[j]) < best[0]:
+                best = (float(losses[j]), units[j].clone(),
+                        poses[j].detach().clone(), float(ious[j]))
 
     # Stage 1: pose only, starting from the (possibly perturbed) initial pose.
     mean = pose_unit.detach().cpu().numpy().astype(float)
@@ -201,8 +204,8 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
         losses, ious = _evaluate_batch(program, bounds, units, pose_t, cameras,
                                        targets, resolution, config, base_scene,
                                        device)
-        note_iou(ious, units, pose_t)
-        order = torch.argsort(ious, descending=True)
+        note_best(losses, ious, units, pose_t)
+        order = torch.argsort(losses)
         elites = samples[order[:keep].cpu().numpy()]
         mean = elites.mean(axis=0)
         std = elites.std(axis=0) + 1e-3
@@ -210,7 +213,7 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
     # Stage 2: pose + identifiable constants.
     if search_names:
         dim = 5 + len(search_names)
-        mean_full = np.concatenate([best_iou[2].cpu().numpy(),
+        mean_full = np.concatenate([best[2].cpu().numpy(),
                                     np.asarray(init_units)])
         std_full = np.concatenate([np.full(5, 0.1), np.full(len(search_names), 0.25)])
         generations = max(0, int(cfg["generations"]) - 1)
@@ -227,26 +230,27 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
             losses, ious = _evaluate_batch(program, bounds, units, pose_t,
                                            cameras, targets, resolution, config,
                                            base_scene, device)
-            note_iou(ious, units, pose_t)
-            order = torch.argsort(ious, descending=True)
+            note_best(losses, ious, units, pose_t)
+            order = torch.argsort(losses)
             elites = samples[order[:keep].cpu().numpy()]
             mean_full = elites.mean(axis=0)
             std_full = elites.std(axis=0) + 1e-3
-    return best_iou
+    return best
 
 
-def _adam(program, bounds, initial_unit, pose_unit, start_iou, cameras, targets,
-          resolution, config, base_scene, deadline, device):
+def _adam(program, bounds, initial_unit, pose_unit, start_loss, start_iou,
+          cameras, targets, resolution, config, base_scene, deadline, device):
     """Projected Adam on normalized (theta-lo)/(hi-lo) coordinates.
 
     Stage 1 optimizes the pose only; stage 2 adds the constants.  Direct
     normalized coordinates avoid the slow sigmoid tails (p2s_design).
+    The returned state is the lowest-loss one; IoU is tracked for reporting.
     """
     cfg = config["gradient"]
     unit = initial_unit.detach().clone().to(device).requires_grad_(True)
     pose = pose_unit.detach().clone().to(device).requires_grad_(True)
     lr = float(cfg["learning_rate"])
-    best_loss = float("inf")
+    best_loss = float(start_loss)
     best = (unit.detach().clone(), pose.detach().clone())
     best_iou = (float(start_iou), unit.detach().clone(), pose.detach().clone())
     max_edge = float(config["admission"]["max_edge_growth_ratio"])
@@ -262,7 +266,6 @@ def _adam(program, bounds, initial_unit, pose_unit, start_iou, cameras, targets,
         pose.requires_grad_(True)
         params = [pose] if phase == "pose" else [unit, pose]
         opt = torch.optim.Adam(params, lr=lr)
-        recent_iou: list[float] = []
         for _step in range(n_steps):
             if time.monotonic() > deadline:
                 break
@@ -272,6 +275,10 @@ def _adam(program, bounds, initial_unit, pose_unit, start_iou, cameras, targets,
             out = rasterize([scene], cameras, resolution, device=device)
             loss = compute_losses(out, target_batch, config)["total"].mean()
             with torch.no_grad():
+                value = float(loss.detach())
+                if value < best_loss:
+                    best_loss = value
+                    best = (u.detach().clone(), p.detach().clone())
                 pred = out.alpha[0, :, :, :, 0] > 0.5
                 tgt = target_batch["object_mask"][0] > 0.5
                 inter = (pred & tgt).sum(dim=(1, 2)).float()
@@ -280,10 +287,6 @@ def _adam(program, bounds, initial_unit, pose_unit, start_iou, cameras, targets,
                 if step_iou > best_iou[0]:
                     best_iou = (step_iou, unit.detach().clone(),
                                 pose.detach().clone())
-                recent_iou.append(step_iou)
-                if (len(recent_iou) >= 20
-                        and abs(recent_iou[-1] - recent_iou[-20]) < 1e-4):
-                    break
             opt.zero_grad()
             loss.backward()
             prev_unit = unit.detach().clone()
@@ -299,10 +302,6 @@ def _adam(program, bounds, initial_unit, pose_unit, start_iou, cameras, targets,
                     unit.copy_(prev_unit)
                     pose.copy_(prev_pose)
                     continue
-            value = float(loss.detach())
-            if value < best_loss:
-                best_loss = value
-                best = (unit.detach().clone(), pose.detach().clone())
     return best_loss, best, best_iou
 
 
@@ -362,6 +361,8 @@ def _admit(before, after, raw_edge, normalized_edge, values, bounds, rpy, xyz,
             reasons.append(f"param_out_of_bounds:{name}")
     return len(reasons) == 0, reasons, {"mean_before": mean_before,
                                         "mean_after": mean_after,
+                                        "iou_before": [float(v) for v in before],
+                                        "iou_after": [float(v) for v in after],
                                         "edge_raw": raw_edge,
                                         "edge_normalized": normalized_edge}
 
@@ -394,7 +395,11 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
 
     get_context(device)
     start = time.monotonic()
-    deadline = start + float(max_seconds)
+    # The final score-resolution pass and admission take a few seconds; keep
+    # them inside --max-seconds instead of overrunning it.
+    reserve = float(config.get("time_reserve_s", 4.0))
+    deadline = start + float(max_seconds) - reserve
+    timings: dict[str, float] = {}
     rng = np.random.default_rng(seed)
     torch.manual_seed(seed)
 
@@ -416,18 +421,22 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         float(config["identifiability"]["step_fraction"]), device)
     search_names = [name for name, info in identifiability.items()
                     if info["identifiable"]]
+    timings["identifiability_s"] = round(time.monotonic() - start, 3)
 
-    cem_iou = _cem(
+    cem_loss, cem_unit, cem_pose, cem_iou = _cem(
         program, bounds, search_names, search_ranges, pose_unit, initial_unit,
         cameras["views"], targets, search_res, config, base_scene, rng,
         deadline, device)
-    best_iou_value, best_unit, best_pose = cem_iou
-    grad_loss, _loss_state, adam_iou = _adam(
-        program, bounds, best_unit, best_pose, best_iou_value,
+    timings["cem_s"] = round(time.monotonic() - start
+                             - timings["identifiability_s"], 3)
+    grad_loss, grad_state, adam_iou = _adam(
+        program, bounds, cem_unit, cem_pose, cem_loss, cem_iou,
         cameras["views"], targets, search_res, config, base_scene, deadline,
         device)
-    if adam_iou[0] >= best_iou_value:
-        best_unit, best_pose = adam_iou[1], adam_iou[2]
+    best_unit, best_pose = grad_state
+    timings["adam_s"] = round(time.monotonic() - start
+                              - timings["identifiability_s"]
+                              - timings["cem_s"], 3)
     # Per-constant line search (paper A.3.3 one-direction-at-a-time idea).
     # Opt-in: on the dev set it improved silhouettes but reduced exact
     # parameter recovery (3/20 -> 1/20), so it is off by default.
@@ -498,6 +507,9 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         "rejection_reasons": reasons,
         "admission": diag,
         "search_loss": grad_loss,
+        "cem_loss": cem_loss,
+        "adam_best_mean_iou": adam_iou[0],
+        "timings": timings,
     }
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)

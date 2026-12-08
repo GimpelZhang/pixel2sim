@@ -1,4 +1,4 @@
-"""P9 perturbation: constants x (1+u), u in [-0.2, 0.2]; pose +10 degrees."""
+"""P9 perturbation: constants x (1+u); pose rotated by `pose_deg`."""
 
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ from p2s.optimizer.params import bounds_for
 
 def perturb(program_path: str | Path, seed: int,
             base_values: Mapping[str, float] | None = None,
-            base_pose: Mapping[str, Any] | None = None
+            base_pose: Mapping[str, Any] | None = None,
+            magnitude: float = 0.2, pose_deg: float = 10.0
             ) -> dict[str, Any]:
     from p2s.dsl.twin.scene import run_program
 
@@ -27,14 +28,14 @@ def perturb(program_path: str | Path, seed: int,
     for name, meta in spec.params.items():
         b = bounds_for(name, meta)
         bounds[name] = [b.lo, b.hi]
-        u = float(rng.uniform(-0.2, 0.2))
+        u = float(rng.uniform(-magnitude, magnitude))
         value = float(values.get(name, b.initial)) * (1.0 + u)
         perturbed[name] = min(max(value, b.lo), b.hi)
 
     pose = dict(base_pose or {"rpy": [0.0, 0.0, 0.0], "xyz": [0.0, 0.0, 0.0]})
     axis = rng.normal(size=3)
     axis /= max(np.linalg.norm(axis), 1e-12)
-    angle = math.radians(10.0)
+    angle = math.radians(pose_deg)
     from scipy.spatial.transform import Rotation
     base_rot = Rotation.from_euler("xyz", [float(v) for v in pose.get("rpy", (0, 0, 0))])
     rot = Rotation.from_rotvec(axis * angle) * base_rot
