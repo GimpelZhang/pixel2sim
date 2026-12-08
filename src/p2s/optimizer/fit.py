@@ -131,7 +131,14 @@ def _identifiability(program, bounds, initial_unit, pose_unit, cameras,
                 delta_iou[label] = 0.0
                 delta_depth[label] = 0.0
                 continue
-            scene = _make_scene(program, bounds, unit, pose_unit, device=device)
+            try:
+                scene = _make_scene(program, bounds, unit, pose_unit,
+                                    device=device)
+            except (ValueError, RuntimeError):
+                changed[label] = 0
+                delta_iou[label] = 0.0
+                delta_depth[label] = 0.0
+                continue
             out = rasterize([scene], cameras, resolution, device=device)
             changed[label] = _count_changed(base_alpha, out.alpha[0])
             delta_iou[label] = abs(_mean_iou(out, target_batch) - base_iou)
@@ -167,12 +174,16 @@ def _evaluate_batch(program, bounds, units, pose_unit, cameras, targets,
     scenes = []
     invalid = []
     for u, pose in zip(units, pose_unit):
-        scene = _make_scene(program, bounds, u, pose, device=device)
-        if scene.world_verts().shape[0] != base_n:
-            invalid.append(len(scenes))
+        index = len(scenes)
+        try:
+            scene = _make_scene(program, bounds, u, pose, device=device)
+            if scene.world_verts().shape[0] != base_n:
+                raise ValueError("candidate changed the topology")
+        except (ValueError, RuntimeError):
+            invalid.append(index)
             scenes.append(base_scene)
-        else:
-            scenes.append(scene)
+            continue
+        scenes.append(scene)
     out = rasterize(scenes, cameras, resolution, device=device)
     target_batch = resize_targets(targets, resolution, resolution,
                                   batch=len(units), device=device)
@@ -320,7 +331,12 @@ def _adam(program, bounds, initial_unit, pose_unit, start_loss, start_iou,
                 break
             u = unit.clamp(0.0, 1.0)
             p = pose.clamp(0.0, 1.0)
-            scene = _make_scene(program, bounds, u, p, device=device)
+            try:
+                scene = _make_scene(program, bounds, u, p, device=device)
+            except (ValueError, RuntimeError):
+                # A degenerate candidate (e.g. a section flipping its winding)
+                # is not reachable; hold the parameters for this step.
+                continue
             out = rasterize([scene], cameras, resolution, device=device)
             loss = compute_losses(out, target_batch, config)["total"].mean()
             with torch.no_grad():
