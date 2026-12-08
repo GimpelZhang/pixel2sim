@@ -43,7 +43,7 @@ def evaluate_state(program, bounds, unit, pose, cameras, targets, resolution,
     losses = compute_losses(out, target_batch, config)
     pred = [(out.alpha[0, i, :, :, 0] > 0.5).detach().cpu().numpy()
             for i in range(len(cameras))]
-    truth = [(target_batch["object_mask"][0, i] > 0.5).numpy()
+    truth = [(target_batch["object_mask"][0, i] > 0.5).cpu().numpy()
              for i in range(len(cameras))]
     framed, mean = framed_iou(pred, truth)
     return {"losses": {k: float(v.mean().detach()) for k, v in losses.items()},
