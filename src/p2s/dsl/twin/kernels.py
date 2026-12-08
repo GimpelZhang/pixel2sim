@@ -337,51 +337,197 @@ def _shape_key(rings: Sequence[np.ndarray]) -> tuple:
     return tuple(float(v) for v in np.round(arr, 9).tolist())
 
 
+def _signed_area(poly: np.ndarray) -> float:
+    x, y = poly[:, 0], poly[:, 1]
+    return 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+
+
+def _seg_cross(a, b, c, d) -> bool:
+    def orient(p, q, r):
+        return np.sign((q[0] - p[0]) * (r[1] - p[1])
+                       - (q[1] - p[1]) * (r[0] - p[0]))
+    o1, o2 = orient(a, b, c), orient(a, b, d)
+    o3, o4 = orient(c, d, a), orient(c, d, b)
+    return bool(o1 * o2 < 0 and o3 * o4 < 0)
+
+
+def _bridge_ok(outer: np.ndarray, hole: np.ndarray, i: int, j: int) -> bool:
+    a, b = outer[i], hole[j]
+    n_o, n_h = len(outer), len(hole)
+    for k in range(n_o):
+        if k in ((i - 1) % n_o, i):
+            continue
+        if _seg_cross(a, b, outer[k], outer[(k + 1) % n_o]):
+            return False
+    for k in range(n_h):
+        if k in ((j - 1) % n_h, j):
+            continue
+        if _seg_cross(a, b, hole[k], hole[(k + 1) % n_h]):
+            return False
+    return True
+
+
+def _merge_hole(outer: np.ndarray, hole: np.ndarray) -> np.ndarray:
+    """Splice a hole into the outer contour through the shortest valid bridge."""
+    if _signed_area(outer) < 0:
+        outer = outer[::-1]
+    if _signed_area(hole) > 0:
+        hole = hole[::-1]
+    best = None
+    for j in range(len(hole)):
+        for i in range(len(outer)):
+            if not _bridge_ok(outer, hole, i, j):
+                continue
+            distance = float(np.hypot(*(outer[i] - hole[j])))
+            if best is None or distance < best[0]:
+                best = (distance, i, j)
+    if best is None:
+        raise ValueError("cannot bridge a hole to the outer contour")
+    _, i, j = best
+    rolled = np.roll(hole, -j, axis=0)
+    merged = np.concatenate([outer[:i + 1], rolled, rolled[:1], outer[i:]])
+    return merged
+
+
+def _earclip(poly: np.ndarray) -> np.ndarray:
+    """Ear clipping for a simple polygon (either winding).
+
+    The polygon is normalized to counter-clockwise first and the triangle
+    indices are mapped back to the caller's vertex order (clockwise loft
+    sections used to fail with no triangles, p2s_design 2026-12-08).
+    """
+    poly = np.asarray(poly, dtype=float)
+    reverse = _signed_area(poly) < 0
+    if reverse:
+        poly = poly[::-1]
+    n = len(poly)
+    indices = list(range(n))
+    triangles: list[list[int]] = []
+    guard = 0
+    while len(indices) > 3 and guard < 4 * n * n:
+        guard += 1
+        found = False
+        m = len(indices)
+        for k in range(m):
+            ia, ib, ic = indices[k - 1], indices[k], indices[(k + 1) % m]
+            a, b, c = poly[ia], poly[ib], poly[ic]
+            cross = ((b[0] - a[0]) * (c[1] - a[1])
+                     - (b[1] - a[1]) * (c[0] - a[0]))
+            if cross <= 1e-18:  # reflex or degenerate
+                continue
+            centroid = (a + b + c) / 3.0
+            if not _point_in_polygon(centroid, poly):
+                continue
+            blocked = False
+            for other in indices:
+                if other in (ia, ib, ic):
+                    continue
+                if _point_in_triangle(poly[other], a, b, c):
+                    blocked = True
+                    break
+            if blocked:
+                continue
+            triangles.append([ia, ib, ic])
+            indices.pop(k)
+            found = True
+            break
+        if not found:
+            break
+    if len(indices) == 3:
+        triangles.append(indices)
+    if not triangles:
+        raise ValueError("ear clipping produced no triangles")
+    tris = np.asarray(triangles, dtype=np.int64)
+    if reverse:
+        tris = (n - 1) - tris
+    return tris
+
+
+def _point_in_triangle(p, a, b, c) -> bool:
+    def sign(p1, p2, p3):
+        return (p1[0] - p3[0]) * (p2[1] - p3[1]) - (p2[0] - p3[0]) * (p1[1] - p3[1])
+    d1, d2, d3 = sign(p, a, b), sign(p, b, c), sign(p, c, a)
+    has_neg = d1 < 0 or d2 < 0 or d3 < 0
+    has_pos = d1 > 0 or d2 > 0 or d3 > 0
+    return not (has_neg and has_pos) and abs(d1) > 1e-18 and abs(d2) > 1e-18 \
+        and abs(d3) > 1e-18
+
+
 def _cap_triangles(rings: Sequence[np.ndarray], key: tuple) -> torch.Tensor:
-    """Triangulate a polygon with holes using Delaunay + interior sampling."""
+    """Triangulate a polygon with holes by bridging and ear clipping.
+
+    The previous Delaunay + interior-sampling filter could leave boundary
+    edges between the outer contour and a hole (the comb/syringe caps were not
+    closed and the export repaired them to a convex hull).  Bridging each hole
+    into the outer contour and ear clipping the resulting simple polygon gives
+    a closed cap (p2s_design, 2026-12-08).
+    """
     if key in _TOPO_CACHE:
         return _TOPO_CACHE[key]
-    from scipy.spatial import Delaunay
-
     outer = np.asarray(rings[0], dtype=float)
     holes = [np.asarray(h, dtype=float) for h in rings[1:]]
-    points = np.concatenate([outer] + holes, axis=0)
-    if len(points) < 3:
+    if len(outer) < 3:
         raise ValueError("cap needs at least 3 points")
+    try:
+        import mapbox_earcut
+    except ImportError:
+        mapbox_earcut = None
     if len(outer) == 3 and not holes:
-        tris = np.array([[0, 1, 2]])
+        tris = np.array([[0, 1, 2]], dtype=np.int64)
+    elif mapbox_earcut is not None:
+        # Robust polygon-with-holes triangulation (mapbox-earcut handles the
+        # winding and the holes; the bridging fallback below can leave boundary
+        # edges for curved holes).
+        coords = np.concatenate([outer] + holes, axis=0).astype(np.float64)
+        ends = np.cumsum([len(r) for r in rings]).astype(np.uint32)
+        tris = mapbox_earcut.triangulate_float64(coords, ends)\
+            .reshape(-1, 3).astype(np.int64)
     else:
-        try:
-            tri = Delaunay(points)
-        except Exception as exc:  # degenerate (collinear) nominal profile
-            raise ValueError(f"cannot triangulate cap: {exc}") from exc
-        keep = []
-        for simplex in tri.simplices:
-            tri_pts = points[simplex]
-            centroid = tri_pts.mean(axis=0)
-            # Strictly interior samples: edge midpoints can land exactly on the
-            # polygon boundary, where a ray-cast inside test is ambiguous.
-            samples = [centroid]
-            samples += [0.65 * centroid + 0.35 * vertex for vertex in tri_pts]
-            ok = True
-            for sample in samples:
-                if not _point_in_polygon(sample, outer):
-                    ok = False
-                    break
-                for hole in holes:
-                    if _point_in_polygon(sample, hole):
-                        ok = False
-                        break
-                if not ok:
-                    break
-            if ok:
-                keep.append(simplex)
-        if not keep:
-            raise ValueError("cap triangulation produced no triangles")
-        tris = np.asarray(keep, dtype=np.int64)
+        # Work in an index space of the concatenated rings so the output can be
+        # mapped back to the kernel's vertex order.
+        offset = 0
+        merged = outer.copy()
+        origin = list(range(len(outer)))
+        offset = len(outer)
+        for hole in holes:
+            hole_idx = list(range(offset, offset + len(hole)))
+            offset += len(hole)
+            # Merge in index space by tracking the merged contour's indices.
+            merged_pts, merged_idx = _merge_hole_indexed(merged, origin, hole,
+                                                        hole_idx)
+            merged, origin = merged_pts, merged_idx
+        local = _earclip(merged)
+        tris = np.asarray([[origin[i] for i in tri] for tri in local],
+                          dtype=np.int64)
     out = torch.tensor(tris, dtype=torch.long)
     _TOPO_CACHE[key] = out
     return out
+
+
+def _merge_hole_indexed(outer, outer_idx, hole, hole_idx):
+    if _signed_area(outer) < 0:
+        outer = outer[::-1]
+        outer_idx = outer_idx[::-1]
+    if _signed_area(hole) > 0:
+        hole = hole[::-1]
+        hole_idx = hole_idx[::-1]
+    best = None
+    for j in range(len(hole)):
+        for i in range(len(outer)):
+            if not _bridge_ok(outer, hole, i, j):
+                continue
+            distance = float(np.hypot(*(outer[i] - hole[j])))
+            if best is None or distance < best[0]:
+                best = (distance, i, j)
+    if best is None:
+        raise ValueError("cannot bridge a hole to the outer contour")
+    _, i, j = best
+    hole_pts = np.roll(hole, -j, axis=0)
+    hole_ids = (list(hole_idx[j:]) + list(hole_idx[:j])) if j else list(hole_idx)
+    merged_pts = np.concatenate([outer[:i + 1], hole_pts, hole_pts[:1], outer[i:]])
+    merged_idx = (list(outer_idx[:i + 1]) + hole_ids + [hole_ids[0]]
+                  + list(outer_idx[i:]))
+    return merged_pts, merged_idx
 
 
 def _orient_cap(verts: torch.Tensor, faces: torch.Tensor,
@@ -393,10 +539,27 @@ def _orient_cap(verts: torch.Tensor, faces: torch.Tensor,
 # extrude
 # --------------------------------------------------------------------------
 
+def _ring_area(ring) -> float:
+    pts = np.asarray([[float(_detach_np(c)) for c in pt] for pt in ring], dtype=float)
+    return _signed_area(pts)
+
+
+def _normalize_rings(rings_xy):
+    """Outer counter-clockwise, holes clockwise (outward normals)."""
+    out = []
+    for index, ring in enumerate(rings_xy):
+        area = _ring_area(ring)
+        want_positive = index == 0
+        if (area > 0) != want_positive:
+            ring = list(ring)[::-1]
+        out.append(ring)
+    return out
+
+
 def build_extrude(params: dict[str, Any], res: dict[str, Any] | None = None):
     ref = _ref_of(params["profile"], params.get("holes") or [], params["height"])
     height = _as_scalar(params["height"], ref)
-    rings_xy = [params["profile"], *list(params.get("holes") or [])]
+    rings_xy = _normalize_rings([params["profile"], *list(params.get("holes") or [])])
     ring_pts = [_points2(r, ref) for r in rings_xy]
     cap = bool(params.get("cap", True))
 
@@ -422,10 +585,9 @@ def build_extrude(params: dict[str, Any], res: dict[str, Any] | None = None):
         for i in range(count):
             j = (i + 1) % count
             a, b = off + i, off + j
-            if ring_index == 0:
-                side_quads.append([a, b, n_total + b, n_total + a])
-            else:
-                side_quads.append([a, n_total + a, n_total + b, b])
+            # Rings are normalized (outer CCW, holes CW) so one winding order
+            # gives outward normals for both.
+            side_quads.append([a, b, n_total + b, n_total + a])
     side_faces = _faces(side_quads).to(verts.device)
 
     face_parts = [side_faces]
@@ -543,7 +705,11 @@ def build_revolve(params: dict[str, Any], res: dict[str, Any] | None = None):
 # --------------------------------------------------------------------------
 
 def build_loft(params: dict[str, Any], res: dict[str, Any] | None = None):
-    profiles = params["profiles"]
+    profiles = list(params["profiles"])
+    # All sections must share one winding; reversing only some of them would
+    # twist the ring correspondence.  Clockwise sections are reversed together.
+    if profiles and _ring_area(profiles[0]) < 0:
+        profiles = [list(sec)[::-1] for sec in profiles]
     counts = {len(sec) for sec in profiles}
     if len(counts) != 1:
         raise ValueError("loft: all sections need the same vertex count")

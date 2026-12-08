@@ -160,8 +160,19 @@ def _identifiability(program, bounds, initial_unit, pose_unit, cameras,
 
 def _evaluate_batch(program, bounds, units, pose_unit, cameras, targets,
                     resolution, config, base_scene, device):
-    scenes = [_make_scene(program, bounds, u, pose, device=device)
-              for u, pose in zip(units, pose_unit)]
+    # A value must never change the topology; a pathological candidate (e.g. a
+    # degenerate profile) can still change a builder's vertex count, so those
+    # slots reuse the base scene and are scored as inf.
+    base_n = base_scene.world_verts().shape[0]
+    scenes = []
+    invalid = []
+    for u, pose in zip(units, pose_unit):
+        scene = _make_scene(program, bounds, u, pose, device=device)
+        if scene.world_verts().shape[0] != base_n:
+            invalid.append(len(scenes))
+            scenes.append(base_scene)
+        else:
+            scenes.append(scene)
     out = rasterize(scenes, cameras, resolution, device=device)
     target_batch = resize_targets(targets, resolution, resolution,
                                   batch=len(units), device=device)
@@ -172,6 +183,8 @@ def _evaluate_batch(program, bounds, units, pose_unit, cameras, targets,
         _raw, norm = edge_growth(base_scene, scene)
         if not math.isfinite(norm) or norm > max_edge:
             values[i] = float("inf")
+    for i in invalid:
+        values[i] = float("inf")
     pred = out.alpha[..., 0] > 0.5
     tgt = target_batch["object_mask"] > 0.5
     dims = (1, 2, 3)

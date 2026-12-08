@@ -162,3 +162,38 @@ def test_gradients_are_finite_for_all_scalar_params():
         for key in keys:
             assert torch.isfinite(tensors[key].grad).all()
             assert tensors[key].grad.abs().sum() > 0
+
+
+def test_extrude_clockwise_outline_is_closed():
+    """A clockwise outer contour must still produce a closed, outward mesh."""
+    build = build_primitive("extrude")
+    ccw = [(-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)]
+    verts, faces = build({"profile": ccw[::-1], "height": 0.01})
+    _closed(verts, faces)
+
+
+def test_extrude_clockwise_outline_with_hole_is_closed():
+    build = build_primitive("extrude")
+    outer = [(-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)][::-1]
+    hole = [(-0.03, -0.03), (0.03, -0.03), (0.03, 0.03), (-0.03, 0.03)]
+    verts, faces = build({"profile": outer, "holes": [hole], "height": 0.01})
+    _closed(verts, faces)
+
+
+def test_extrude_curved_hole_is_closed():
+    """Curved outlines with a curved hole must triangulate without gaps."""
+    build = build_primitive("extrude")
+    outer = [(0.1 * math.cos(2 * math.pi * i / 24),
+              0.1 * math.sin(2 * math.pi * i / 24)) for i in range(24)]
+    hole = [(0.03 * math.cos(2 * math.pi * i / 16),
+             0.03 * math.sin(2 * math.pi * i / 16)) for i in range(16)]
+    verts, faces = build({"profile": outer, "holes": [hole], "height": 0.01})
+    _closed(verts, faces)
+
+
+def test_loft_clockwise_section_is_closed():
+    build = build_primitive("loft")
+    bottom = [(-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)][::-1]
+    top = [(-0.08, -0.08), (0.08, -0.08), (0.08, 0.08), (-0.08, 0.08)][::-1]
+    verts, faces = build({"profiles": [bottom, top], "z_positions": [0.0, 0.2]})
+    _closed(verts, faces)
