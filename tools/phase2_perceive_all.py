@@ -20,6 +20,8 @@ def main() -> int:
     parser.add_argument("--box-margin", type=float, default=1.0)
     parser.add_argument("--combined", action="store_true",
                         help="also save the text+box combined mask")
+    parser.add_argument("--union", action="store_true",
+                        help="also save the category+family+subfamily union mask")
     parser.add_argument("--out", default=None,
                         help="write evidence under this base dir instead of "
                              "the object's evidence/")
@@ -43,7 +45,8 @@ def main() -> int:
             result = perceive(directory, out_dir=out_dir, device=args.device,
                               confidence=args.confidence,
                               box_margin=args.box_margin,
-                              combined=args.combined)
+                              combined=args.combined,
+                              union_prompts=args.union)
             print(json.dumps({"object": row["object_id"],
                               "scales": result["scales"],
                               "missing": result["missing_part_masks"]}),

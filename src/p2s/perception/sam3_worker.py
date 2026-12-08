@@ -138,6 +138,26 @@ def main() -> int:
              out / name / "object.npy")
         save_combined(view.get("object_prompt"), view.get("box_prompt"),
                       out / name / "object_combined.npy")
+
+        union_prompts = view.get("union_prompts") or []
+        if union_prompts:
+            processor.reset_all_prompts(state)
+            union_masks = []
+            for prompt in union_prompts:
+                processor.reset_all_prompts(state)
+                with torch.autocast(device_type="cuda", dtype=torch.bfloat16,
+                                    enabled=device == "cuda"):
+                    state_out = processor.set_text_prompt(prompt=prompt, state=state)
+                mask, _score = _best_mask(state_out)
+                if mask is not None:
+                    union_masks.append(mask)
+            if union_masks:
+                union = np.logical_or.reduce(union_masks)
+                diagnostics[name]["object_union"] = {
+                    "prompts": list(union_prompts), "n_masks": len(union_masks)}
+                save(union, out / name / "object_union.npy")
+            else:
+                save(None, out / name / "object_union.npy")
         for link, prompt in (view.get("part_prompts") or {}).items():
             box = (view.get("part_boxes") or {}).get(link)
             save(run(prompt, box, f"part:{link}",

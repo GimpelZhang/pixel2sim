@@ -87,7 +87,8 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
              moge_checkpoint: str | Path | None = None,
              device: str = "cuda", confidence: float = 0.5,
              timeout: float = 1800.0, box_margin: float = 1.0,
-             combined: bool = False) -> dict[str, Any]:
+             combined: bool = False, union_prompts: bool = False
+             ) -> dict[str, Any]:
     source = Path(object_dir)
     out = Path(out_dir) if out_dir else source / "evidence"
     cameras = json.loads((source / "cameras.json").read_text(encoding="utf-8"))
@@ -104,6 +105,12 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
 
     category_name = meta.get("category_name") or meta.get("category") or \
         articulation.get("category", source.name)
+    prompt_list = [category_name]
+    if union_prompts:
+        for key in ("subfamily", "family"):
+            value = meta.get(key)
+            if value and value not in prompt_list:
+                prompt_list.append(value)
     link_boxes = _link_bboxes(source, articulation)
     object_bbox = articulation.get("bbox_object")
     if object_bbox:
@@ -139,6 +146,7 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
                                       margin=box_margin)
             if object_bbox else None,
             "combined": combined,
+            "union_prompts": prompt_list if union_prompts else None,
             "part_boxes": part_boxes,
         })
     moge_views = []
@@ -164,6 +172,7 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
                         for name in (v["name"] for v in sam_views)}
         text_masks = {}
         combined_masks = {}
+        union_masks = {}
         for view in sam_views:
             path = Path(sam_tmp) / view["name"] / "object_text.npy"
             if path.exists():
@@ -171,6 +180,9 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
             path = Path(sam_tmp) / view["name"] / "object_combined.npy"
             if path.exists():
                 combined_masks[view["name"]] = np.load(path).astype(bool)
+            path = Path(sam_tmp) / view["name"] / "object_union.npy"
+            if path.exists():
+                union_masks[view["name"]] = np.load(path).astype(bool)
         part_masks = {}
         for link in link_names:
             per_view = {}
@@ -223,9 +235,10 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
     }
     write_evidence(out, object_masks, part_masks, depths, raw_depths, meta_out,
                    text_masks=text_masks)
-    if combined_masks:
-        for view, mask in combined_masks.items():
-            path = out / "mask_combined" / f"{view}.npy"
+    for subdir, masks in (("mask_combined", combined_masks),
+                          ("mask_union", union_masks)):
+        for view, mask in masks.items():
+            path = out / subdir / f"{view}.npy"
             path.parent.mkdir(parents=True, exist_ok=True)
             np.save(path, mask)
     return {"object_dir": str(source), "evidence": str(out),

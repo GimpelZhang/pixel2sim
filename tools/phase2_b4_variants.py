@@ -38,12 +38,13 @@ def main() -> int:
         ev = Path(args.evidence_root) / object_id
         if args.subdir:
             ev = ev / args.subdir
-        values = {"final": [], "text": [], "combined": []}
+        values = {"final": [], "text": [], "combined": [], "union": []}
         for path in sorted(gt_dir.glob("*.png")):
             view = path.stem
             target = np.asarray(Image.open(path).convert("L")) > 127
             for key, sub in (("final", "mask"), ("text", "mask_text"),
-                             ("combined", "mask_combined")):
+                             ("combined", "mask_combined"),
+                             ("union", "mask_union")):
                 mask = _load(ev / sub / f"{view}.npy")
                 if mask is not None:
                     values[key].append(_iou(mask, target))
