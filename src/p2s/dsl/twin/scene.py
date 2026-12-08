@@ -57,6 +57,19 @@ def _read_source(program: str | Path) -> tuple[str, str]:
     return text, "<program>"
 
 
+_CODE_CACHE: dict[int, Any] = {}
+
+
+def _compiled(source: str, filename: str):
+    """Compile a program once; every fit evaluation re-executes it."""
+    key = hash((filename, source))
+    code = _CODE_CACHE.get(key)
+    if code is None:
+        code = compile(source, filename, "exec")
+        _CODE_CACHE[key] = code
+    return code
+
+
 def run_program(program: str | Path,
                 values: Mapping[str, Any] | None = None) -> AssetSpec:
     """Execute a program and return its spec.
@@ -73,7 +86,7 @@ def run_program(program: str | Path,
             inserted = True
     try:
         with parameter_values(values):
-            exec(compile(source, filename, "exec"), namespace)
+            exec(_compiled(source, filename), namespace)
     finally:
         if inserted:
             try:

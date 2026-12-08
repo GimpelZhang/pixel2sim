@@ -49,6 +49,9 @@ def _ref_of(*values: Any) -> tuple[torch.dtype, torch.device]:
 
 
 def _as_scalar(value: Any, ref: tuple[torch.dtype, torch.device]) -> torch.Tensor:
+    if (isinstance(value, torch.Tensor) and value.dtype == ref[0]
+            and value.device == ref[1]):
+        return value
     return torch.as_tensor(value, dtype=ref[0], device=ref[1])
 
 
