@@ -24,6 +24,16 @@ def main() -> int:
     parser.add_argument("--out", default="runs/phase2/b5_sensitivity_report.json")
     args = parser.parse_args()
     summary = json.loads(Path(args.summary).read_text(encoding="utf-8"))
+    root = Path("/mnt/E/pixel2sim/benchmark_p2")
+
+    def truth_values(name: str) -> dict[str, float]:
+        if summary.get("set") == "dev":
+            from p2s.dsl.twin.scene import run_program
+            spec = run_program(root / "dev" / name / "program.py", None)
+            return {k: float(v["value"]) for k, v in spec.params.items()}
+        theta = json.loads((root / name / "theta_star.json").read_text(
+            encoding="utf-8"))
+        return {k: float(v) for k, v in theta["parameters"].items()}
     sensitivity = {row["program"]: row["sensitivity"]
                    for row in json.loads(
                        Path(args.sensitivity).read_text(encoding="utf-8"))["rows"]}
@@ -42,9 +52,15 @@ def main() -> int:
                       for item in recovery["unrecovered"]}
             current.append(all(errors.get(p, 0.0) <= args.tolerance
                                for p in searched))
-            subset = [p for p in searched if p in strong]
-            proposed.append(all(errors.get(p, 0.0) <= args.tolerance
-                                for p in subset))
+            # Truth-based denominator: every constant the sensitivity table
+            # finds strong at the true parameters must be recovered, whether
+            # or not the fit happened to search it (p2s_design, CP2).
+            fit = json.loads(Path(seed["fit"]).read_text(encoding="utf-8"))
+            truth = truth_values(program["program"])
+            proposed.append(all(
+                abs(float(fit["parameters"][p]) - truth[p])
+                / max(abs(truth[p]), 1e-9) <= args.tolerance
+                for p in strong if p in truth))
         rows.append({"program": name,
                      "current_seeds_recovered": sum(current),
                      "proposed_seeds_recovered": sum(proposed),

@@ -298,6 +298,10 @@ def _adam(program, bounds, initial_unit, pose_unit, start_loss, start_iou,
         pose.requires_grad_(True)
         params = [pose] if phase == "pose" else [unit, pose]
         opt = torch.optim.Adam(params, lr=lr)
+        scheduler = (torch.optim.lr_scheduler.CosineAnnealingLR(
+            opt, T_max=max(n_steps, 1), eta_min=0.0)
+            if bool(cfg.get("cosine", False)) else None)
+        edge_every = max(1, int(cfg.get("edge_check_every", 1)))
         for _step in range(n_steps):
             if time.monotonic() > deadline:
                 break
@@ -324,9 +328,14 @@ def _adam(program, bounds, initial_unit, pose_unit, start_loss, start_iou,
             prev_unit = unit.detach().clone()
             prev_pose = pose.detach().clone()
             opt.step()
+            if scheduler is not None:
+                scheduler.step()
             with torch.no_grad():
                 unit.clamp_(0.0, 1.0)
                 pose.clamp_(0.0, 1.0)
+            if edge_every > 1 and (_step + 1) % edge_every != 0:
+                continue
+            with torch.no_grad():
                 scene_new = _make_scene(program, bounds, unit, pose,
                                         device=device)
                 _raw_edge, norm = edge_growth(base_scene, scene_new)
