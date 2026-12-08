@@ -36,3 +36,6 @@ p2s fit <run_dir> --evidence <dir> --out fit.json [--max-seconds 30] [--seed 0] 
   处理），与论文 A.3.3 的设定一致；不要用「常量决定几何结构元数」的写法（如用参数控制
   环数/截面数）。
 - **不可识别常量**：见上一节，必须由 Agent 用结构先验或人工方式给出。
+- **OBJ 导出**：物化导出用 `export_normals=False, export_uv=False`（只导几何），避免法线
+  导致顶点分裂、拓扑断裂；`mi.load_mesh` 先 `process=False` 读取、按面连通分量分壳、
+  再在壳内焊接。一个 Link 内的多个实体可以相接/共点，但每个实体必须各自闭合。

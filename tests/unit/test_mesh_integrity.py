@@ -112,3 +112,33 @@ def test_two_shells_are_never_merged() -> None:
     assert report.closed
     assert report.shells == 2  # links/shells are not merged
     assert not log.geometry_changed
+
+
+def _touching_boxes_tmp(tmp_path, offset):
+    a = trimesh.creation.box(extents=(1, 1, 1))
+    b = trimesh.creation.box(extents=(1, 1, 1))
+    b.apply_translation(offset)
+    combined = trimesh.util.concatenate([a, b])
+    path = tmp_path / "two_boxes.obj"
+    combined.export(path)
+    return path
+
+
+def test_touching_boxes_at_a_corner_are_closed(tmp_path) -> None:
+    """Two solids may share a point; each shell must still count as closed."""
+    path = _touching_boxes_tmp(tmp_path, (1.0, 1.0, 1.0))
+    mesh = mi.load_mesh(path)
+    report = mi.inspect(mesh)
+    assert report.closed and report.shells == 2 and report.boundary_edges == 0
+    repaired, log = mi.repair(mesh)
+    assert log.closed and not log.geometry_changed
+
+
+def test_touching_boxes_sharing_a_face_are_closed(tmp_path) -> None:
+    """Coplanar face contact must not be welded into a non-manifold junction."""
+    path = _touching_boxes_tmp(tmp_path, (1.0, 0.0, 0.0))
+    mesh = mi.load_mesh(path)
+    report = mi.inspect(mesh)
+    assert report.closed and report.shells == 2 and report.boundary_edges == 0
+    repaired, log = mi.repair(mesh)
+    assert log.closed and not log.geometry_changed

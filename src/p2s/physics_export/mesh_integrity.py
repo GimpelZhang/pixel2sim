@@ -445,32 +445,37 @@ def safe_convex_hull(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
 
 
 def _weld_within_components(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
-    """Weld coincident vertices, then split into face-connected components.
+    """Split into face-connected shells first, then weld inside each shell.
 
-    Touching shells are separate components and never share vertices, so the
-    closure test judges each shell instead of a non-manifold junction.
+    A Link may contain several solids that touch or share a point; each solid
+    must be closed on its own and they never share vertices.  Welding globally
+    merges coincident vertices across shells and manufactures non-manifold
+    junctions (p2s_design, 2026-12-08), so the split comes first.  The early
+    "already clean" shortcut was only safe for a single shell.
     """
     if len(mesh.faces) == 0:
         return mesh
-    mesh.merge_vertices(merge_norm=True, merge_tex=True)
-    faces = np.asarray(mesh.faces)
-    edge_two, _boundary, _nonmanifold, consistent = _edge_stats(faces)
-    if edge_two and consistent and _manifold_vertices(mesh)[0]:
-        # Already a clean union of closed shells; splitting would only copy
-        # millions of triangles for nothing.
-        return mesh
     parts = mesh.split(only_watertight=False, repair=False)
-    if len(parts) <= 1:
-        return mesh
-    offsets = np.cumsum([0] + [len(part.vertices) for part in parts])
-    vertices = np.vstack([np.asarray(part.vertices) for part in parts])
+    if not parts:
+        parts = [mesh]
+    welded = []
+    for part in parts:
+        part.merge_vertices()
+        welded.append(part)
+    if len(welded) == 1:
+        return welded[0]
+    offsets = np.cumsum([0] + [len(part.vertices) for part in welded[:-1]])
+    vertices = np.vstack([np.asarray(part.vertices) for part in welded])
     faces = np.vstack([np.asarray(part.faces) + offsets[i]
-                       for i, part in enumerate(parts)])
+                       for i, part in enumerate(welded)])
     return trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
 
 
 def load_mesh(path: str | Path, weld: bool = True) -> trimesh.Trimesh:
-    loaded = trimesh.load(path, force="mesh")
+    # process=False first: trimesh's default processing merges vertices
+    # globally, which fuses coincident points across separate solids before
+    # the per-shell weld can see them.
+    loaded = trimesh.load(path, force="mesh", process=False)
     if not isinstance(loaded, trimesh.Trimesh):
         raise ValueError(f"expected a mesh, got {type(loaded)} from {path}")
     # Drop texture/material visuals: repair and topology work need geometry
