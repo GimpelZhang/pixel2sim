@@ -197,3 +197,11 @@ def test_loft_clockwise_section_is_closed():
     top = [(-0.08, -0.08), (0.08, -0.08), (0.08, 0.08), (-0.08, 0.08)][::-1]
     verts, faces = build({"profiles": [bottom, top], "z_positions": [0.0, 0.2]})
     _closed(verts, faces)
+
+
+def test_loft_mixed_winding_is_rejected():
+    build = build_primitive("loft")
+    bottom = [(-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)]
+    top = [(-0.08, -0.08), (0.08, -0.08), (0.08, 0.08), (-0.08, 0.08)][::-1]
+    with pytest.raises(ValueError, match="same winding"):
+        build({"profiles": [bottom, top], "z_positions": [0.0, 0.2]})

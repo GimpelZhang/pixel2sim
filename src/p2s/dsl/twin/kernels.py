@@ -707,7 +707,13 @@ def build_revolve(params: dict[str, Any], res: dict[str, Any] | None = None):
 def build_loft(params: dict[str, Any], res: dict[str, Any] | None = None):
     profiles = list(params["profiles"])
     # All sections must share one winding; reversing only some of them would
-    # twist the ring correspondence.  Clockwise sections are reversed together.
+    # twist the ring correspondence, so mixed windings are rejected with a
+    # clear message and clockwise sections are reversed together.
+    signs = {_ring_area(sec) >= 0 for sec in profiles}
+    if len(signs) > 1:
+        raise ValueError(
+            "loft: all sections must use the same winding direction; reverse "
+            "the clockwise sections instead of mixing orientations")
     if profiles and _ring_area(profiles[0]) < 0:
         profiles = [list(sec)[::-1] for sec in profiles]
     counts = {len(sec) for sec in profiles}

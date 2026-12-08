@@ -112,7 +112,16 @@ def main() -> int:
               "`facebook/sam3/sam3.pt`。",
               "- B4：SAM3 掩码 IoU ≥0.90 与 MoGe 深度（视觉外壳尺度对齐后）≤10% 的物体数见 "
               "`runs/phase2/perception_eval.json`。",
-              "- P8：见 `docs/phase2/calibration.md`。", ""]
+              "- P8：见 `docs/phase2/calibration.md`。",
+              "- **行序修复（2026-12-08，提交 061d152）**：张量渲染输出此前是自下而上，"
+              "而 RGB、基准 GT、numpy 轮廓和深度数组都是自上而下；开发集 GT 恰好同向，"
+              "因此 B5 未受影响，但**修复前的基准集标定结果全部作废**（拟合是垂直镜像的）。"
+              "修复后 hamper twin-vs-GT 0.58→0.94；基准集标定以 p8-calib-v2 为准，"
+              "开发集 B5 的 gt14 结果对全局翻转不变、仍然有效。",
+              "- **拓扑守卫**：拟合只在固定拓扑内搜索（候选的顶点数与初始场景不一致时"
+              "记为不可行），与论文 A.3.3 的设定一致。",
+              "- **遗留问题**：带孔盖面优先用 mapbox-earcut；回退的桥接+耳切在少数形状上"
+              "仍可能留边界边（睫毛梳/注射器的 parity），30/30 parity 全绿后销项。", ""]
     (docs / "acceptance_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     handoff = ["# Phase 2 → Phase 3 交接", "",
