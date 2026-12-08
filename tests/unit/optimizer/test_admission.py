@@ -33,6 +33,26 @@ def test_rejects_when_target_equals_initial():
     assert not ok and "mean_iou_gain" in reasons
 
 
+def test_accepts_a_drop_in_a_non_worst_view():
+    """The worst view before is view 1; a 0.03 drop in view 0 is allowed."""
+    ok, reasons, _ = admit([0.90, 0.80, 0.90, 0.90],
+                           [0.87, 0.82, 0.92, 0.92])
+    assert ok and not reasons
+
+
+def test_rejects_when_the_worst_view_before_drops():
+    ok, reasons, _ = admit([0.90, 0.80, 0.90, 0.90],
+                           [0.93, 0.77, 0.93, 0.93])
+    assert not ok and "worst_view_drop" in reasons
+
+
+def test_accepts_the_bottle_20_percent_case():
+    """Real B5 numbers: view 2 drops 0.022, the worst view improves."""
+    ok, reasons, _ = admit([0.82, 0.765, 0.839, 0.765],
+                           [0.832, 0.821, 0.817, 0.811])
+    assert ok and not reasons
+
+
 def test_rejects_a_view_drop_over_five_points():
     ok, reasons, _ = admit(GOOD_BEFORE, [0.90, 0.90, 0.90, 0.70])
     assert not ok and "any_view_drop" in reasons

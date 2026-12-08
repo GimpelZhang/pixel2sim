@@ -347,9 +347,14 @@ def _admit(before, after, raw_edge, normalized_edge, values, bounds, rpy, xyz,
     mean_after = float(np.mean(after))
     if mean_after - mean_before < float(cfg["min_mean_iou_gain"]):
         reasons.append("mean_iou_gain")
-    drops = [a - b for a, b in zip(after, before)]
-    if min(drops) < -float(cfg["max_worst_view_drop"]):
+    # Paper A.3.4 uses two different quantities: the *worst view before* (the
+    # lowest-IoU view) may drop at most max_worst_view_drop, while the largest
+    # drop across all views may be at most max_any_view_drop (p2s_design).
+    worst_before = int(np.argmin(before))
+    if after[worst_before] - before[worst_before] < -float(
+            cfg["max_worst_view_drop"]):
         reasons.append("worst_view_drop")
+    drops = [a - b for a, b in zip(after, before)]
     if min(drops) < -float(cfg["max_any_view_drop"]):
         reasons.append("any_view_drop")
     if normalized_edge > float(cfg["max_edge_growth_ratio"]):
