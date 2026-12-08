@@ -16,4 +16,9 @@ tools/run.sh p2s benchmark run --set test --evidence perceived --seeds 0,1,2,3,4
     --out runs/phase2/test_perceived --config "$CONFIG"
 tools/run.sh python tools/phase2_reproducibility.py --config "$CONFIG"
 tools/run.sh python tools/phase2_perception_eval.py
+tools/run.sh python tools/phase2_check_orientation.py
+tools/run.sh python tools/phase2_b5_report.py --summary runs/phase2/dev_gt/summary.json \
+    --set dev --out docs/phase2/b5_report.md --label B5
+tools/run.sh python tools/phase2_b5_report.py --summary runs/phase2/test_gt/summary.json \
+    --set test --out docs/phase2/b6_report.md --label B6
 python3 tools/phase2_acceptance_report.py
