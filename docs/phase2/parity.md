@@ -98,3 +98,17 @@
 ## 检查范围
 
 本检查只比较同一光栅化流程中的张量端网格与物化 OBJ；不覆盖坐标系/轴转换、Blender 重新导入朝向。后者见 `scoring_checks.md` 的上限测试。
+
+## 渲染方向的约定与回归检查（2026-12-08）
+
+- 两条渲染路径（基准集 glTF、开发集 npz）最终都要求：**GT 掩码与 GT 深度的有效区域
+  逐像素一致**。`tools/phase2_check_orientation.py` 对 30 个基准物体和 20 个开发程序
+  的每个视角比较两者质心，容差 8 px；当前 **260/260 视角通过，0 个不一致**。
+- 中间实现：`render_entry._save_mask` 写出的 PNG 方向与 RGB 相反；基准路径在
+  `render_benchmark` 末尾调用 `_restore_mask_orientation` 翻回，开发路径不翻掩码、
+  只翻深度。两条路径的净结果一致（基准集 GT 掩码与 RGB 叠加图肉眼对齐；B4 的
+  SAM3（RGB 输入）对 GT 掩码中位 IoU 0.953 也证明这一点）。
+- 注意：不能用「RGB 背景色 vs 掩码内颜色」判断基准掩码方向——中性材质渲染出的颜色
+  与背景灰几乎相同（floss dispenser 实测掩码内中位色 153,156,156 vs 背景 149,149,149），
+  所以回归检查以深度有效区为准。
+- 单元测试：`tests/unit/p2/test_orientation.py`（`_restore_mask_orientation` 的翻转）。
