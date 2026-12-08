@@ -14,40 +14,41 @@
 
 ## 运行汇总
 
-- dev_gt（B5）: 17/20 程序达标；Framed IoU 达标 20；参数找回达标 17；用时中位数 23.5195 s，最大 28.016 s
-- test_gt（B6）: 6/30 程序达标；Framed IoU 达标 16；参数找回达标 6；用时中位数 27.607 s，最大 47.288 s
+- dev_gt（B5）: 17/20 程序达标；Framed IoU 达标 20；参数找回达标 17；用时中位数 21.0305 s，最大 24.953 s
+- test_gt（B6）: 5/30 程序达标；Framed IoU 达标 19；参数找回达标 5；用时中位数 27.5345 s，最大 29.19 s
 - test_perceived（B9）: _待运行_
 - calibration: 29 个物体达到 P8 阈值；frozen=None
 
 ## 未达标程序
 
-- dev_gt/bowl_revolve: IoU_all=True, param_recovered=3, max_duration=22.398 s
-- dev_gt/laptop: IoU_all=True, param_recovered=3, max_duration=23.197 s
-- dev_gt/piston: IoU_all=True, param_recovered=3, max_duration=26.155 s
-- test_gt/aud_adjustable_loudspeaker-ddf8e3b3c2--00001: IoU_all=True, param_recovered=3, max_duration=27.673 s
-- test_gt/aud_adjustable_loudspeaker-ddf8e3b3c2--00005: IoU_all=True, param_recovered=1, max_duration=27.587 s
-- test_gt/bath_adjustable_grooming_mirror-4fa48b8a51--00004: IoU_all=False, param_recovered=2, max_duration=28.997 s
-- test_gt/bath_articulated_back_scrubber-569842aeea--00005: IoU_all=False, param_recovered=0, max_duration=30.07 s
-- test_gt/bath_floss_dispenser-1f809f8aab--00006: IoU_all=True, param_recovered=2, max_duration=29.051 s
-- test_gt/bath_heated_eyelash_comb-51d03edfca--00003: IoU_all=False, param_recovered=1, max_duration=30.215 s
-- test_gt/ce_convertible_laptop-cec49fe665--00006: IoU_all=True, param_recovered=2, max_duration=27.626 s
-- test_gt/ce_indoor_intercom_station-39fbef6daf--00014: IoU_all=True, param_recovered=1, max_duration=27.687 s
-- test_gt/ce_tv_set_top_box_rigid_controls-00da53b610--00003: IoU_all=True, param_recovered=2, max_duration=27.635 s
-- test_gt/fur_folding_table-0366e4df06--00007: IoU_all=False, param_recovered=3, max_duration=27.745 s
-- test_gt/fur_pedestal_stool-33352e7f20--00005: IoU_all=True, param_recovered=2, max_duration=27.797 s
-- test_gt/fur_pivot_mounted_sand_art-8aaa2272cb--00003: IoU_all=False, param_recovered=2, max_duration=29.057 s
-- test_gt/garden_folding_pruning_saw-03ab72620e--00006: IoU_all=False, param_recovered=2, max_duration=27.747 s
-- test_gt/hh_ceiling_fan-3182f38ad0--00003: IoU_all=False, param_recovered=1, max_duration=27.678 s
-- test_gt/hh_drying_support_clip-862d90469e--00001: IoU_all=False, param_recovered=1, max_duration=28.921 s
-- test_gt/hh_folding_laundry_hamper-ed38261b22--00005: IoU_all=False, param_recovered=0, max_duration=29.053 s
-- test_gt/ind_adjustable_wrench-223d2c9d47--00001: IoU_all=False, param_recovered=1, max_duration=27.629 s
-- test_gt/kit_baby_bottle_warmer-bb1dc30c54--00002: IoU_all=True, param_recovered=0, max_duration=47.288 s
-- test_gt/lighting_articulated_portable_lantern-771667c390--00001: IoU_all=False, param_recovered=0, max_duration=45.914 s
-- test_gt/med_manual_injection_syringe-ba31d38111--00001: IoU_all=False, param_recovered=0, max_duration=29.004 s
-- test_gt/oe_adhesive_transfer_applicator-34161dfae0--00001: IoU_all=False, param_recovered=0, max_duration=29.22 s
-- test_gt/opt_adjustable_continuous_photo_light-7f6236830e--00001: IoU_all=True, param_recovered=2, max_duration=27.766 s
-- test_gt/opt_articulated_stand_magnifier-f4a66aac87--00002: IoU_all=True, param_recovered=3, max_duration=27.614 s
-- test_gt/tpm_packing_tape_gun-530de30d9e--00004: IoU_all=False, param_recovered=0, max_duration=28.872 s
+- dev_gt/bowl_revolve: IoU_all=True, param_recovered=2, max_duration=20.995 s
+- dev_gt/hinged_lid_box: IoU_all=True, param_recovered=3, max_duration=21.801 s
+- dev_gt/telescopic_slide: IoU_all=True, param_recovered=2, max_duration=23.721 s
+- test_gt/aud_adjustable_loudspeaker-ddf8e3b3c2--00001: IoU_all=True, param_recovered=3, max_duration=29.01 s
+- test_gt/aud_adjustable_loudspeaker-ddf8e3b3c2--00005: IoU_all=True, param_recovered=2, max_duration=27.65 s
+- test_gt/aud_home_audiovisual_receiver-9cbc5d49ae--00001: IoU_all=True, param_recovered=2, max_duration=27.897 s
+- test_gt/bath_adjustable_grooming_mirror-4fa48b8a51--00004: IoU_all=False, param_recovered=1, max_duration=29.19 s
+- test_gt/bath_articulated_back_scrubber-569842aeea--00005: IoU_all=False, param_recovered=1, max_duration=29.049 s
+- test_gt/bath_floss_dispenser-1f809f8aab--00006: IoU_all=True, param_recovered=1, max_duration=27.755 s
+- test_gt/bath_heated_eyelash_comb-51d03edfca--00003: IoU_all=False, param_recovered=1, max_duration=28.99 s
+- test_gt/ce_convertible_laptop-cec49fe665--00006: IoU_all=True, param_recovered=1, max_duration=23.254 s
+- test_gt/ce_indoor_intercom_station-39fbef6daf--00014: IoU_all=True, param_recovered=2, max_duration=27.864 s
+- test_gt/ce_tv_set_top_box_rigid_controls-00da53b610--00003: IoU_all=True, param_recovered=3, max_duration=27.132 s
+- test_gt/fur_folding_table-0366e4df06--00007: IoU_all=False, param_recovered=3, max_duration=27.93 s
+- test_gt/fur_pedestal_stool-33352e7f20--00005: IoU_all=True, param_recovered=2, max_duration=27.717 s
+- test_gt/fur_pivot_mounted_sand_art-8aaa2272cb--00003: IoU_all=False, param_recovered=2, max_duration=27.762 s
+- test_gt/garden_folding_pruning_saw-03ab72620e--00006: IoU_all=True, param_recovered=2, max_duration=27.679 s
+- test_gt/hh_ceiling_fan-3182f38ad0--00003: IoU_all=False, param_recovered=2, max_duration=27.664 s
+- test_gt/hh_drying_support_clip-862d90469e--00001: IoU_all=False, param_recovered=1, max_duration=29.074 s
+- test_gt/hh_folding_laundry_hamper-ed38261b22--00005: IoU_all=False, param_recovered=1, max_duration=28.811 s
+- test_gt/ind_adjustable_wrench-223d2c9d47--00001: IoU_all=False, param_recovered=2, max_duration=26.122 s
+- test_gt/kit_baby_bottle_warmer-bb1dc30c54--00002: IoU_all=True, param_recovered=3, max_duration=27.708 s
+- test_gt/lighting_articulated_portable_lantern-771667c390--00001: IoU_all=True, param_recovered=2, max_duration=27.747 s
+- test_gt/med_manual_injection_syringe-ba31d38111--00001: IoU_all=False, param_recovered=0, max_duration=28.538 s
+- test_gt/oe_adhesive_transfer_applicator-34161dfae0--00001: IoU_all=True, param_recovered=1, max_duration=28.839 s
+- test_gt/opt_adjustable_continuous_photo_light-7f6236830e--00001: IoU_all=True, param_recovered=2, max_duration=27.84 s
+- test_gt/opt_articulated_stand_magnifier-f4a66aac87--00002: IoU_all=True, param_recovered=3, max_duration=25.995 s
+- test_gt/tpm_packing_tape_gun-530de30d9e--00004: IoU_all=False, param_recovered=0, max_duration=29.015 s
 
 ## 偏离与说明
 

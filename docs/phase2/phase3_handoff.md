@@ -18,5 +18,5 @@ p2s fit <run_dir> --evidence <dir> --out fit.json [--max-seconds 30] [--seed 0] 
 
 ## 实测耗时
 
-- dev_gt: 中位数 23.5195 s，最大 28.016 s
-- test_gt: 中位数 27.607 s，最大 47.288 s
+- dev_gt: 中位数 21.0305 s，最大 24.953 s
+- test_gt: 中位数 27.5345 s，最大 29.19 s
