@@ -1,0 +1,201 @@
+{
+  "totals": {
+    "programs": 20,
+    "iou_passed": 20,
+    "param_passed": 17,
+    "passed": 17,
+    "median_duration_s": 23.5195,
+    "max_duration_s": 28.016
+  },
+  "programs": [
+    {
+      "program": "bottle_cylinder",
+      "excluded_share": 0.45,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "neck_r": 0.14233612694910597,
+        "neck_h": 0.17945984005928034
+      }
+    },
+    {
+      "program": "bowl_revolve",
+      "excluded_share": 0.575,
+      "weak_at_initial_strong_at_truth": [
+        "r_rim"
+      ],
+      "excluded_errors": {
+        "r_in": 0.1772283352911472,
+        "r_rim": 0.11367990076541906,
+        "z_mid": 0.21111708382765457,
+        "z_floor": 0.9763803978567012,
+        "r_bottom": 0.10312231949397485,
+        "r_inner": 0.016053891844219594
+      }
+    },
+    {
+      "program": "clasped_lid_box",
+      "excluded_share": 0.2,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "t": 0.1676655597984791
+      }
+    },
+    {
+      "program": "double_door_cabinet",
+      "excluded_share": 0.25,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "t": 0.07415663078427312
+      }
+    },
+    {
+      "program": "drawer_cabinet",
+      "excluded_share": 0.5714285714285714,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "t": 0.06869898736476895,
+        "drawer_h": 0.015312548726797125,
+        "drawer_z": 0.01290100387164515,
+        "travel": 0.13108108441034957
+      }
+    },
+    {
+      "program": "hinged_lid_box",
+      "excluded_share": 0.2,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "t": 0.07646230608224866
+      }
+    },
+    {
+      "program": "knob_continuous",
+      "excluded_share": 0.4,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "knob_r": 0.2814212590456009,
+        "knob_h": 0.3386948655049007
+      }
+    },
+    {
+      "program": "laptop",
+      "excluded_share": 0.32,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "base_t": 0.12635269761085507,
+        "screen_t": 0.2161927297711372
+      }
+    },
+    {
+      "program": "microwave",
+      "excluded_share": 0.25,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "door_t": 0.2755028884857893
+      }
+    },
+    {
+      "program": "perforated_extrude",
+      "excluded_share": 0.26666666666666666,
+      "weak_at_initial_strong_at_truth": [
+        "hole_half",
+        "thickness"
+      ],
+      "excluded_errors": {
+        "hole_half": 0.7599052886168162,
+        "thickness": 0.05983857065439222
+      }
+    },
+    {
+      "program": "piston",
+      "excluded_share": 0.26666666666666666,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "rod_w": 0.19295148178935048,
+        "travel": 0.1486541479825973,
+        "rod_h": 0.11392065882682795
+      }
+    },
+    {
+      "program": "rigid_box",
+      "excluded_share": 0.0,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {}
+    },
+    {
+      "program": "rounded_box_case",
+      "excluded_share": 0.2,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "radius": 0.26936457430322963
+      }
+    },
+    {
+      "program": "single_door_cabinet",
+      "excluded_share": 0.25,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "t": 0.3016200624406338
+      }
+    },
+    {
+      "program": "sliding_door",
+      "excluded_share": 0.4,
+      "weak_at_initial_strong_at_truth": [
+        "D",
+        "door_t"
+      ],
+      "excluded_errors": {
+        "D": 0.008002534508705084,
+        "door_t": 0.19260684400796893
+      }
+    },
+    {
+      "program": "sliding_lid_box",
+      "excluded_share": 0.15,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "lid_t": 0.04876724071800707
+      }
+    },
+    {
+      "program": "telescopic_slide",
+      "excluded_share": 0.6399999999999999,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "rail1_w": 0.013425037264823877,
+        "rail1_h": 0.027869308988253315,
+        "rail2_w": 0.031012088060379008,
+        "rail2_l": 0.003918130289424554,
+        "rail2_h": 0.020481903105974177,
+        "travel": 0.18897628784179693,
+        "rail1_l": 0.00024502192224765525
+      }
+    },
+    {
+      "program": "thin_sheet",
+      "excluded_share": 0.0,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {}
+    },
+    {
+      "program": "three_drawer_cabinet",
+      "excluded_share": 0.4666666666666667,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "t": 0.05450148507952692,
+        "travel": 0.16510225666893857,
+        "drawer_h": 0.012736260890960638
+      }
+    },
+    {
+      "program": "toolbox",
+      "excluded_share": 0.4666666666666667,
+      "weak_at_initial_strong_at_truth": [],
+      "excluded_errors": {
+        "lid_t": 0.15304966270923617,
+        "drawer_h": 0.018004313111305292,
+        "travel": 0.16510227322578425
+      }
+    }
+  ]
+}
