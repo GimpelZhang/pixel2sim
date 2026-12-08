@@ -412,9 +412,12 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
     if adam_iou[0] >= best_iou_value:
         best_unit, best_pose = adam_iou[1], adam_iou[2]
     # Per-constant line search (paper A.3.3 one-direction-at-a-time idea).
-    best_unit = _line_search(
-        program, bounds, search_names, search_ranges, best_unit, best_pose,
-        cameras["views"], targets, search_res, config, base_scene, device)
+    # Opt-in: on the dev set it improved silhouettes but reduced exact
+    # parameter recovery (3/20 -> 1/20), so it is off by default.
+    if bool(config.get("gradient", {}).get("line_search", False)):
+        best_unit = _line_search(
+            program, bounds, search_names, search_ranges, best_unit, best_pose,
+            cameras["views"], targets, search_res, config, base_scene, device)
 
     values = {name: float(b.lo + b.width * best_unit[i])
               for i, (name, b) in enumerate(bounds.items())}

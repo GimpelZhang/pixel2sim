@@ -28,6 +28,7 @@ initial_search:
 gradient:
   steps: 150
   learning_rate: 0.02
+  line_search: false   # tested: silhouette improves, exact recovery worsens
 
 admission:
   min_mean_iou_gain: 0.002
