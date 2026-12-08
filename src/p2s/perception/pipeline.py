@@ -137,6 +137,11 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
 
         object_masks = {name: np.load(Path(sam_tmp) / name / "object.npy").astype(bool)
                         for name in (v["name"] for v in sam_views)}
+        text_masks = {}
+        for view in sam_views:
+            path = Path(sam_tmp) / view["name"] / "object_text.npy"
+            if path.exists():
+                text_masks[view["name"]] = np.load(path).astype(bool)
         part_masks = {}
         for link in link_names:
             per_view = {}
@@ -187,7 +192,8 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
         "sam3_diagnostics": sam_result.get("diagnostics", {}),
         "moge_diagnostics": moge_result.get("diagnostics", {}),
     }
-    write_evidence(out, object_masks, part_masks, depths, raw_depths, meta_out)
+    write_evidence(out, object_masks, part_masks, depths, raw_depths, meta_out,
+                   text_masks=text_masks)
     return {"object_dir": str(source), "evidence": str(out),
             "scales": alignment["scales"], "missing_part_masks": missing,
             "views": len(cameras["views"])}

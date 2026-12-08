@@ -67,13 +67,20 @@ def main() -> int:
             state = processor.set_image(image)
         diagnostics[name] = {}
 
-        def run(prompt: str | None, box: list[float] | None, key: str) -> np.ndarray | None:
+        def run(prompt: str | None, box: list[float] | None, key: str,
+                text_path: Path | None = None) -> np.ndarray | None:
             processor.reset_all_prompts(state)
             if prompt:
                 with torch.autocast(device_type="cuda", dtype=torch.bfloat16,
                                     enabled=device == "cuda"):
                     state_out = processor.set_text_prompt(prompt=prompt, state=state)
                 mask, score = _best_mask(state_out)
+                if text_path is not None:
+                    # Keep the text-only result for the B4 text-vs-box report
+                    # even when the box fallback wins (p2s_design).
+                    text_path.parent.mkdir(parents=True, exist_ok=True)
+                    np.save(text_path, mask if mask is not None
+                            else np.zeros((image.height, image.width), dtype=bool))
                 if mask is not None:
                     diagnostics[name][key] = {"method": "text", "score": score}
                     return mask
@@ -95,11 +102,13 @@ def main() -> int:
                 mask = np.zeros((image.height, image.width), dtype=bool)
             np.save(path, mask)
 
-        save(run(view.get("object_prompt"), view.get("box_prompt"), "object"),
+        save(run(view.get("object_prompt"), view.get("box_prompt"), "object",
+                 text_path=out / name / "object_text.npy"),
              out / name / "object.npy")
         for link, prompt in (view.get("part_prompts") or {}).items():
             box = (view.get("part_boxes") or {}).get(link)
-            save(run(prompt, box, f"part:{link}"),
+            save(run(prompt, box, f"part:{link}",
+                     text_path=out / name / "parts" / f"{link}_text.npy"),
                  out / name / "parts" / f"{link}.npy")
 
     (out / "result.json").write_text(

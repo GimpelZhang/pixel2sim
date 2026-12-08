@@ -3,6 +3,7 @@
 Layout under ``evidence/``::
 
     mask/<view>.npy                     object mask          source: predicted
+    mask_text/<view>.npy                text-only SAM mask   source: predicted
     mask_parts/<link>/<view>.npy        per-Link mask        source: predicted
     depth/<view>.npy                    aligned depth (m)    source: aligned
     depth_raw/<view>.npy                model depth (m)      source: predicted
@@ -24,10 +25,15 @@ def write_evidence(out_dir: str | Path, object_masks: dict[str, np.ndarray],
                    part_masks: dict[str, dict[str, np.ndarray]],
                    depths: dict[str, np.ndarray],
                    raw_depths: dict[str, np.ndarray] | None = None,
-                   meta: dict[str, Any] | None = None) -> Path:
+                   meta: dict[str, Any] | None = None,
+                   text_masks: dict[str, np.ndarray] | None = None) -> Path:
     out = Path(out_dir)
     for view, mask in object_masks.items():
         path = out / "mask" / f"{view}.npy"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.save(path, np.asarray(mask, dtype=bool))
+    for view, mask in (text_masks or {}).items():
+        path = out / "mask_text" / f"{view}.npy"
         path.parent.mkdir(parents=True, exist_ok=True)
         np.save(path, np.asarray(mask, dtype=bool))
     for link, per_view in part_masks.items():

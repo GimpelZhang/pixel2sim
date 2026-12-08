@@ -27,13 +27,19 @@ def evaluate_object(directory: Path) -> dict:
     if not (evidence / "mask").is_dir() or not (gt / "mask").is_dir():
         return {}
     views = sorted(p.stem for p in (gt / "mask").glob("*.png"))
-    mask_ious, depth_errors, pre_scale_errors = [], [], []
+    mask_ious, depth_errors, pre_scale_errors, text_ious = [], [], [], []
     for view in views:
         pred = _load_mask(evidence / "mask" / f"{view}.npy")
         target = _load_mask(gt / "mask" / f"{view}.png")
         union = np.logical_or(pred, target).sum()
         mask_ious.append(1.0 if union == 0 else
                          float(np.logical_and(pred, target).sum()) / float(union))
+        text_path = evidence / "mask_text" / f"{view}.npy"
+        if text_path.exists():
+            text_pred = _load_mask(text_path)
+            t_union = np.logical_or(text_pred, target).sum()
+            text_ious.append(1.0 if t_union == 0 else
+                             float(np.logical_and(text_pred, target).sum()) / float(t_union))
         pred_d = np.load(evidence / "depth" / f"{view}.npy").astype(float)
         gt_d = np.load(gt / "depth" / f"{view}.npy").astype(float)
         valid = target & np.isfinite(gt_d) & (gt_d > 0) & (pred_d > 0)
@@ -54,6 +60,7 @@ def evaluate_object(directory: Path) -> dict:
             if depth_errors else 1.0,
             "pre_scale_log_error": float(np.median(pre_scale_errors))
             if pre_scale_errors else 1.0,
+            "text_mask_iou": float(np.mean(text_ious)) if text_ious else None,
             "views": len(views)}
 
 
@@ -82,10 +89,12 @@ def main() -> int:
              f"SAM 3 掩码 IoU ≥ 0.90：**{mask_ok}/{len(results)}**（门槛 ≥ 27/30）",
              f"MoGe-3 对齐后深度形状误差中位数 ≤ 10%：**{depth_ok}/{len(results)}**（门槛 ≥ 27/30）",
              "",
-             "| object | mask IoU | pre-alignment scale log error | post-alignment depth error |",
-             "| :--- | ---: | ---: | ---: |"]
+             "| object | mask IoU | text-only IoU | pre-alignment scale log error | post-alignment depth error |",
+             "| :--- | ---: | ---: | ---: | ---: |"]
     for r in results:
-        lines.append(f"| {r['object']} | {r['mask_iou']:.4f} | "
+        text = ("—" if r.get("text_mask_iou") is None
+                else f"{r['text_mask_iou']:.4f}")
+        lines.append(f"| {r['object']} | {r['mask_iou']:.4f} | {text} | "
                      f"{r['pre_scale_log_error']:.4f} | "
                      f"{r['depth_median_rel_error']:.4f} |")
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -476,6 +476,7 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         return _framed(pred, target_masks)
 
     candidate_framed, candidate_mean = score_state(out_after)
+    candidate_values = dict(values)
     kept_initial = not admitted
     if kept_initial:
         # P7 step 6: a rejected fit keeps the original state.
@@ -506,6 +507,7 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         "losses": {k: float(v.detach().mean()) for k, v in losses.items()},
         "candidate_framed_iou": candidate_framed,
         "candidate_mean_iou": candidate_mean,
+        "candidate_parameters": candidate_values,
         "kept_initial": kept_initial,
         "duration_s": round(time.monotonic() - start, 3),
         "admitted": admitted,
