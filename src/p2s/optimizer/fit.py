@@ -88,41 +88,73 @@ def _count_changed(a: torch.Tensor, b: torch.Tensor) -> int:
     return int(((a > 0.5) != (b > 0.5)).sum())
 
 
+def _mean_iou(output, target_batch) -> float:
+    pred = output.alpha[0, :, :, :, 0] > 0.5
+    tgt = target_batch["object_mask"][0] > 0.5
+    inter = (pred & tgt).sum(dim=(1, 2)).float()
+    union = (pred | tgt).sum(dim=(1, 2)).float().clamp_min(1.0)
+    return float((inter / union).mean())
+
+
 def _identifiability(program, bounds, initial_unit, pose_unit, cameras,
-                     resolution, min_pixels, step_fraction, device):
+                     targets, resolution, config, min_pixels, step_fraction,
+                     min_iou_change, min_depth_change, device):
+    """A constant is identifiable when a `step_fraction` change moves the
+    mean IoU by at least `min_iou_change` or the depth loss by at least
+    `min_depth_change` (user-approved CP2 rule, 2026-12-08).  The pixel count
+    still narrows the search interval to the direction that changes the
+    silhouette.
+    """
+    target_batch = resize_targets(targets, resolution, resolution, batch=1,
+                                  device=device)
     base_scene = _make_scene(program, bounds, initial_unit, pose_unit,
                              device=device)
-    base_alpha = rasterize([base_scene], cameras, resolution,
-                           device=device).alpha[0]
+    base_out = rasterize([base_scene], cameras, resolution, device=device)
+    base_alpha = base_out.alpha[0]
+    base_iou = _mean_iou(base_out, target_batch)
+    base_depth = float(compute_losses(base_out, target_batch,
+                                      config)["depth"].mean())
     result = {}
     search = {name: [b.lo, b.hi] for name, b in bounds.items()}
     for i, (name, b) in enumerate(bounds.items()):
         step = max(step_fraction * abs(b.initial), 1e-6)
         unit_step = step / b.width if b.width > 1e-12 else 0.0
         changed = {}
+        delta_iou = {}
+        delta_depth = {}
         for sign, label in ((1.0, "plus"), (-1.0, "minus")):
             unit = initial_unit.clone()
             unit[i] = unit[i] + sign * unit_step
             valid = 0.0 <= float(unit[i]) <= 1.0
             if not valid or unit_step == 0:
                 changed[label] = 0
+                delta_iou[label] = 0.0
+                delta_depth[label] = 0.0
                 continue
             scene = _make_scene(program, bounds, unit, pose_unit, device=device)
-            alpha = rasterize([scene], cameras, resolution, device=device).alpha[0]
-            changed[label] = _count_changed(base_alpha, alpha)
-        if changed["plus"] < min_pixels and changed["minus"] < min_pixels:
-            result[name] = {"identifiable": False, "changed": changed}
+            out = rasterize([scene], cameras, resolution, device=device)
+            changed[label] = _count_changed(base_alpha, out.alpha[0])
+            delta_iou[label] = abs(_mean_iou(out, target_batch) - base_iou)
+            delta_depth[label] = abs(float(compute_losses(
+                out, target_batch, config)["depth"].mean()) - base_depth)
+        sensitive = (max(delta_iou.values()) >= min_iou_change
+                     or max(delta_depth.values()) >= min_depth_change)
+        info = {"identifiable": sensitive, "changed": changed,
+                "delta_mean_iou": delta_iou, "delta_depth_loss": delta_depth}
+        if not sensitive:
+            result[name] = info
+            continue
+        lo, hi = b.lo, b.hi
+        if changed["plus"] < min_pixels:
+            hi = b.initial
+        if changed["minus"] < min_pixels:
+            lo = b.initial
+        if hi - lo <= 1e-12:
+            info["identifiable"] = False
+            result[name] = info
         else:
-            lo, hi = b.lo, b.hi
-            if changed["plus"] < min_pixels:
-                hi = b.initial
-            if changed["minus"] < min_pixels:
-                lo = b.initial
-            if hi - lo <= 1e-12:
-                result[name] = {"identifiable": False, "changed": changed}
-            else:
-                search[name] = [lo, hi]
-                result[name] = {"identifiable": True, "changed": changed}
+            search[name] = [lo, hi]
+            result[name] = info
     return result, search
 
 
@@ -420,10 +452,13 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
     search_res = int(config["raster"]["search_resolution"])
     score_res = int(config["raster"]["score_resolution"])
 
+    ident_cfg = config["identifiability"]
     identifiability, search_ranges = _identifiability(
-        program, bounds, initial_unit, pose_unit, cameras["views"], search_res,
-        int(config["identifiability"]["min_changed_pixels"]),
-        float(config["identifiability"]["step_fraction"]), device)
+        program, bounds, initial_unit, pose_unit, cameras["views"], targets,
+        search_res, config, int(ident_cfg["min_changed_pixels"]),
+        float(ident_cfg["step_fraction"]),
+        float(ident_cfg.get("min_mean_iou_change", 0.01)),
+        float(ident_cfg.get("min_depth_loss_change", 0.01)), device)
     search_names = [name for name, info in identifiability.items()
                     if info["identifiable"]]
     timings["identifiability_s"] = round(time.monotonic() - start, 3)

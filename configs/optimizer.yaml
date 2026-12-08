@@ -10,6 +10,8 @@ raster:
 identifiability:
   min_changed_pixels: 20
   step_fraction: 0.1
+  min_mean_iou_change: 0.01
+  min_depth_loss_change: 0.01
 bounds:
   relative_half_width: 0.25
   absolute_half_width_m: 0.025
