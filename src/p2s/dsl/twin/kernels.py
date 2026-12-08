@@ -531,6 +531,12 @@ def _orient_cap(verts: torch.Tensor, faces: torch.Tensor,
 # --------------------------------------------------------------------------
 
 def _ring_area(ring) -> float:
+    if all(isinstance(c, torch.Tensor) for pt in ring for c in pt):
+        # one device round-trip per ring instead of one per coordinate
+        pts = torch.stack([torch.stack([c.reshape(()) for c in pt]) for pt in ring])
+        x, y = pts[:, 0], pts[:, 1]
+        return 0.5 * float(torch.sum(x * torch.roll(y, -1)
+                                     - torch.roll(x, -1) * y))
     pts = np.asarray([[float(_detach_np(c)) for c in pt] for pt in ring], dtype=float)
     return _signed_area(pts)
 
@@ -731,16 +737,26 @@ def build_loft(params: dict[str, Any], res: dict[str, Any] | None = None):
             quads.append([a + i, a + j, b + j, b + i])
     faces = _faces(quads).to(verts.device)
 
-    # caps; each end uses its own nominal section for triangulation
-    nominal = [np.asarray([[_detach_np(c) for c in pt] for pt in sec], dtype=float)
-               for sec in profiles]
+    # caps; each end uses its own nominal section for triangulation.  With a
+    # fixed topology key the triangulation is cached, so the per-point
+    # device->host conversion of the sections is skipped after the first run.
     ident = (res or {}).get("topology_key")
     key = ("loft_cap", n, len(profiles))
-    bot_key = key + (0, ident if ident is not None else _shape_key(nominal[:1]))
-    top_key = key + (1, ident if ident is not None else _shape_key(nominal[-1:]))
-    bottom_faces = _cap_triangles(nominal[:1], bot_key).to(verts.device)
-    top_base = (len(ring_tensors) - 1) * n
-    top_faces = _cap_triangles(nominal[-1:], top_key).to(verts.device) + top_base
+    bot_key = key + (0, ident)
+    top_key = key + (1, ident)
+    if ident is not None and bot_key in _TOPO_CACHE and top_key in _TOPO_CACHE:
+        bottom_faces = _TOPO_CACHE[bot_key].to(verts.device)
+        top_base = (len(ring_tensors) - 1) * n
+        top_faces = _TOPO_CACHE[top_key].to(verts.device) + top_base
+    else:
+        nominal = [np.asarray([[_detach_np(c) for c in pt] for pt in sec],
+                              dtype=float) for sec in profiles]
+        if ident is None:
+            bot_key = key + (0, _shape_key(nominal[:1]))
+            top_key = key + (1, _shape_key(nominal[-1:]))
+        bottom_faces = _cap_triangles(nominal[:1], bot_key).to(verts.device)
+        top_base = (len(ring_tensors) - 1) * n
+        top_faces = _cap_triangles(nominal[-1:], top_key).to(verts.device) + top_base
     down = torch.tensor([0.0, 0.0, -1.0], dtype=ref[0], device=ref[1])
     up = torch.tensor([0.0, 0.0, 1.0], dtype=ref[0], device=ref[1])
     bottom_faces = _orient_cap(verts, bottom_faces, down)
