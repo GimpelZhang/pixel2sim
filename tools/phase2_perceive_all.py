@@ -18,6 +18,8 @@ def main() -> int:
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--confidence", type=float, default=0.5)
     parser.add_argument("--box-margin", type=float, default=1.0)
+    parser.add_argument("--combined", action="store_true",
+                        help="also save the text+box combined mask")
     parser.add_argument("--out", default=None,
                         help="write evidence under this base dir instead of "
                              "the object's evidence/")
@@ -40,7 +42,8 @@ def main() -> int:
                        if args.out else None)
             result = perceive(directory, out_dir=out_dir, device=args.device,
                               confidence=args.confidence,
-                              box_margin=args.box_margin)
+                              box_margin=args.box_margin,
+                              combined=args.combined)
             print(json.dumps({"object": row["object_id"],
                               "scales": result["scales"],
                               "missing": result["missing_part_masks"]}),

@@ -67,6 +67,9 @@ def main() -> int:
             state = processor.set_image(image)
         diagnostics[name] = {}
 
+        combined = bool(view.get("combined"))
+        views_out = out / name
+
         def run(prompt: str | None, box: list[float] | None, key: str,
                 text_path: Path | None = None) -> np.ndarray | None:
             processor.reset_all_prompts(state)
@@ -93,6 +96,18 @@ def main() -> int:
                 if mask is not None:
                     diagnostics[name][key] = {"method": "box", "score": score}
                     return mask
+            if combined and prompt and box is not None:
+                processor.reset_all_prompts(state)
+                with torch.autocast(device_type="cuda", dtype=torch.bfloat16,
+                                    enabled=device == "cuda"):
+                    processor.set_text_prompt(prompt=prompt, state=state)
+                    state_out = processor.add_geometric_prompt(
+                        box=box, label=True, state=state)
+                mask, score = _best_mask(state_out)
+                if mask is not None:
+                    diagnostics[name][key] = {"method": "text+box",
+                                              "score": score}
+                    return mask
             diagnostics[name][key] = {"method": None, "score": 0.0}
             return None
 
@@ -102,9 +117,27 @@ def main() -> int:
                 mask = np.zeros((image.height, image.width), dtype=bool)
             np.save(path, mask)
 
+        def save_combined(prompt: str | None, box: list[float] | None,
+                          path: Path) -> None:
+            if not (combined and prompt and box is not None):
+                return
+            processor.reset_all_prompts(state)
+            with torch.autocast(device_type="cuda", dtype=torch.bfloat16,
+                                enabled=device == "cuda"):
+                processor.set_text_prompt(prompt=prompt, state=state)
+                state_out = processor.add_geometric_prompt(
+                    box=box, label=True, state=state)
+            mask, score = _best_mask(state_out)
+            diagnostics[name]["object_combined"] = {
+                "method": "text+box" if mask is not None else None,
+                "score": score}
+            save(mask, path)
+
         save(run(view.get("object_prompt"), view.get("box_prompt"), "object",
                  text_path=out / name / "object_text.npy"),
              out / name / "object.npy")
+        save_combined(view.get("object_prompt"), view.get("box_prompt"),
+                      out / name / "object_combined.npy")
         for link, prompt in (view.get("part_prompts") or {}).items():
             box = (view.get("part_boxes") or {}).get(link)
             save(run(prompt, box, f"part:{link}",

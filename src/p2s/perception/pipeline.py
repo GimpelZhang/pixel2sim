@@ -86,7 +86,8 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
              sam3_checkpoint: str | Path | None = None,
              moge_checkpoint: str | Path | None = None,
              device: str = "cuda", confidence: float = 0.5,
-             timeout: float = 1800.0, box_margin: float = 1.0) -> dict[str, Any]:
+             timeout: float = 1800.0, box_margin: float = 1.0,
+             combined: bool = False) -> dict[str, Any]:
     source = Path(object_dir)
     out = Path(out_dir) if out_dir else source / "evidence"
     cameras = json.loads((source / "cameras.json").read_text(encoding="utf-8"))
@@ -137,6 +138,7 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
             "box_prompt": _box_prompt(object_bbox, view, width, height,
                                       margin=box_margin)
             if object_bbox else None,
+            "combined": combined,
             "part_boxes": part_boxes,
         })
     moge_views = []
@@ -161,10 +163,14 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
         object_masks = {name: np.load(Path(sam_tmp) / name / "object.npy").astype(bool)
                         for name in (v["name"] for v in sam_views)}
         text_masks = {}
+        combined_masks = {}
         for view in sam_views:
             path = Path(sam_tmp) / view["name"] / "object_text.npy"
             if path.exists():
                 text_masks[view["name"]] = np.load(path).astype(bool)
+            path = Path(sam_tmp) / view["name"] / "object_combined.npy"
+            if path.exists():
+                combined_masks[view["name"]] = np.load(path).astype(bool)
         part_masks = {}
         for link in link_names:
             per_view = {}
@@ -217,6 +223,11 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
     }
     write_evidence(out, object_masks, part_masks, depths, raw_depths, meta_out,
                    text_masks=text_masks)
+    if combined_masks:
+        for view, mask in combined_masks.items():
+            path = out / "mask_combined" / f"{view}.npy"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            np.save(path, mask)
     return {"object_dir": str(source), "evidence": str(out),
             "scales": alignment["scales"], "missing_part_masks": missing,
             "views": len(cameras["views"])}
