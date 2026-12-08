@@ -26,8 +26,9 @@ initial_search:
   pose_translation_m: 0.2
 
 gradient:
-  steps: 150
-  learning_rate: 0.02
+  pose_steps: 100
+  steps: 400
+  learning_rate: 0.1
   line_search: false   # tested: silhouette improves, exact recovery worsens
 
 admission:

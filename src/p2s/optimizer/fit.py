@@ -237,55 +237,67 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
 
 def _adam(program, bounds, initial_unit, pose_unit, start_iou, cameras, targets,
           resolution, config, base_scene, deadline, device):
+    """Projected Adam on normalized (theta-lo)/(hi-lo) coordinates.
+
+    Stage 1 optimizes the pose only; stage 2 adds the constants.  Direct
+    normalized coordinates avoid the slow sigmoid tails (p2s_design).
+    """
     cfg = config["gradient"]
-    u0 = initial_unit.clamp(1e-4, 1 - 1e-4)
-    raw = torch.log(u0 / (1 - u0)).requires_grad_(True).to(device)
-    z0 = (pose_unit * 2 - 1).clamp(-0.999, 0.999)
-    pose_raw = torch.atanh(z0).requires_grad_(True).to(device)
-    opt = torch.optim.Adam([raw, pose_raw], lr=float(cfg["learning_rate"]))
+    unit = initial_unit.detach().clone().to(device).requires_grad_(True)
+    pose = pose_unit.detach().clone().to(device).requires_grad_(True)
+    lr = float(cfg["learning_rate"])
     best_loss = float("inf")
-    best = (initial_unit.clone(), pose_unit.clone())
-    best_iou = (float(start_iou), initial_unit.clone(), pose_unit.clone())
+    best = (unit.detach().clone(), pose.detach().clone())
+    best_iou = (float(start_iou), unit.detach().clone(), pose.detach().clone())
     max_edge = float(config["admission"]["max_edge_growth_ratio"])
     target_batch = resize_targets(targets, resolution, resolution, batch=1,
                                   device=device)
-    for _step in range(int(cfg["steps"])):
-        if time.monotonic() > deadline:
-            break
-        unit = torch.sigmoid(raw)
-        scene = _make_scene_raw(program, bounds, unit, pose_raw, device=device)
-        out = rasterize([scene], cameras, resolution, device=device)
-        loss = compute_losses(out, target_batch, config)["total"].mean()
-        with torch.no_grad():
-            pred = out.alpha[0, :, :, :, 0] > 0.5
-            tgt = target_batch["object_mask"][0] > 0.5
-            inter = (pred & tgt).sum(dim=(1, 2)).float()
-            union = (pred | tgt).sum(dim=(1, 2)).float().clamp_min(1.0)
-            step_iou = float((inter / union).mean())
-            if step_iou > best_iou[0]:
-                best_iou = (step_iou,
-                            torch.sigmoid(raw).detach().clone(),
-                            ((torch.tanh(pose_raw) + 1) / 2).detach().clone())
-        opt.zero_grad()
-        loss.backward()
-        prev_raw = raw.detach().clone()
-        prev_pose = pose_raw.detach().clone()
-        opt.step()
-        with torch.no_grad():
-            unit_new = torch.sigmoid(raw)
-            scene_new = _make_scene_raw(program, bounds, unit_new, pose_raw,
-                                        device=device)
-            _raw_edge, norm = edge_growth(base_scene, scene_new)
-            if not math.isfinite(norm) or norm > max_edge:
-                raw.data.copy_(prev_raw)
-                pose_raw.data.copy_(prev_pose)
-                continue
-        value = float(loss.detach())
-        if value < best_loss:
-            best_loss = value
+    total_steps = int(cfg["steps"])
+    pose_steps = int(cfg.get("pose_steps", 100))
+    phases = [("pose", pose_steps), ("all", max(0, total_steps - pose_steps))]
+    for phase, n_steps in phases:
+        if n_steps <= 0:
+            continue
+        unit.requires_grad_(phase == "all")
+        pose.requires_grad_(True)
+        params = [pose] if phase == "pose" else [unit, pose]
+        opt = torch.optim.Adam(params, lr=lr)
+        for _step in range(n_steps):
+            if time.monotonic() > deadline:
+                break
+            u = unit.clamp(0.0, 1.0)
+            p = pose.clamp(0.0, 1.0)
+            scene = _make_scene(program, bounds, u, p, device=device)
+            out = rasterize([scene], cameras, resolution, device=device)
+            loss = compute_losses(out, target_batch, config)["total"].mean()
             with torch.no_grad():
-                best = (torch.sigmoid(raw).detach().clone(),
-                        ((torch.tanh(pose_raw) + 1) / 2).detach().clone())
+                pred = out.alpha[0, :, :, :, 0] > 0.5
+                tgt = target_batch["object_mask"][0] > 0.5
+                inter = (pred & tgt).sum(dim=(1, 2)).float()
+                union = (pred | tgt).sum(dim=(1, 2)).float().clamp_min(1.0)
+                step_iou = float((inter / union).mean())
+                if step_iou > best_iou[0]:
+                    best_iou = (step_iou, unit.detach().clone(),
+                                pose.detach().clone())
+            opt.zero_grad()
+            loss.backward()
+            prev_unit = unit.detach().clone()
+            prev_pose = pose.detach().clone()
+            opt.step()
+            with torch.no_grad():
+                unit.clamp_(0.0, 1.0)
+                pose.clamp_(0.0, 1.0)
+                scene_new = _make_scene(program, bounds, unit, pose,
+                                        device=device)
+                _raw_edge, norm = edge_growth(base_scene, scene_new)
+                if not math.isfinite(norm) or norm > max_edge:
+                    unit.copy_(prev_unit)
+                    pose.copy_(prev_pose)
+                    continue
+            value = float(loss.detach())
+            if value < best_loss:
+                best_loss = value
+                best = (unit.detach().clone(), pose.detach().clone())
     return best_loss, best, best_iou
 
 
