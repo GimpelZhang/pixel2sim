@@ -93,9 +93,6 @@ RUN curl -fsSL --retry 3 -o /tmp/blender.tar.xz \
 RUN printf '#!/bin/sh\nexec python3 -m p2s.cli "$@"\n' > /usr/local/bin/p2s \
     && chmod +x /usr/local/bin/p2s
 
-# Polygon-with-holes triangulation for the extrude/loft caps (P1 closure).
-RUN pip install --no-cache-dir "mapbox-earcut==1.0.1"
-
 # Machine-readable snapshot of the resolved environment; extracted to
 # requirements/phase2.lock.txt after the build.
 RUN pip freeze > /opt/phase2-pip-freeze.txt

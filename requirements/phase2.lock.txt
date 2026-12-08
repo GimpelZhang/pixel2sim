@@ -117,4 +117,3 @@ uvicorn==0.56.0
 wcwidth==0.9.6
 websockets==17.4
 wheel==0.48.0
-mapbox-earcut==1.0.1

@@ -337,30 +337,6 @@ def _shape_key(rings: Sequence[np.ndarray]) -> tuple:
     return tuple(float(v) for v in np.round(arr, 9).tolist())
 
 
-_EARCUT_STATE: dict[str, Any] = {}
-
-
-def _validated_earcut():
-    """Return mapbox_earcut only if it produces valid triangles.
-
-    mapbox-earcut 1.0.1 silently returns degenerate triangles with numpy 2.x
-    (all faces equal to the last vertex index), so probe it once on a square.
-    """
-    if "module" in _EARCUT_STATE:
-        return _EARCUT_STATE["module"]
-    try:
-        import mapbox_earcut
-        square = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
-        tris = np.asarray(mapbox_earcut.triangulate_float64(
-            square, np.array([4], dtype=np.uint32))).reshape(-1, 3)
-        good = (len(tris) == 2 and tris.min() >= 0 and tris.max() < 4
-                and len({tuple(sorted(t)) for t in tris.tolist()}) == 2)
-        _EARCUT_STATE["module"] = mapbox_earcut if good else None
-    except Exception:
-        _EARCUT_STATE["module"] = None
-    return _EARCUT_STATE["module"]
-
-
 def _signed_area(poly: np.ndarray) -> float:
     x, y = poly[:, 0], poly[:, 1]
     return 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
@@ -492,17 +468,8 @@ def _cap_triangles(rings: Sequence[np.ndarray], key: tuple) -> torch.Tensor:
     holes = [np.asarray(h, dtype=float) for h in rings[1:]]
     if len(outer) < 3:
         raise ValueError("cap needs at least 3 points")
-    mapbox_earcut = _validated_earcut()
     if len(outer) == 3 and not holes:
         tris = np.array([[0, 1, 2]], dtype=np.int64)
-    elif mapbox_earcut is not None:
-        # Robust polygon-with-holes triangulation (mapbox-earcut handles the
-        # winding and the holes; the bridging fallback below can leave boundary
-        # edges for curved holes).
-        coords = np.concatenate([outer] + holes, axis=0).astype(np.float64)
-        ends = np.cumsum([len(r) for r in rings]).astype(np.uint32)
-        tris = mapbox_earcut.triangulate_float64(coords, ends)\
-            .reshape(-1, 3).astype(np.int64)
     else:
         # Work in an index space of the concatenated rings so the output can be
         # mapped back to the kernel's vertex order.
