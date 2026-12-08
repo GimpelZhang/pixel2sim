@@ -54,13 +54,15 @@ def initial_iou(program: Path, cameras_path: Path, gt_root: Path,
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--object", required=True)
+    parser.add_argument("--program", default=None)
     parser.add_argument("--root", default=None)
     parser.add_argument("--size", type=int, default=256)
     args = parser.parse_args()
     data_root = Path(os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim"))
     root = Path(args.root) if args.root else data_root / "benchmark_p2"
     directory = root / args.object
-    result = initial_iou(directory / "program.py", directory / "cameras.json",
+    program = Path(args.program) if args.program else directory / "program.py"
+    result = initial_iou(program, directory / "cameras.json",
                          directory / "gt" / "mask", size=args.size)
     print(json.dumps({"object": args.object,
                       "mean_iou": round(result["mean_iou"], 4),
