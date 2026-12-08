@@ -70,6 +70,17 @@ def test_silhouette_gradient_points_toward_larger_width():
     assert float(width.grad) < 0, float(width.grad)
 
 
+def test_single_link_mask_matches_alpha():
+    program = TwinProgram(BOX)
+    scene = program.evaluate({"W": torch.tensor(0.20, dtype=torch.float32,
+                                                device="cuda")})
+    out = rasterize(scene, [_ortho_view()], resolution=256)
+    alpha = out.alpha[0, 0, :, :, 0]
+    link = out.link_masks[0, 0, 0]
+    assert float((alpha - link).abs().max()) < 1e-6
+    assert float(link.sum()) > 100
+
+
 def test_perspective_camera_renders_the_object():
     from p2s.eval_benchmark.p2.cameras import cameras_for_bbox
 

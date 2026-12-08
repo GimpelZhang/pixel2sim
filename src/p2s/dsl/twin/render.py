@@ -127,7 +127,9 @@ def rasterize(scenes: TwinScene | Sequence[TwinScene],
         alpha = dr.antialias(covered, rast, pos, tri)
         masks = []
         for index in range(len(names)):
-            raw = (ids.round() == index + 1).to(verts.dtype).unsqueeze(-1) * covered
+            # `link_ids` is 0-based; comparing to index+1 left the first Link
+            # mask empty and shifted every other mask (part-loss bug).
+            raw = (ids.round() == index).to(verts.dtype).unsqueeze(-1) * covered
             masks.append(dr.antialias(raw, rast, pos, tri).squeeze(-1))
         alphas.append(alpha)
         depths.append(depth.unsqueeze(-1))
