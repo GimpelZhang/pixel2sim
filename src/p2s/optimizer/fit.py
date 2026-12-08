@@ -367,6 +367,13 @@ def _adam(program, bounds, initial_unit, pose_unit, start_loss, start_iou,
             with torch.no_grad():
                 scene_new = _make_scene(program, bounds, unit, pose,
                                         device=device)
+                if (scene_new.world_verts().shape[0]
+                        != base_scene.world_verts().shape[0]):
+                    # A step can cross a topology threshold (e.g. a revolve
+                    # radius reaching the axis); hold the previous state.
+                    unit.copy_(prev_unit)
+                    pose.copy_(prev_pose)
+                    continue
                 _raw_edge, norm = edge_growth(base_scene, scene_new)
                 if not math.isfinite(norm) or norm > max_edge:
                     unit.copy_(prev_unit)
