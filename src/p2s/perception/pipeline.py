@@ -57,7 +57,8 @@ def _link_bboxes(object_dir: Path, articulation: dict[str, Any]) -> dict[str, An
 
 
 def _box_prompt(bbox: dict[str, Any], view: dict[str, Any],
-                width: int, height: int) -> list[float] | None:
+                width: int, height: int,
+                margin: float = 1.0) -> list[float] | None:
     lo = np.asarray(bbox["min"], dtype=float)
     hi = np.asarray(bbox["max"], dtype=float)
     corners = np.array([[x, y, z] for x in (lo[0], hi[0])
@@ -71,14 +72,21 @@ def _box_prompt(bbox: dict[str, Any], view: dict[str, Any],
     y0, y1 = max(v0 / height, 0.0), min(v1 / height, 1.0)
     if x1 - x0 < 1e-3 or y1 - y0 < 1e-3:
         return None
-    return [(x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0]
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    w, h = (x1 - x0) * margin, (y1 - y0) * margin
+    # A margin > 1 gives SAM 3 a slightly looser localization hint; a tight
+    # box can make it segment a box-shaped region for thin objects
+    # (B4 experiments, 2026-12-08).
+    x0, x1 = max(cx - w / 2, 0.0), min(cx + w / 2, 1.0)
+    y0, y1 = max(cy - h / 2, 0.0), min(cy + h / 2, 1.0)
+    return [cx, cy, x1 - x0, y1 - y0]
 
 
 def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
              sam3_checkpoint: str | Path | None = None,
              moge_checkpoint: str | Path | None = None,
              device: str = "cuda", confidence: float = 0.5,
-             timeout: float = 1800.0) -> dict[str, Any]:
+             timeout: float = 1800.0, box_margin: float = 1.0) -> dict[str, Any]:
     source = Path(object_dir)
     out = Path(out_dir) if out_dir else source / "evidence"
     cameras = json.loads((source / "cameras.json").read_text(encoding="utf-8"))
@@ -119,13 +127,15 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
         if not image.exists():
             raise PerceptionError(f"missing render: {image}")
         part_prompts = {link: f"the {link.replace('_', ' ')}" for link in link_names}
-        part_boxes = {link: _box_prompt(box, view, width, height)
+        part_boxes = {link: _box_prompt(box, view, width, height,
+                                        margin=box_margin)
                       for link, box in link_boxes.items()}
         sam_views.append({
             "name": name, "image": str(image.resolve()),
             "object_prompt": category_name,
             "part_prompts": part_prompts,
-            "box_prompt": _box_prompt(object_bbox, view, width, height)
+            "box_prompt": _box_prompt(object_bbox, view, width, height,
+                                      margin=box_margin)
             if object_bbox else None,
             "part_boxes": part_boxes,
         })

@@ -21,8 +21,8 @@ def _load_mask(path: Path) -> np.ndarray:
     return np.asarray(Image.open(path).convert("L")) > 127
 
 
-def evaluate_object(directory: Path) -> dict:
-    evidence = directory / "evidence"
+def evaluate_object(directory: Path, evidence: Path | None = None) -> dict:
+    evidence = evidence if evidence is not None else directory / "evidence"
     gt = directory / "gt"
     if not (evidence / "mask").is_dir() or not (gt / "mask").is_dir():
         return {}
@@ -68,15 +68,23 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", default=None)
     parser.add_argument("--out", default="docs/phase2/perception_eval.md")
+    parser.add_argument("--objects", nargs="*", default=None)
+    parser.add_argument("--evidence-root", default=None,
+                        help="evaluate <root>/<object_id> evidence dirs")
     args = parser.parse_args()
     data_root = Path(os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim"))
     root = Path(args.root) if args.root else data_root / "benchmark_p2"
     selection = root / "selection.jsonl"
     rows = [json.loads(line) for line in selection.read_text(encoding="utf-8").splitlines()
             if line.strip()]
+    if args.objects:
+        wanted = set(args.objects)
+        rows = [row for row in rows if row["object_id"] in wanted]
     results = []
     for row in rows:
-        result = evaluate_object(root / row["object_id"])
+        evidence = (Path(args.evidence_root) / row["object_id"]
+                    if args.evidence_root else None)
+        result = evaluate_object(root / row["object_id"], evidence)
         if result:
             results.append(result)
             print(json.dumps(result), flush=True)

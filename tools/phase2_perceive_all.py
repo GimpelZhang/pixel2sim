@@ -17,6 +17,10 @@ def main() -> int:
     parser.add_argument("--root", default=None)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--confidence", type=float, default=0.5)
+    parser.add_argument("--box-margin", type=float, default=1.0)
+    parser.add_argument("--out", default=None,
+                        help="write evidence under this base dir instead of "
+                             "the object's evidence/")
     parser.add_argument("--objects", nargs="*",
                         help="only these object ids (default: all selected)")
     args = parser.parse_args()
@@ -32,8 +36,11 @@ def main() -> int:
         directory = root / row["object_id"]
         print(f"[perceive] {row['object_id']}", flush=True)
         try:
-            result = perceive(directory, device=args.device,
-                              confidence=args.confidence)
+            out_dir = (Path(args.out) / row["object_id"]
+                       if args.out else None)
+            result = perceive(directory, out_dir=out_dir, device=args.device,
+                              confidence=args.confidence,
+                              box_margin=args.box_margin)
             print(json.dumps({"object": row["object_id"],
                               "scales": result["scales"],
                               "missing": result["missing_part_masks"]}),
