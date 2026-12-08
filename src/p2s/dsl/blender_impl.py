@@ -32,7 +32,14 @@ def _new_mesh_object(name: str, vertices, faces) -> bpy.types.Object:
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata([tuple(map(float, v)) for v in vertices], [],
                      [tuple(map(int, f)) for f in faces])
-    mesh.validate(verbose=False)
+    # Blender's validate silently drops faces it considers invalid (e.g. at
+    # coincident surfaces of overlapping solids), which made the exported
+    # visual mesh non-closed and the physics export replace it with a convex
+    # hull.  Keep the geometry as-is and surface any mismatch instead.
+    if len(mesh.polygons) != len(faces):
+        raise RuntimeError(
+            f"materialization lost faces for {name!r}: "
+            f"{len(mesh.polygons)} of {len(faces)} polygons created")
     mesh.update()
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
@@ -92,6 +99,11 @@ def export_link(obj: bpy.types.Object, out_path: Path) -> dict[str, Any]:
         export_selected_objects=True,
         apply_modifiers=True,
         export_materials=False,
+        # Normals split shared vertices in the OBJ, which fractures the
+        # topology (the parity then sees an open mesh and the physics export
+        # replaces it with a convex hull).  Geometry only: no normals/UVs.
+        export_normals=False,
+        export_uv=False,
         forward_axis="Y",
         up_axis="Z",
     )
