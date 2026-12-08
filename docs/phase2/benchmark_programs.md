@@ -62,3 +62,14 @@
 ## 程序结构
 
 `tools/phase2_draft_benchmark_programs.py` 从 Phase 1 的 `runs/phase1_reference/<id>/spec.json` 生成：每个 Link 最多拆成 3 个连通分量，按包围盒形状选 `box`/`cylinder`，参数总数 4–20，关节原样复制。当前 30 个程序共 129 box + 98 cylinder。
+
+## P8 结构改进状态（2026-12-08）
+
+- 自动草稿的初始平均 IoU（256²，CPU）：12/30 <0.80，最低 0.538（pedestal_stool）。
+- p2s_design 按渲染图与真值部件掩码人工改进了 22 个结构最差的程序，交付为各物体目录下的
+  `program_refined.py`（暂未替换 `program.py`）。改进后初始平均 IoU：
+  **21/22 ≥0.80，19/22 ≥0.90**（0.736–0.978）。
+- 替换流程：确认清单后把 `program_refined.py` 覆盖为 `program.py`，重跑
+  `tools/phase2_verify_benchmark.py`（构建/导出/一致性/初始 IoU），再运行 P8 标定
+  （`tools/phase2_calibrate.sh`，300 s 上限，Framed ≥0.80 才写 theta_star.json）。
+- 冻结配置 `configs/optimizer.frozen.yaml`（sha256 5e4a5e19…）在 P8 标定期间不再修改。
