@@ -48,10 +48,20 @@ def _ref_of(*values: Any) -> tuple[torch.dtype, torch.device]:
     return torch.float64, torch.device("cpu")
 
 
+_SCALAR_CACHE: dict[tuple, torch.Tensor] = {}
+
+
 def _as_scalar(value: Any, ref: tuple[torch.dtype, torch.device]) -> torch.Tensor:
     if (isinstance(value, torch.Tensor) and value.dtype == ref[0]
             and value.device == ref[1]):
         return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        key = (type(value), value, ref[0], ref[1])
+        tensor = _SCALAR_CACHE.get(key)
+        if tensor is None:
+            tensor = torch.as_tensor(value, dtype=ref[0], device=ref[1])
+            _SCALAR_CACHE[key] = tensor
+        return tensor
     return torch.as_tensor(value, dtype=ref[0], device=ref[1])
 
 
@@ -61,11 +71,20 @@ def _stack(values: Sequence[Any], ref: tuple[torch.dtype, torch.device]) -> torc
 
 def _points2(points: Sequence[Sequence[Any]],
              ref: tuple[torch.dtype, torch.device]) -> torch.Tensor:
+    # Column-wise stacking: one torch.stack per coordinate instead of one per
+    # point (the vectorised programs hand back long lists of scalar views).
+    if points and all(len(pt) == 2 for pt in points):
+        return torch.stack([torch.stack([_as_scalar(pt[0], ref) for pt in points]),
+                            torch.stack([_as_scalar(pt[1], ref) for pt in points])],
+                           dim=1)
     return torch.stack([_stack(pt, ref) for pt in points])
 
 
 def _points3(points: Sequence[Sequence[Any]],
              ref: tuple[torch.dtype, torch.device]) -> torch.Tensor:
+    if points and all(len(pt) == 3 for pt in points):
+        return torch.stack([torch.stack([_as_scalar(pt[k], ref) for pt in points])
+                            for k in range(3)], dim=1)
     return torch.stack([_stack(pt, ref) for pt in points])
 
 
