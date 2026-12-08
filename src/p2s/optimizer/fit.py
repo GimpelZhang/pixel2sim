@@ -519,8 +519,18 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
     # Opt-in: on the dev set it improved silhouettes but reduced exact
     # parameter recovery (3/20 -> 1/20), so it is off by default.
     if bool(config.get("gradient", {}).get("line_search", False)):
+        sweep = list(search_names)
+        top_k = int(config.get("gradient", {}).get("line_search_top_k", 0))
+        if top_k > 0 and len(sweep) > top_k:
+            # Most sensitive constants first: the sweep is O(9) per constant,
+            # so the budget only allows the strongest ones (p2s_design).
+            def _sensitivity(name):
+                info = identifiability[name]
+                return max(info.get("delta_mean_iou", {"": 0}).values() or [0]) \
+                    + max(info.get("delta_depth_loss", {"": 0}).values() or [0])
+            sweep = sorted(sweep, key=_sensitivity, reverse=True)[:top_k]
         best_unit = _line_search(
-            program, bounds, search_names, search_ranges, best_unit, best_pose,
+            program, bounds, sweep, search_ranges, best_unit, best_pose,
             cameras["views"], targets, search_res, config, base_scene, device)
 
     values = {name: float(b.lo + b.width * best_unit[i])
