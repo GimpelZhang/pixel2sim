@@ -40,3 +40,8 @@ p2s fit <run_dir> --evidence <dir> --out fit.json [--max-seconds 30] [--seed 0] 
 - **OBJ 导出**：物化导出用 `export_normals=False, export_uv=False`（只导几何），避免法线
   导致顶点分裂、拓扑断裂；`mi.load_mesh` 先 `process=False` 读取、按面连通分量分壳、
   再在壳内焊接。一个 Link 内的多个实体可以相接/共点，但每个实体必须各自闭合。
+
+## P8 种子规则（2026-12-09）
+
+P8 标定最多尝试种子 0、1、2（每个 300 秒上限）；取第一个「被准入且 Framed ≥0.80」
+的拟合作 `theta_star.json`，文件记录 `seed` 与 `duration_s`。
