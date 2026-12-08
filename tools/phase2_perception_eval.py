@@ -98,9 +98,12 @@ def main() -> int:
                      f"{r['pre_scale_log_error']:.4f} | "
                      f"{r['depth_median_rel_error']:.4f} |")
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    (root / "perception_eval.json").write_text(json.dumps(
-        {"mask_ok": mask_ok, "depth_ok": depth_ok, "objects": results},
-        indent=2) + "\n", encoding="utf-8")
+    payload = json.dumps({"mask_ok": mask_ok, "depth_ok": depth_ok,
+                          "objects": results}, indent=2) + "\n"
+    (root / "perception_eval.json").write_text(payload, encoding="utf-8")
+    runs = Path("runs/phase2/perception_eval.json")
+    runs.parent.mkdir(parents=True, exist_ok=True)
+    runs.write_text(payload, encoding="utf-8")
     print(f"wrote {out} and {root/'perception_eval.json'}")
     return 0 if mask_ok >= 27 and depth_ok >= 27 else 1
 
