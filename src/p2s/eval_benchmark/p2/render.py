@@ -161,7 +161,8 @@ def render_dev(program_dir: str | Path, out_dir: str | Path,
                "cameras": str((out / "cameras.json").resolve()),
                "links": links, "render_rgb": False, "samples": 1}
     payload = _run_render(request, out, timeout)
-    # The dev npz path needs top-down GT depth like the tensor side.
-    for path in (out / "gt" / "depth").glob("*.npy"):
-        np.save(path, np.load(path)[::-1].astype(np.float32))
+    # Both paths must produce top-down masks/depth: the tensor renderer is
+    # top-down and the benchmark GT is top-down, so the dev GT flips with it
+    # (2026-12-08).  `render_entry` already saves the depth top-down.
+    _restore_mask_orientation(out)
     return {"object_id": program.parent.name, "out": str(out), "result": payload}

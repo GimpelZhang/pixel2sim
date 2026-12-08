@@ -504,7 +504,7 @@ def build_revolve(params: dict[str, Any], res: dict[str, Any] | None = None):
                     poly.append(v)
             if len(poly) >= 3:
                 quads.append(poly)
-    faces = _faces(quads)
+    faces = _faces(quads).to(verts.device)
 
     if not closed:
         # Cap both open ends with the profile polygon in the (r, z) plane.
@@ -566,7 +566,7 @@ def build_loft(params: dict[str, Any], res: dict[str, Any] | None = None):
         for i in range(n):
             j = (i + 1) % n
             quads.append([a + i, a + j, b + j, b + i])
-    faces = _faces(quads)
+    faces = _faces(quads).to(verts.device)
 
     # caps; each end uses its own nominal section for triangulation
     nominal = [np.asarray([[_detach_np(c) for c in pt] for pt in sec], dtype=float)
@@ -656,7 +656,7 @@ def build_tube(params: dict[str, Any], res: dict[str, Any] | None = None):
         for k in range(segments):
             k2 = (k + 1) % segments
             quads.append([a0 + k, a0 + k2, b0 + k2, b0 + k])
-    faces = _faces(quads)
+    faces = _faces(quads).to(verts.device)
     if not closed:
         # end caps as fans around the path endpoints
         quads = []
@@ -671,8 +671,10 @@ def build_tube(params: dict[str, Any], res: dict[str, Any] | None = None):
             start_quads.append([start_id, k2, k])
             end_base = (n - 1) * segments
             end_quads.append([end_id, end_base + k, end_base + k2])
-        start_faces = _canonical_winding(verts, _faces(start_quads), -tangents_t[0])
-        end_faces = _canonical_winding(verts, _faces(end_quads), tangents_t[-1])
+        start_faces = _canonical_winding(verts, _faces(start_quads).to(verts.device),
+                                         -tangents_t[0])
+        end_faces = _canonical_winding(verts, _faces(end_quads).to(verts.device),
+                                       tangents_t[-1])
         faces = torch.cat([faces, start_faces, end_faces], dim=0)
     return verts, faces
 

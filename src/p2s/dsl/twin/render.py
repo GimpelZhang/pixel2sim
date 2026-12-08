@@ -131,8 +131,12 @@ def rasterize(scenes: TwinScene | Sequence[TwinScene],
             # mask empty and shifted every other mask (part-loss bug).
             raw = (ids.round() == index).to(verts.dtype).unsqueeze(-1) * covered
             masks.append(dr.antialias(raw, rast, pos, tri).squeeze(-1))
-        alphas.append(alpha)
-        depths.append(depth.unsqueeze(-1))
-        link_masks.append(torch.stack(masks, dim=1))  # (B, L, H, W)
+        # nvdiffrast stores row 0 at the bottom; every consumer (the RGB, the
+        # benchmark GT masks, the numpy silhouette and the depth arrays) uses
+        # the top-down image convention, so flip here once (2026-12-08: the
+        # benchmark fits were vertical mirrors of their targets).
+        alphas.append(torch.flip(alpha, dims=[-3]))
+        depths.append(torch.flip(depth.unsqueeze(-1), dims=[-3]))
+        link_masks.append(torch.flip(torch.stack(masks, dim=1), dims=[-2]))
     return RasterOutput(torch.stack(alphas, dim=1), torch.stack(depths, dim=1),
                         torch.stack(link_masks, dim=1), names)
