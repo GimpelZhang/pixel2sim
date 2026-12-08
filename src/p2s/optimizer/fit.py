@@ -262,6 +262,7 @@ def _adam(program, bounds, initial_unit, pose_unit, start_iou, cameras, targets,
         pose.requires_grad_(True)
         params = [pose] if phase == "pose" else [unit, pose]
         opt = torch.optim.Adam(params, lr=lr)
+        recent_iou: list[float] = []
         for _step in range(n_steps):
             if time.monotonic() > deadline:
                 break
@@ -279,6 +280,10 @@ def _adam(program, bounds, initial_unit, pose_unit, start_iou, cameras, targets,
                 if step_iou > best_iou[0]:
                     best_iou = (step_iou, unit.detach().clone(),
                                 pose.detach().clone())
+                recent_iou.append(step_iou)
+                if (len(recent_iou) >= 20
+                        and abs(recent_iou[-1] - recent_iou[-20]) < 1e-4):
+                    break
             opt.zero_grad()
             loss.backward()
             prev_unit = unit.detach().clone()

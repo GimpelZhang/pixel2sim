@@ -77,6 +77,15 @@ def _boundary(mask: torch.Tensor) -> torch.Tensor:
     return (dilated - flat).clamp_min(0).reshape(shape)
 
 
+def _boundary_band(mask: torch.Tensor, width: int = 5) -> torch.Tensor:
+    """Dilate a boundary into a band so one-pixel antialias offsets are free."""
+    boundary = _boundary(mask)
+    shape = boundary.shape
+    flat = boundary.reshape(-1, 1, shape[-2], shape[-1])
+    band = F.max_pool2d(flat, width, stride=1, padding=width // 2)
+    return band.reshape(shape)
+
+
 def part_boundary_loss(pred_masks: torch.Tensor, target_masks: torch.Tensor,
                        valid: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
     """Boundary BCE over valid Link masks.
@@ -84,8 +93,8 @@ def part_boundary_loss(pred_masks: torch.Tensor, target_masks: torch.Tensor,
     pred_masks: (C, L, H, W) soft [0,1]; target_masks: (C, L, H, W) bool;
     valid: (C, L) bool (a missing target part mask disables that term).
     """
-    pred_b = _boundary(pred_masks)
-    target_b = _boundary(target_masks.to(pred_masks.dtype))
+    pred_b = _boundary_band(pred_masks)
+    target_b = _boundary_band(target_masks.to(pred_masks.dtype))
     weight = valid.to(pred_masks.dtype)[..., None, None]
     if weight.sum() == 0:
         return pred_masks.sum() * 0.0
