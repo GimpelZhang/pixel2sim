@@ -16,7 +16,7 @@
 
 - dev_gt（B5）: 17/20 程序达标；Framed IoU 达标 20；参数找回达标 17；用时中位数 21.0305 s，最大 24.953 s
 - test_gt（B6）: 5/30 程序达标；Framed IoU 达标 19；参数找回达标 5；用时中位数 27.5345 s，最大 29.19 s
-- test_perceived（B9）: _待运行_
+- test_perceived（B9）: 4/30 程序达标；Framed IoU 达标 12；参数找回达标 4；用时中位数 27.518500000000003 s，最大 29.057 s
 - calibration: 29 个物体达到 P8 阈值；frozen=None
 
 ## 未达标程序
