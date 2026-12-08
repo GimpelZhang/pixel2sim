@@ -97,6 +97,19 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
         articulation.get("category", source.name)
     link_boxes = _link_bboxes(source, articulation)
     object_bbox = articulation.get("bbox_object")
+    if object_bbox:
+        # The cameras are built in the render frame (render_benchmark applies
+        # root_inverse to the bbox corners), so the object box prompt must use
+        # the same frame; without this the box lands off the object and SAM 3
+        # segments the wrong region.
+        m_inv = root_inverse(articulation)
+        lo = np.asarray(object_bbox["min"], dtype=float)
+        hi = np.asarray(object_bbox["max"], dtype=float)
+        corners = np.array([[x, y, z] for x in (lo[0], hi[0])
+                            for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+        corners = corners @ m_inv[:3, :3].T + m_inv[:3, 3]
+        object_bbox = {"min": corners.min(axis=0).tolist(),
+                       "max": corners.max(axis=0).tolist()}
     link_names = [link["name"] for link in articulation.get("links", [])]
 
     sam_views = []

@@ -17,11 +17,16 @@ def main() -> int:
     parser.add_argument("--root", default=None)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--confidence", type=float, default=0.5)
+    parser.add_argument("--objects", nargs="*",
+                        help="only these object ids (default: all selected)")
     args = parser.parse_args()
     data_root = Path(os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim"))
     root = Path(args.root) if args.root else data_root / "benchmark_p2"
     rows = [json.loads(line) for line in (root / "selection.jsonl").read_text(
         encoding="utf-8").splitlines() if line.strip()]
+    if args.objects:
+        wanted = set(args.objects)
+        rows = [row for row in rows if row["object_id"] in wanted]
     failures = []
     for row in rows:
         directory = root / row["object_id"]
