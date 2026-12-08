@@ -24,11 +24,14 @@ import torch
 from p2s.dsl.api import parameter_values
 from p2s.dsl.spec import AssetSpec
 from p2s.dsl.twin.kernels import (
+    BATCHERS,
+    _first_tensor,
     _iter_tensors,
     _ref_of,
     _as_scalar,
     _stack,
     build_primitive,
+    build_primitives,
     rotation_matrix,
     transform_points,
 )
@@ -81,9 +84,13 @@ def run_program(program: str | Path,
     # Reuse one namespace per program so module-level caches in authored
     # programs survive repeated fit evaluations (the top-level code still
     # re-runs and rebinds its names).
-    namespace = _NAMESPACES.setdefault(
-        (filename, id(_compiled(source, filename))),
-        {"__name__": "p2s_program", "__file__": filename})
+    import os
+    if os.environ.get("P2S_FRESH_NAMESPACE"):
+        namespace = {"__name__": "p2s_program", "__file__": filename}
+    else:
+        namespace = _NAMESPACES.setdefault(
+            (filename, id(_compiled(source, filename))),
+            {"__name__": "p2s_program", "__file__": filename})
     inserted = False
     if filename != "<program>":
         parent = str(Path(filename).resolve().parent)
@@ -241,45 +248,93 @@ def link_world_poses(spec: AssetSpec, ref) -> dict[str, torch.Tensor]:
 # evaluation
 # --------------------------------------------------------------------------
 
+def _zero_rpy(rpy: Sequence[Any]) -> bool:
+    """True when a solid pose needs no rotation (the common case)."""
+    for value in rpy:
+        if isinstance(value, torch.Tensor):
+            if bool((value.detach() != 0).any()):
+                return False
+        elif float(value) != 0.0:
+            return False
+    return True
+
+
+def _joints_static(spec: AssetSpec) -> bool:
+    """True when no joint field is a fitted tensor (poses are reusable)."""
+    return all(
+        _first_tensor([joint.origin_xyz, joint.origin_rpy, joint.axis,
+                       joint.q0]) is None
+        for joint in spec.joints)
+
+
+def _solid_params(solid, base: Path | None,
+                  ref: tuple[torch.dtype, torch.device]) -> dict[str, Any]:
+    params = dict(solid.params)
+    if solid.primitive == "mesh_file":
+        if base is not None:
+            path = Path(str(params["path"]))
+            if not path.is_absolute():
+                params["path"] = str((base / path).resolve())
+        params["_dtype_probe"] = torch.zeros((), dtype=ref[0], device=ref[1])
+    return params
+
+
 def evaluate(program: str | Path | AssetSpec,
              values: Mapping[str, Any] | None = None,
              res: Mapping[str, int] | None = None,
              object_xyz: Sequence[Any] = (0.0, 0.0, 0.0),
              object_rpy: Sequence[Any] = (0.0, 0.0, 0.0),
              topology_prefix: str | None = None,
-             base_dir: str | Path | None = None) -> TwinScene:
+             base_dir: str | Path | None = None,
+             link_poses: dict[str, torch.Tensor] | None = None) -> TwinScene:
     spec = program if isinstance(program, AssetSpec) else run_program(program, values)
     values = dict(values or {})
     base = Path(base_dir) if base_dir is not None else None
     ref = _ref_of(values, object_xyz, object_rpy)
     res = {**DEFAULT_RES, **dict(res or {})}
 
-    link_poses = link_world_poses(spec, ref)
+    if link_poses is not None and not _joints_static(spec):
+        # A program may derive joint origins from fitted constants; those
+        # poses cannot come from the nominal trace.
+        link_poses = None
+    if link_poses is None:
+        link_poses = link_world_poses(spec, ref)
     obj_pose = _translation(object_xyz, ref) @ _homogeneous(
         rotation_matrix(object_rpy, ref),
         torch.zeros(3, dtype=ref[0], device=ref[1]))
 
     links: list[TwinLink] = []
     for link_index, link in enumerate(spec.links):
+        params_by_solid = [_solid_params(solid, base, ref) for solid in link.solids]
+        built: list[Any] = [None] * len(link.solids)
+        groups: dict[str, list[int]] = {}
+        for solid_index, solid in enumerate(link.solids):
+            if solid.primitive in BATCHERS:
+                groups.setdefault(solid.primitive, []).append(solid_index)
+        for primitive, indices in groups.items():
+            outputs = build_primitives(
+                primitive, [params_by_solid[i] for i in indices], res)
+            for index, output in zip(indices, outputs):
+                built[index] = output
+        for solid_index, solid in enumerate(link.solids):
+            if built[solid_index] is None:
+                solid_res = dict(res)
+                if topology_prefix is not None:
+                    solid_res["topology_key"] = (topology_prefix, link_index,
+                                                 solid_index)
+                built[solid_index] = build_primitive(
+                    solid.primitive, params_by_solid[solid_index], solid_res)
+
         verts_parts: list[torch.Tensor] = []
         faces_parts: list[torch.Tensor] = []
         offset = 0
-        for solid_index, solid in enumerate(link.solids):
-            params = dict(solid.params)
-            if solid.primitive == "mesh_file":
-                if base is not None:
-                    path = Path(str(params["path"]))
-                    if not path.is_absolute():
-                        params["path"] = str((base / path).resolve())
-                params["_dtype_probe"] = torch.zeros((), dtype=ref[0], device=ref[1])
-            solid_res = dict(res)
-            if topology_prefix is not None:
-                solid_res["topology_key"] = (topology_prefix, link_index, solid_index)
-            verts, faces = build_primitive(solid.primitive, params, solid_res)
+        for solid, (verts, faces) in zip(link.solids, built):
             verts = verts.to(dtype=ref[0], device=ref[1])
             faces = faces.to(device=ref[1])
-            verts = transform_points(verts, solid.pose.xyz, solid.pose.rpy)
-            faces = faces.to(device=verts.device)
+            if _zero_rpy(solid.pose.rpy):
+                verts = verts + _stack(solid.pose.xyz, ref)
+            else:
+                verts = transform_points(verts, solid.pose.xyz, solid.pose.rpy)
             verts_parts.append(verts)
             faces_parts.append(faces + offset)
             offset += verts.shape[0]
@@ -315,10 +370,25 @@ class TwinProgram:
         evaluate(nominal, None, self.res,
                  topology_prefix=self.topology_prefix,
                  base_dir=self.base_dir)  # populate topology cache
+        # The joint tree is part of the fixed topology; the poses are cached
+        # per dtype/device and reused (evaluate recomputes them when a joint
+        # field itself carries a fitted tensor).
+        self._nominal_spec = nominal
+        self._pose_cache: dict[tuple, dict[str, torch.Tensor]] = {}
+
+    def _link_poses(self, ref) -> dict[str, torch.Tensor]:
+        key = (ref[0], ref[1])
+        poses = self._pose_cache.get(key)
+        if poses is None:
+            poses = link_world_poses(self._nominal_spec, ref)
+            self._pose_cache[key] = poses
+        return poses
 
     def evaluate(self, values: Mapping[str, Any] | None = None,
                  object_xyz: Sequence[Any] = (0.0, 0.0, 0.0),
                  object_rpy: Sequence[Any] = (0.0, 0.0, 0.0)) -> TwinScene:
+        ref = _ref_of(values, object_xyz, object_rpy)
         return evaluate(self.source, values, self.res, object_xyz, object_rpy,
                         topology_prefix=self.topology_prefix,
-                        base_dir=self.base_dir)
+                        base_dir=self.base_dir,
+                        link_poses=self._link_poses(ref))

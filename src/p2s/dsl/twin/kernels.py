@@ -8,6 +8,13 @@ Every builder has the signature ``build(params, res) -> (verts, faces)``:
   depend on the fitted values;
 * ``verts`` is ``(V, 3)`` and ``faces`` is ``(F, 3)``, both torch tensors.
 
+Profiles may be given as a list of point pairs (the legacy form), as an
+``(xs, ys)`` pair of 1-D tensors, or as one ``(N, 2)`` tensor; the batched
+forms keep the program side from rebuilding per-point scalar lists.
+``build_primitives`` builds the same primitive for several entities in one
+batched pass (box, cylinder and sphere), and every builder caches the face
+indices that depend only on the resolution.
+
 Topology is fixed by ``res`` alone.  Where a primitive needs a triangulation
 that depends on the polygon shape (extrude caps), the triangulation is chosen
 once from nominal numeric values (see :func:`reset_topology_cache`) and then
@@ -41,9 +48,32 @@ def _iter_tensors(value: Any) -> Iterable[torch.Tensor]:
             yield from _iter_tensors(item)
 
 
+def _first_tensor(value: Any) -> torch.Tensor | None:
+    """Return the first tensor without walking the rest of the structure.
+
+    ``_ref_of`` only needs the dtype/device of the first tensor it sees; a
+    short-circuiting lookup keeps profile conversion from traversing every
+    scalar of every point.
+    """
+    if isinstance(value, torch.Tensor):
+        return value
+    if isinstance(value, dict):
+        for item in value.values():
+            found = _first_tensor(item)
+            if found is not None:
+                return found
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            found = _first_tensor(item)
+            if found is not None:
+                return found
+    return None
+
+
 def _ref_of(*values: Any) -> tuple[torch.dtype, torch.device]:
     for value in values:
-        for t in _iter_tensors(value):
+        t = _first_tensor(value)
+        if t is not None:
             return t.dtype, t.device
     return torch.float64, torch.device("cpu")
 
@@ -69,8 +99,67 @@ def _stack(values: Sequence[Any], ref: tuple[torch.dtype, torch.device]) -> torc
     return torch.stack([_as_scalar(v, ref) for v in values])
 
 
+def _to_ref(t: torch.Tensor, ref: tuple[torch.dtype, torch.device]) -> torch.Tensor:
+    if t.dtype == ref[0] and t.device == ref[1]:
+        return t
+    return t.to(dtype=ref[0], device=ref[1])
+
+
+def _stacked_points(points: Sequence[Sequence[Any]],
+                    ref: tuple[torch.dtype, torch.device]) -> torch.Tensor | None:
+    """Rebuild a point list from its underlying tensor views, when possible.
+
+    Vectorised programs return ``[(xs[k], ys[k]) for k in range(n)]``, i.e.
+    scalar views into two 1-D tensors (or consecutive runs of such views).
+    Slicing those bases once is much cheaper than stacking ``2*n`` scalars and
+    is numerically identical.  Returns ``None`` when the points are not views.
+    """
+    runs: list[list[Any]] = []  # base_x, base_y, off_x, off_y, step_x, step_y, n
+    for pt in points:
+        if len(pt) != 2:
+            return None  # three-coordinate points take the generic path
+        x, y = pt[0], pt[1]
+        bx, by = getattr(x, "_base", None), getattr(y, "_base", None)
+        if bx is None or by is None or bx.dim() != 1 or by.dim() != 1:
+            return None
+        # Slicing the base by storage offset is only equivalent to logical
+        # indexing for a contiguous base that starts at offset 0.
+        if (bx.storage_offset() != 0 or by.storage_offset() != 0
+                or bx.stride(0) != 1 or by.stride(0) != 1):
+            return None
+        ox, oy = x.storage_offset(), y.storage_offset()
+        if runs:
+            run = runs[-1]
+            if run[0] is bx and run[1] is by:
+                if run[6] == 1:
+                    run[4], run[5] = ox - run[2], oy - run[3]
+                    if run[4] == 0 or run[5] == 0:
+                        return None
+                if ox == run[2] + run[6] * run[4] and oy == run[3] + run[6] * run[5]:
+                    run[6] += 1
+                    continue
+            runs.append([bx, by, ox, oy, 0, 0, 1])
+        else:
+            runs.append([bx, by, ox, oy, 0, 0, 1])
+    if not runs:
+        return None
+    parts = []
+    for bx, by, sx, sy, step_x, step_y, count in runs:
+        bx, by = _to_ref(bx, ref), _to_ref(by, ref)
+        if count == 1:
+            xv, yv = bx[sx][None], by[sy][None]
+        else:
+            xv = bx[sx:sx + count * step_x:step_x]
+            yv = by[sy:sy + count * step_y:step_y]
+        parts.append(torch.stack([xv, yv], dim=1))
+    return torch.cat(parts, dim=0) if len(parts) > 1 else parts[0]
+
+
 def _points2(points: Sequence[Sequence[Any]],
              ref: tuple[torch.dtype, torch.device]) -> torch.Tensor:
+    stacked = _stacked_points(points, ref)
+    if stacked is not None:
+        return stacked
     # Column-wise stacking: one torch.stack per coordinate instead of one per
     # point (the vectorised programs hand back long lists of scalar views).
     if points and all(len(pt) == 2 for pt in points):
@@ -88,18 +177,50 @@ def _points3(points: Sequence[Sequence[Any]],
     return torch.stack([_stack(pt, ref) for pt in points])
 
 
+def _coerce_points2(value: Any,
+                    ref: tuple[torch.dtype, torch.device]) -> torch.Tensor:
+    """Accept a profile as point pairs, a ``(xs, ys)`` pair or an ``(N, 2)`` tensor.
+
+    The batched forms let a program hand back one profile tensor instead of a
+    Python list of per-point scalar views.
+    """
+    if isinstance(value, torch.Tensor):
+        if value.dim() == 2 and value.shape[-1] == 2:
+            return _to_ref(value, ref)
+        if value.dim() == 1 and value.numel() == 2:
+            return _to_ref(value, ref).reshape(1, 2)
+    elif (isinstance(value, (tuple, list)) and len(value) == 2
+          and all(isinstance(v, torch.Tensor) and v.dim() == 1 for v in value)
+          and value[0].shape == value[1].shape):
+        return torch.stack([_to_ref(value[0], ref), _to_ref(value[1], ref)], dim=1)
+    return _points2(value, ref)
+
+
+def _coerce_points3(value: Any,
+                    ref: tuple[torch.dtype, torch.device]) -> torch.Tensor:
+    if isinstance(value, torch.Tensor):
+        if value.dim() == 2 and value.shape[-1] == 3:
+            return _to_ref(value, ref)
+    elif (isinstance(value, (tuple, list)) and len(value) == 3
+          and all(isinstance(v, torch.Tensor) and v.dim() == 1 for v in value)
+          and value[0].shape == value[1].shape == value[2].shape):
+        return torch.stack([_to_ref(v, ref) for v in value], dim=1)
+    return _points3(value, ref)
+
+
+def _signed_area_tensor(pts: torch.Tensor) -> torch.Tensor:
+    """Signed XY area of one ring ``(N, 2)`` or a batch ``(..., N, 2)``."""
+    x, y = pts[..., 0], pts[..., 1]
+    return 0.5 * (x * torch.roll(y, -1, dims=-1)
+                  - torch.roll(x, -1, dims=-1) * y).sum(dim=-1)
+
+
 def _detach_np(value: Any) -> np.ndarray:
     if isinstance(value, torch.Tensor):
         return value.detach().cpu().double().numpy()
     if isinstance(value, (list, tuple)):
         return np.asarray([_detach_np(v) for v in value], dtype=float)
     return np.asarray(value, dtype=float)
-
-
-def _is_axis_radius(value: Any) -> bool:
-    if isinstance(value, torch.Tensor):
-        return abs(float(value.detach().cpu())) < 1e-9
-    return abs(float(value)) < 1e-9
 
 
 def _faces(quads: Sequence[Sequence[int]]) -> torch.Tensor:
@@ -111,14 +232,27 @@ def _faces(quads: Sequence[Sequence[int]]) -> torch.Tensor:
     return torch.tensor(tris, dtype=torch.long)
 
 
+def _cached_faces(key: tuple, factory, device: torch.device) -> torch.Tensor:
+    """Faces whose vertex indices depend only on topology, cached per device."""
+    cache_key = key + (str(device),)
+    out = _TOPO_CACHE.get(cache_key)
+    if out is None:
+        out = factory().to(device)
+        _TOPO_CACHE[cache_key] = out
+    return out
+
+
 def _canonical_winding(verts: torch.Tensor, faces: torch.Tensor,
                        direction: torch.Tensor) -> torch.Tensor:
     """Flip each triangle whose normal does not point along ``direction``."""
-    a = verts[faces[:, 0]]
-    b = verts[faces[:, 1]]
-    c = verts[faces[:, 2]]
+    # The flip decision selects indices only, so evaluate it on detached
+    # vertices: no autograd nodes and the same triangle choices.
+    base = verts.detach()
+    a = base[faces[:, 0]]
+    b = base[faces[:, 1]]
+    c = base[faces[:, 2]]
     normals = torch.cross(b - a, c - a, dim=1)
-    flip = (normals @ direction) < 0
+    flip = (normals @ direction.detach()) < 0
     out = faces.clone()
     out[flip] = out[flip][:, [0, 2, 1]]
     return out
@@ -165,21 +299,33 @@ def apply_pose(verts: torch.Tensor, xyz: Sequence[Any], rpy: Sequence[Any]) -> t
 # box
 # --------------------------------------------------------------------------
 
+_BOX_SIGNS = ((-1.0, -1.0, -1.0), (1.0, -1.0, -1.0), (1.0, 1.0, -1.0),
+              (-1.0, 1.0, -1.0), (-1.0, -1.0, 1.0), (1.0, -1.0, 1.0),
+              (1.0, 1.0, 1.0), (-1.0, 1.0, 1.0))
+_BOX_QUADS = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4],
+              [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
+
+
+def _box_faces() -> torch.Tensor:
+    return _faces(_BOX_QUADS)
+
+
 def build_box(params: dict[str, Any], res: dict[str, Any] | None = None):
     ref = _ref_of(params["size"])
     half = _stack(params["size"], ref) / 2.0
-    sx, sy, sz = half[0], half[1], half[2]
-    zero, one = _as_scalar(0.0, ref), _as_scalar(1.0, ref)
-    verts = torch.stack([
-        torch.stack([-sx, -sy, -sz]), torch.stack([sx, -sy, -sz]),
-        torch.stack([sx, sy, -sz]), torch.stack([-sx, sy, -sz]),
-        torch.stack([-sx, -sy, sz]), torch.stack([sx, -sy, sz]),
-        torch.stack([sx, sy, sz]), torch.stack([-sx, sy, sz]),
-    ])
-    quads = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4],
-             [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
-    del zero, one
-    return verts, _faces(quads)
+    signs = torch.tensor(_BOX_SIGNS, dtype=ref[0], device=ref[1])
+    verts = signs * half[None, :]
+    return verts, _cached_faces(("box",), _box_faces, ref[1])
+
+
+def build_box_batch(params_list: Sequence[dict[str, Any]],
+                    res: dict[str, Any] | None = None):
+    ref = _ref_of([p["size"] for p in params_list])
+    half = torch.stack([_stack(p["size"], ref) / 2.0 for p in params_list])
+    signs = torch.tensor(_BOX_SIGNS, dtype=ref[0], device=ref[1])
+    verts = signs[None, :, :] * half[:, None, :]
+    faces = _cached_faces(("box",), _box_faces, ref[1])
+    return [(verts[i], faces) for i in range(verts.shape[0])]
 
 
 # --------------------------------------------------------------------------
@@ -261,6 +407,17 @@ def build_rounded_box(params: dict[str, Any], res: dict[str, Any] | None = None)
 # cylinder
 # --------------------------------------------------------------------------
 
+def _cylinder_quads(segments: int):
+    quads = []
+    b0, t0 = 2, 2 + segments
+    for k in range(segments):
+        k2 = (k + 1) % segments
+        quads.append([b0 + k, b0 + k2, t0 + k2, t0 + k])
+        quads.append([0, b0 + k2, b0 + k])       # bottom, normal -z
+        quads.append([1, t0 + k, t0 + k2])       # top, normal +z
+    return _faces(quads)
+
+
 def build_cylinder(params: dict[str, Any], res: dict[str, Any] | None = None):
     res = res or {}
     segments = int(res.get("cylinder_segments", 64))
@@ -277,20 +434,76 @@ def build_cylinder(params: dict[str, Any], res: dict[str, Any] | None = None):
     bottom_center = torch.stack([zero, zero, -half_h])
     top_center = torch.stack([zero, zero, half_h])
     verts = torch.cat([bottom_center[None], top_center[None], bot, top], dim=0)
+    return verts, _cached_faces(("cylinder", segments),
+                                lambda: _cylinder_quads(segments), ref[1])
 
-    bc, tc, b0, t0 = 0, 1, 2, 2 + segments
-    quads = []
-    for k in range(segments):
-        k2 = (k + 1) % segments
-        quads.append([b0 + k, b0 + k2, t0 + k2, t0 + k])
-        quads.append([bc, b0 + k2, b0 + k])      # bottom, normal -z
-        quads.append([tc, t0 + k, t0 + k2])      # top, normal +z
-    return verts, _faces(quads)
+
+def build_cylinder_batch(params_list: Sequence[dict[str, Any]],
+                         res: dict[str, Any] | None = None):
+    res = res or {}
+    segments = int(res.get("cylinder_segments", 64))
+    count = len(params_list)
+    ref = _ref_of([(p["radius"], p["height"]) for p in params_list])
+    radius = torch.stack([_as_scalar(p["radius"], ref) for p in params_list])
+    half_h = torch.stack([_as_scalar(p["height"], ref) for p in params_list]) / 2.0
+    zero = _as_scalar(0.0, ref)
+
+    angles = torch.arange(segments, dtype=ref[0], device=ref[1]) * (2 * math.pi / segments)
+    cos, sin = torch.cos(angles), torch.sin(angles)
+    ones = torch.ones_like(cos)
+    bot = torch.stack([radius[:, None] * cos[None, :],
+                       radius[:, None] * sin[None, :],
+                       -half_h[:, None] * ones[None, :]], dim=2)
+    top = torch.stack([radius[:, None] * cos[None, :],
+                       radius[:, None] * sin[None, :],
+                       half_h[:, None] * ones[None, :]], dim=2)
+    bottom_center = torch.stack([zero.expand(count), zero.expand(count),
+                                 -half_h], dim=1)[:, None, :]
+    top_center = torch.stack([zero.expand(count), zero.expand(count),
+                              half_h], dim=1)[:, None, :]
+    verts = torch.cat([bottom_center, top_center, bot, top], dim=1)
+    faces = _cached_faces(("cylinder", segments),
+                          lambda: _cylinder_quads(segments), ref[1])
+    return [(verts[i], faces) for i in range(count)]
 
 
 # --------------------------------------------------------------------------
 # sphere
 # --------------------------------------------------------------------------
+
+def _sphere_quads(segments: int, rings: int):
+    if rings < 2:
+        raise ValueError("sphere needs at least 2 rings")
+    r0 = 2
+    quads = []
+    for j in range(segments):                    # top cap
+        j2 = (j + 1) % segments
+        quads.append([0, r0 + j, r0 + j2])
+    for i in range(rings - 2):                   # middle
+        a = r0 + i * segments
+        b = r0 + (i + 1) * segments
+        for j in range(segments):
+            j2 = (j + 1) % segments
+            quads.append([a + j, b + j, b + j2, a + j2])
+    last = r0 + (rings - 2) * segments
+    for j in range(segments):                    # bottom cap
+        j2 = (j + 1) % segments
+        quads.append([1, last + j2, last + j])
+    return _faces(quads)
+
+
+def _sphere_directions(segments: int, rings: int, ref) -> torch.Tensor:
+    """Unit directions of the ``(rings-1) x segments`` latitude rings."""
+    phis = [math.pi * i / rings for i in range(1, rings)]
+    thetas = [2 * math.pi * j / segments for j in range(segments)]
+    sp = torch.tensor([math.sin(p) for p in phis], dtype=ref[0], device=ref[1])
+    cp = torch.tensor([math.cos(p) for p in phis], dtype=ref[0], device=ref[1])
+    ct = torch.tensor([math.cos(t) for t in thetas], dtype=ref[0], device=ref[1])
+    st = torch.tensor([math.sin(t) for t in thetas], dtype=ref[0], device=ref[1])
+    return torch.stack([sp[:, None] * ct[None, :],
+                        sp[:, None] * st[None, :],
+                        cp[:, None].expand(-1, segments)], dim=2)
+
 
 def build_sphere(params: dict[str, Any], res: dict[str, Any] | None = None):
     res = res or {}
@@ -300,40 +513,38 @@ def build_sphere(params: dict[str, Any], res: dict[str, Any] | None = None):
         raise ValueError("sphere needs at least 2 rings")
     ref = _ref_of(params["radius"])
     radius = _as_scalar(params["radius"], ref)
+    zero = _as_scalar(0.0, ref)
 
-    ring_verts = []
-    for i in range(1, rings):
-        phi = math.pi * i / rings
-        sp, cp = math.sin(phi), math.cos(phi)
-        for j in range(segments):
-            theta = 2 * math.pi * j / segments
-            ring_verts.append([radius * sp * math.cos(theta),
-                               radius * sp * math.sin(theta),
-                               radius * cp])
-    verts = torch.stack([_stack(v, ref) for v in ring_verts])
-    top = torch.stack([_as_scalar(0.0, ref), _as_scalar(0.0, ref), radius])
-    bottom = torch.stack([_as_scalar(0.0, ref), _as_scalar(0.0, ref), -radius])
-    verts = torch.cat([top[None], bottom[None], verts], dim=0)
+    directions = _sphere_directions(segments, rings, ref)
+    body = radius * directions
+    top = torch.stack([zero, zero, radius])
+    bottom = torch.stack([zero, zero, -radius])
+    verts = torch.cat([top[None], bottom[None], body.reshape(-1, 3)], dim=0)
+    return verts, _cached_faces(("sphere", segments, rings),
+                                lambda: _sphere_quads(segments, rings), ref[1])
 
-    top_id, bot_id, r0 = 0, 1, 2
-    quads = []
-    # top cap
-    for j in range(segments):
-        j2 = (j + 1) % segments
-        quads.append([top_id, r0 + j, r0 + j2])
-    # middle
-    for i in range(rings - 2):
-        a = r0 + i * segments
-        b = r0 + (i + 1) * segments
-        for j in range(segments):
-            j2 = (j + 1) % segments
-            quads.append([a + j, b + j, b + j2, a + j2])
-    # bottom cap
-    last = r0 + (rings - 2) * segments
-    for j in range(segments):
-        j2 = (j + 1) % segments
-        quads.append([bot_id, last + j2, last + j])
-    return verts, _faces(quads)
+
+def build_sphere_batch(params_list: Sequence[dict[str, Any]],
+                       res: dict[str, Any] | None = None):
+    res = res or {}
+    segments = int(res.get("sphere_segments", 48))
+    rings = int(res.get("sphere_rings", 24))
+    if rings < 2:
+        raise ValueError("sphere needs at least 2 rings")
+    count = len(params_list)
+    ref = _ref_of([p["radius"] for p in params_list])
+    radius = torch.stack([_as_scalar(p["radius"], ref) for p in params_list])
+    zero = _as_scalar(0.0, ref)
+
+    directions = _sphere_directions(segments, rings, ref)
+    body = radius[:, None, None, None] * directions[None]
+    top = torch.stack([zero.expand(count), zero.expand(count), radius], dim=1)
+    bottom = torch.stack([zero.expand(count), zero.expand(count), -radius], dim=1)
+    verts = torch.cat([top[:, None], bottom[:, None],
+                       body.reshape(count, -1, 3)], dim=1)
+    faces = _cached_faces(("sphere", segments, rings),
+                          lambda: _sphere_quads(segments, rings), ref[1])
+    return [(verts[i], faces) for i in range(count)]
 
 
 # --------------------------------------------------------------------------
@@ -549,71 +760,62 @@ def _orient_cap(verts: torch.Tensor, faces: torch.Tensor,
 # extrude
 # --------------------------------------------------------------------------
 
-def _ring_area(ring) -> float:
-    if all(isinstance(c, torch.Tensor) for pt in ring for c in pt):
-        # one device round-trip per ring instead of one per coordinate
-        pts = torch.stack([torch.stack([c.reshape(()) for c in pt]) for pt in ring])
-        x, y = pts[:, 0], pts[:, 1]
-        return 0.5 * float(torch.sum(x * torch.roll(y, -1)
-                                     - torch.roll(x, -1) * y))
-    pts = np.asarray([[float(_detach_np(c)) for c in pt] for pt in ring], dtype=float)
-    return _signed_area(pts)
-
-
-def _normalize_rings(rings_xy):
-    """Outer counter-clockwise, holes clockwise (outward normals)."""
-    out = []
-    for index, ring in enumerate(rings_xy):
-        area = _ring_area(ring)
-        want_positive = index == 0
-        if (area > 0) != want_positive:
-            ring = list(ring)[::-1]
-        out.append(ring)
-    return out
+def _extrude_side_quads(counts: tuple[int, ...]) -> torch.Tensor:
+    quads = []
+    offset = 0
+    n_total = sum(counts)
+    for count in counts:
+        for i in range(count):
+            j = (i + 1) % count
+            a, b = offset + i, offset + j
+            # Rings are normalized (outer CCW, holes CW) so one winding order
+            # gives outward normals for both.
+            quads.append([a, b, n_total + b, n_total + a])
+        offset += count
+    return _faces(quads)
 
 
 def build_extrude(params: dict[str, Any], res: dict[str, Any] | None = None):
-    ref = _ref_of(params["profile"], params.get("holes") or [], params["height"])
+    holes = params.get("holes")
+    holes = [] if holes is None else list(holes)
+    ref = _ref_of(params["profile"], holes, params["height"])
     height = _as_scalar(params["height"], ref)
-    rings_xy = _normalize_rings([params["profile"], *list(params.get("holes") or [])])
-    ring_pts = [_points2(r, ref) for r in rings_xy]
+    rings = [params["profile"], *holes]
+    ring_t = [_coerce_points2(ring, ref) for ring in rings]
+    counts = tuple(int(t.shape[0]) for t in ring_t)
     cap = bool(params.get("cap", True))
 
-    counts = tuple(len(r) for r in rings_xy)
-    bottom_parts, top_parts, side_quads = [], [], []
-    offset = 0
-    offsets = []
-    for pts in ring_pts:
-        offsets.append(offset)
-        z0 = torch.zeros((len(pts), 1), dtype=ref[0], device=ref[1])
-        z1 = torch.ones((len(pts), 1), dtype=ref[0], device=ref[1]) * height
-        bottom_parts.append(torch.cat([pts, z0], dim=1))
-        top_parts.append(torch.cat([pts, z1], dim=1))
-        offset += len(pts)
-    bottom = torch.cat(bottom_parts, dim=0)
-    top = torch.cat(top_parts, dim=0)
+    # One host round-trip for all ring windings instead of one per ring.
+    areas = torch.stack([_signed_area_tensor(t.detach()) for t in ring_t])
+    positive = areas.gt(0).tolist()
+    normalized = []
+    for index, (pts, is_positive) in enumerate(zip(ring_t, positive)):
+        # Outer counter-clockwise, holes clockwise (outward normals).
+        if is_positive != (index == 0):
+            pts = pts.flip(0)
+        normalized.append(pts)
+    ring_t = normalized
+
+    n_total = sum(counts)
+    xy = torch.cat(ring_t, dim=0)
+    z0 = torch.zeros((n_total, 1), dtype=ref[0], device=ref[1])
+    z1 = torch.ones((n_total, 1), dtype=ref[0], device=ref[1]) * height
+    bottom = torch.cat([xy, z0], dim=1)
+    top = torch.cat([xy, z1], dim=1)
     verts = torch.cat([bottom, top], dim=0)
-    n_total = bottom.shape[0]
 
-    # side walls
-    for ring_index, off in enumerate(offsets):
-        count = counts[ring_index]
-        for i in range(count):
-            j = (i + 1) % count
-            a, b = off + i, off + j
-            # Rings are normalized (outer CCW, holes CW) so one winding order
-            # gives outward normals for both.
-            side_quads.append([a, b, n_total + b, n_total + a])
-    side_faces = _faces(side_quads).to(verts.device)
-
-    face_parts = [side_faces]
+    face_parts = [_cached_faces(("extrude_sides",) + counts,
+                                lambda: _extrude_side_quads(counts), ref[1])]
     if cap:
-        nominal = [np.asarray([_detach_np(c) for c in r], dtype=float)[:, :2]
-                   for r in rings_xy]
         ident = (res or {}).get("topology_key")
-        key = ("extrude_cap", counts, ident if ident is not None
-               else _shape_key(nominal))
-        tri = _cap_triangles(nominal, key)
+        key = ("extrude_cap", counts, ident) if ident is not None else None
+        if key is not None and key in _TOPO_CACHE:
+            tri = _TOPO_CACHE[key]
+        else:
+            nominal = [t.detach().cpu().double().numpy() for t in ring_t]
+            if key is None:
+                key = ("extrude_cap", counts, _shape_key(nominal))
+            tri = _cap_triangles(nominal, key)
         tri_t = tri.to(verts.device)
         bottom_faces = tri_t.clone()
         top_faces = tri_t + n_total
@@ -629,41 +831,10 @@ def build_extrude(params: dict[str, Any], res: dict[str, Any] | None = None):
 # revolve
 # --------------------------------------------------------------------------
 
-def build_revolve(params: dict[str, Any], res: dict[str, Any] | None = None):
-    res = res or {}
-    segments = int(res.get("revolve_segments", 64))
-    profile = params["profile"]
-    ref = _ref_of(profile, params.get("angle_deg", 360.0))
-    angle_deg = params.get("angle_deg", 360.0)
-    angle = _as_scalar(angle_deg, ref) * (math.pi / 180.0)
-    closed = abs(float(_detach_np(angle_deg))) % 360.0 < 1e-9
-    count = segments if closed else segments + 1
-
-    rings: list[torch.Tensor] = []
-    axis_flags: list[bool] = []
-    for r, z in profile:
-        axis = _is_axis_radius(r)
-        axis_flags.append(axis)
-        zt = _as_scalar(z, ref)
-        if axis:
-            rings.append(torch.stack([_as_scalar(0.0, ref), _as_scalar(0.0, ref), zt])[None])
-        else:
-            rt = _as_scalar(r, ref)
-            thetas = torch.arange(count, dtype=ref[0], device=ref[1])
-            thetas = thetas * (angle / segments)
-            # keep z differentiable
-            ring = torch.stack([rt * torch.cos(thetas), rt * torch.sin(thetas),
-                                zt * torch.ones_like(thetas)], dim=1)
-            rings.append(ring)
-    verts = torch.cat(rings, dim=0)
-    offsets = []
-    off = 0
-    for ring in rings:
-        offsets.append(off)
-        off += ring.shape[0]
-
+def _revolve_side_quads(offsets, axis_flags, segments: int, count: int,
+                        closed: bool) -> torch.Tensor:
     quads: list[list[int]] = []
-    n = len(profile)
+    n = len(offsets)
     for i in range(n):
         j = (i + 1) % n
         a_off, b_off = offsets[i], offsets[j]
@@ -682,31 +853,78 @@ def build_revolve(params: dict[str, Any], res: dict[str, Any] | None = None):
                     poly.append(v)
             if len(poly) >= 3:
                 quads.append(poly)
-    faces = _faces(quads).to(verts.device)
+    return _faces(quads)
+
+
+def build_revolve(params: dict[str, Any], res: dict[str, Any] | None = None):
+    res = res or {}
+    segments = int(res.get("revolve_segments", 64))
+    profile = params["profile"]
+    ref = _ref_of(profile, params.get("angle_deg", 360.0))
+    angle_deg = params.get("angle_deg", 360.0)
+    angle = _as_scalar(angle_deg, ref) * (math.pi / 180.0)
+    closed = abs(float(_detach_np(angle_deg))) % 360.0 < 1e-9
+    count = segments if closed else segments + 1
+    prof = _coerce_points2(profile, ref)                    # (N, 2)
+    n = int(prof.shape[0])
+    rs, zs = prof[:, 0], prof[:, 1]
+    zero = _as_scalar(0.0, ref)
+    # one host round-trip for all axis radii
+    axis_flags = (rs.detach().abs() < 1e-9).tolist()
+
+    thetas = torch.arange(count, dtype=ref[0], device=ref[1]) * (angle / segments)
+    cos, sin = torch.cos(thetas), torch.sin(thetas)
+    ones = torch.ones_like(thetas)
+
+    rings: list[torch.Tensor] = []
+    for i in range(n):
+        zt = zs[i]
+        if axis_flags[i]:
+            rings.append(torch.stack([zero, zero, zt])[None])
+        else:
+            rt = rs[i]
+            # keep z differentiable
+            rings.append(torch.stack([rt * cos, rt * sin, zt * ones], dim=1))
+    verts = torch.cat(rings, dim=0)
+    offsets = []
+    off = 0
+    for ring in rings:
+        offsets.append(off)
+        off += ring.shape[0]
+
+    faces = _cached_faces(
+        ("revolve_sides", n, segments, closed, tuple(axis_flags)),
+        lambda: _revolve_side_quads(offsets, axis_flags, segments, count, closed),
+        ref[1])
 
     if not closed:
         # Cap both open ends with the profile polygon in the (r, z) plane.
-        prof = np.asarray([[_detach_np(r), _detach_np(z)] for r, z in profile], dtype=float)
         ident = (res or {}).get("topology_key")
-        key = ("revolve_cap", len(profile), segments,
-               ident if ident is not None else _shape_key([prof]))
-        tri = _cap_triangles([prof], key).to(verts.device)
+        key = ("revolve_cap", n, segments, ident) if ident is not None else None
+        if key is not None and key in _TOPO_CACHE:
+            tri = _TOPO_CACHE[key]
+        else:
+            prof_np = np.asarray([[_detach_np(r), _detach_np(z)]
+                                  for r, z in zip(rs.tolist(), zs.tolist())],
+                                 dtype=float)
+            if key is None:
+                key = ("revolve_cap", n, segments, _shape_key([prof_np]))
+            tri = _cap_triangles([prof_np], key)
+        tri = tri.to(verts.device)
+
         # Map (r, z) triangle indices to ring vertices at theta=0 / theta=end.
-        def map_cap(theta_value: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-            cap_verts = []
-            for r, z in profile:
-                rt, zt = _as_scalar(r, ref), _as_scalar(z, ref)
-                cap_verts.append(torch.stack([rt * torch.cos(theta_value),
-                                              rt * torch.sin(theta_value), zt]))
-            return torch.stack(cap_verts), tri
+        def map_cap(theta_value: torch.Tensor) -> torch.Tensor:
+            return torch.stack([rs * torch.cos(theta_value),
+                                rs * torch.sin(theta_value), zs], dim=1)
+
         theta0 = _as_scalar(0.0, ref)
         theta1 = angle
-        v0, f0 = map_cap(theta0)
-        v1, f1 = map_cap(theta1)
+        v0 = map_cap(theta0)
+        v1 = map_cap(theta1)
         verts = torch.cat([verts, v0, v1], dim=0)
-        base = verts.shape[0] - 2 * len(profile)
-        f0 = f0 + base
-        f1 = f1 + base + len(profile)
+        base = verts.shape[0] - 2 * n
+        f0 = tri + base
+        f1 = tri + base + n
         # Outward normals: -e_theta at start, +e_theta at end.
         d0 = torch.stack([torch.sin(theta0), -torch.cos(theta0), _as_scalar(0.0, ref)])
         d1 = torch.stack([-torch.sin(theta1), torch.cos(theta1), _as_scalar(0.0, ref)])
@@ -720,61 +938,72 @@ def build_revolve(params: dict[str, Any], res: dict[str, Any] | None = None):
 # loft
 # --------------------------------------------------------------------------
 
-def build_loft(params: dict[str, Any], res: dict[str, Any] | None = None):
-    profiles = list(params["profiles"])
-    # All sections must share one winding; reversing only some of them would
-    # twist the ring correspondence, so mixed windings are rejected with a
-    # clear message and clockwise sections are reversed together.
-    signs = {_ring_area(sec) >= 0 for sec in profiles}
-    if len(signs) > 1:
-        raise ValueError(
-            "loft: all sections must use the same winding direction; reverse "
-            "the clockwise sections instead of mixing orientations")
-    if profiles and _ring_area(profiles[0]) < 0:
-        profiles = [list(sec)[::-1] for sec in profiles]
-    counts = {len(sec) for sec in profiles}
-    if len(counts) != 1:
-        raise ValueError("loft: all sections need the same vertex count")
-    n = counts.pop()
-    ref = _ref_of(profiles, params.get("z_positions") or [])
-    zs = params.get("z_positions")
-    if zs is None:
-        zs = [float(i) / max(1, len(profiles) - 1) for i in range(len(profiles))]
-
-    ring_tensors = []
-    for sec, z in zip(profiles, zs):
-        xy = _points2(sec, ref)
-        zt = _as_scalar(z, ref)
-        ring_tensors.append(torch.cat([xy, zt * torch.ones((n, 1), dtype=ref[0],
-                                                           device=ref[1])], dim=1))
-    verts = torch.cat(ring_tensors, dim=0)
-    quads: list[list[int]] = []
-    for r in range(len(ring_tensors) - 1):
+def _loft_side_quads(n: int, sections: int) -> torch.Tensor:
+    quads = []
+    for r in range(sections - 1):
         a, b = r * n, (r + 1) * n
         for i in range(n):
             j = (i + 1) % n
             quads.append([a + i, a + j, b + j, b + i])
-    faces = _faces(quads).to(verts.device)
+    return _faces(quads)
+
+
+def build_loft(params: dict[str, Any], res: dict[str, Any] | None = None):
+    profiles = list(params["profiles"])
+    zs = params.get("z_positions")
+    ref = _ref_of(profiles, zs if zs is not None else [])
+    sections = [_coerce_points2(sec, ref) for sec in profiles]
+    if not sections:
+        raise ValueError("loft: at least one section is required")
+    counts = {int(sec.shape[0]) for sec in sections}
+    if len(counts) != 1:
+        raise ValueError("loft: all sections need the same vertex count")
+    n = counts.pop()
+
+    # All sections share one winding; reversing only some of them would twist
+    # the ring correspondence, so mixed windings are rejected and clockwise
+    # sections are reversed together.  Areas are computed for every section at
+    # once (one host round-trip).
+    areas = _signed_area_tensor(torch.stack([s.detach() for s in sections], dim=0))
+    signs = areas.ge(0).tolist()
+    if len(set(signs)) > 1:
+        raise ValueError(
+            "loft: all sections must use the same winding direction; reverse "
+            "the clockwise sections instead of mixing orientations")
+    if not signs[0]:
+        sections = [sec.flip(0) for sec in sections]
+    xy = torch.stack(sections, dim=0)                       # (S, n, 2)
+
+    zs = params.get("z_positions")
+    if zs is None:
+        zs = [float(i) / max(1, len(sections) - 1) for i in range(len(sections))]
+    if isinstance(zs, torch.Tensor) and zs.dim() == 1:
+        zt = _to_ref(zs, ref)
+    else:
+        zt = _stack(list(zs), ref)
+    zcol = zt.reshape(-1, 1, 1).expand(-1, n, 1)
+    verts = torch.cat([xy, zcol], dim=2).reshape(-1, 3)
+
+    faces = _cached_faces(("loft_sides", n, len(sections)),
+                          lambda: _loft_side_quads(n, len(sections)), ref[1])
 
     # caps; each end uses its own nominal section for triangulation.  With a
     # fixed topology key the triangulation is cached, so the per-point
     # device->host conversion of the sections is skipped after the first run.
     ident = (res or {}).get("topology_key")
-    key = ("loft_cap", n, len(profiles))
+    key = ("loft_cap", n, len(sections))
     bot_key = key + (0, ident)
     top_key = key + (1, ident)
+    top_base = (len(sections) - 1) * n
     if ident is not None and bot_key in _TOPO_CACHE and top_key in _TOPO_CACHE:
         bottom_faces = _TOPO_CACHE[bot_key].to(verts.device)
-        top_base = (len(ring_tensors) - 1) * n
         top_faces = _TOPO_CACHE[top_key].to(verts.device) + top_base
     else:
-        nominal = [np.asarray([[_detach_np(c) for c in pt] for pt in sec],
-                              dtype=float) for sec in profiles]
+        nominal = [sec.detach().cpu().double().numpy() for sec in sections]
         if ident is None:
             bot_key = key + (0, _shape_key(nominal[:1]))
             top_key = key + (1, _shape_key(nominal[-1:]))
         bottom_faces = _cap_triangles(nominal[:1], bot_key).to(verts.device)
-        top_base = (len(ring_tensors) - 1) * n
         top_faces = _cap_triangles(nominal[-1:], top_key).to(verts.device) + top_base
     down = torch.tensor([0.0, 0.0, -1.0], dtype=ref[0], device=ref[1])
     up = torch.tensor([0.0, 0.0, 1.0], dtype=ref[0], device=ref[1])
@@ -788,12 +1017,36 @@ def build_loft(params: dict[str, Any], res: dict[str, Any] | None = None):
 # tube
 # --------------------------------------------------------------------------
 
+def _tube_side_quads(n: int, segments: int, closed: bool) -> torch.Tensor:
+    pairs = [(i, i + 1) for i in range(n - 1)]
+    if closed:
+        pairs.append((n - 1, 0))
+    quads = []
+    for a, b in pairs:
+        a0, b0 = a * segments, b * segments
+        for k in range(segments):
+            k2 = (k + 1) % segments
+            quads.append([a0 + k, a0 + k2, b0 + k2, b0 + k])
+    return _faces(quads)
+
+
+def _tube_cap_quads(n: int, segments: int):
+    start_id, end_id = n * segments, n * segments + 1
+    start, end = [], []
+    end_base = (n - 1) * segments
+    for k in range(segments):
+        k2 = (k + 1) % segments
+        start.append([start_id, k2, k])
+        end.append([end_id, end_base + k, end_base + k2])
+    return _faces(start), _faces(end)
+
+
 def build_tube(params: dict[str, Any], res: dict[str, Any] | None = None):
     path = params["path"]
     segments = int(params.get("segments", 24))
     closed = bool(params.get("closed", False))
     ref = _ref_of(path, params["radius"])
-    pts = _points3(path, ref)
+    pts = _coerce_points3(path, ref)
     radius = _as_scalar(params["radius"], ref)
     n = pts.shape[0]
     if n < 2:
@@ -804,18 +1057,17 @@ def build_tube(params: dict[str, Any], res: dict[str, Any] | None = None):
     def norm(v: torch.Tensor, eps: float = 1e-12) -> torch.Tensor:
         return v / torch.linalg.vector_norm(v, dim=-1, keepdim=True).clamp_min(eps)
 
-    # tangents
-    tangents = []
-    for i in range(n):
-        if closed:
-            prev, nxt = pts[(i - 1) % n], pts[(i + 1) % n]
-        else:
-            prev, nxt = pts[max(i - 1, 0)], pts[min(i + 1, n - 1)]
-        tangents.append(norm(nxt - prev))
-    tangents_t = torch.stack(tangents)
+    # tangents (batched; open paths clamp the endpoints)
+    if closed:
+        prev, nxt = torch.roll(pts, 1, 0), torch.roll(pts, -1, 0)
+    else:
+        idx_prev = torch.arange(n, device=pts.device).clamp_min(1) - 1
+        idx_next = torch.arange(n, device=pts.device).clamp_max(n - 2) + 1
+        prev, nxt = pts[idx_prev], pts[idx_next]
+    tangents_t = norm(nxt - prev)
 
     # initial frame uses a nominal, value-independent reference choice
-    nominal_path = np.asarray([[_detach_np(c) for c in p] for p in path], dtype=float)
+    nominal_path = pts.detach().cpu().double().numpy()
     t0_np = nominal_path[1] - nominal_path[0]
     t0_np = t0_np / max(np.linalg.norm(t0_np), 1e-12)
     ref_vec = np.array([0.0, 0.0, 1.0])
@@ -835,44 +1087,29 @@ def build_tube(params: dict[str, Any], res: dict[str, Any] | None = None):
                    + torch.cross(axis_hat, n_prev) * sin
                    + axis_hat * torch.dot(axis_hat, n_prev) * (1.0 - cos))
         normals.append(norm(torch.where(sin < 1e-9, n_prev, rotated)))
-    binormals = [norm(torch.cross(tangents_t[i], normals[i])) for i in range(n)]
+    normals_t = torch.stack(normals)
+    binormals = norm(torch.cross(tangents_t, normals_t, dim=1))
 
-    ring_verts = []
-    for center, normal, binormal in zip(pts, normals, binormals):
-        thetas = torch.arange(segments, dtype=ref[0], device=ref[1]) * (2 * math.pi / segments)
-        ring = center[None] + radius * (torch.cos(thetas)[:, None] * normal[None]
-                                        + torch.sin(thetas)[:, None] * binormal[None])
-        ring_verts.append(ring)
-    verts = torch.cat(ring_verts, dim=0)
-
-    pairs = [(i, i + 1) for i in range(n - 1)]
-    if closed:
-        pairs.append((n - 1, 0))
-    quads: list[list[int]] = []
-    for a, b in pairs:
-        a0, b0 = a * segments, b * segments
-        for k in range(segments):
-            k2 = (k + 1) % segments
-            quads.append([a0 + k, a0 + k2, b0 + k2, b0 + k])
-    faces = _faces(quads).to(verts.device)
+    thetas = torch.arange(segments, dtype=ref[0], device=ref[1]) * (2 * math.pi / segments)
+    ring = (pts[:, None, :]
+            + radius * (torch.cos(thetas)[None, :, None] * normals_t[:, None, :]
+                        + torch.sin(thetas)[None, :, None] * binormals[:, None, :]))
+    verts = ring.reshape(-1, 3)
+    faces = _cached_faces(("tube_sides", n, segments, closed),
+                          lambda: _tube_side_quads(n, segments, closed), ref[1])
     if not closed:
         # end caps as fans around the path endpoints
-        quads = []
-        start_center = pts[0]
-        end_center = pts[-1]
+        start_center, end_center = pts[0], pts[-1]
         vc = torch.stack([start_center, end_center])
         verts = torch.cat([verts, vc], dim=0)
-        start_id, end_id = verts.shape[0] - 2, verts.shape[0] - 1
-        start_quads, end_quads = [], []
-        for k in range(segments):
-            k2 = (k + 1) % segments
-            start_quads.append([start_id, k2, k])
-            end_base = (n - 1) * segments
-            end_quads.append([end_id, end_base + k, end_base + k2])
-        start_faces = _canonical_winding(verts, _faces(start_quads).to(verts.device),
-                                         -tangents_t[0])
-        end_faces = _canonical_winding(verts, _faces(end_quads).to(verts.device),
-                                       tangents_t[-1])
+        start_faces = _cached_faces(
+            ("tube_cap_start", n, segments),
+            lambda: _tube_cap_quads(n, segments)[0], ref[1])
+        end_faces = _cached_faces(
+            ("tube_cap_end", n, segments),
+            lambda: _tube_cap_quads(n, segments)[1], ref[1])
+        start_faces = _canonical_winding(verts, start_faces, -tangents_t[0])
+        end_faces = _canonical_winding(verts, end_faces, tangents_t[-1])
         faces = torch.cat([faces, start_faces, end_faces], dim=0)
     return verts, faces
 
@@ -921,6 +1158,13 @@ BUILDERS = {
     "mesh_file": build_mesh_file,
 }
 
+#: Primitives with a cross-entity batched builder ``(params_list, res)``.
+BATCHERS = {
+    "box": build_box_batch,
+    "cylinder": build_cylinder_batch,
+    "sphere": build_sphere_batch,
+}
+
 
 def build_primitive(primitive: str, params: dict[str, Any] | None = None,
                     res: dict[str, Any] | None = None):
@@ -932,3 +1176,18 @@ def build_primitive(primitive: str, params: dict[str, Any] | None = None,
     if params is None:
         return lambda p, r=None: builder(p, res if r is None else r)
     return builder(params, res)
+
+
+def build_primitives(primitive: str, params_list: Sequence[dict[str, Any]],
+                     res: dict[str, Any] | None = None):
+    """Build the same primitive for several entities in one batched pass.
+
+    Returns ``[(verts, faces), ...]`` in the input order.  Primitives without a
+    batched builder fall back to one call each, so callers can group freely.
+    """
+    if not params_list:
+        return []
+    batcher = BATCHERS.get(primitive)
+    if batcher is None:
+        return [build_primitive(primitive, params, res) for params in params_list]
+    return batcher(params_list, res)
