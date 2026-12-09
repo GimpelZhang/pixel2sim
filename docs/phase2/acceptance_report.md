@@ -5,9 +5,9 @@
 | B1 | 容器与 Phase 1 回归 | **通过** | `runs/phase2/p0_container.json` |
 | B2 | 张量端原语 | **通过** | `tests/unit/twin` |
 | B3 | 张量端/Blender 一致性 | **通过** | `runs/phase2/parity.json` |
-| B4 | 感知前端 | **未通过** | `runs/phase2/perception_eval.json` |
-| B5 | 开发集参数找回 | **未通过** | `runs/phase2/dev_gt/summary.json` |
-| B6 | 基准集参数找回 | **未通过** | `runs/phase2/test_gt/summary.json` |
+| B4 | 感知前端 | **未通过（用户已知悉并接受，2026-12-09）** | `runs/phase2/perception_eval.json` |
+| B5 | 开发集参数找回 | **未通过（用户已知悉并接受，2026-12-09）** | `runs/phase2/dev_gt/summary.json` |
+| B6 | 基准集参数找回 | **未通过（用户已知悉并接受，2026-12-09）** | `runs/phase2/test_gt/summary.json` |
 | B7 | 准入规则 | **通过** | `runs/phase2/b7.json` |
 | B8 | 可复现性 | **未通过** | `runs/phase2/reproducibility.json` |
 | B9 | 感知证据拟合（只记录） | 记录 | `runs/phase2/test_perceived/summary.json` |

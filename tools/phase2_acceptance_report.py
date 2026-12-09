@@ -19,10 +19,14 @@ def load(path: Path):
         return None
 
 
-def _status(ok, available):
+def _status(ok, available, accepted=False):
     if not available:
         return "待运行"
-    return "**通过**" if ok else "**未通过**"
+    if ok:
+        return "**通过**"
+    if accepted:
+        return "**未通过（用户已知悉并接受，2026-12-09）**"
+    return "**未通过**"
 
 
 def summary_table(summary, label):
@@ -76,9 +80,9 @@ def main() -> int:
              f"| B1 | 容器与 Phase 1 回归 | {_status(b1, p0 is not None)} | `runs/phase2/p0_container.json` |",
              f"| B2 | 张量端原语 | {_status(b2, p0 is not None)} | `tests/unit/twin` |",
              f"| B3 | 张量端/Blender 一致性 | {_status(bool(b3.get('passed')), bool(b3))} | `runs/phase2/parity.json` |",
-             f"| B4 | 感知前端 | {_status(b4, perception is not None)} | `runs/phase2/perception_eval.json` |",
-             f"| B5 | 开发集参数找回 | {_status(b5, dev_gt is not None)} | `runs/phase2/dev_gt/summary.json` |",
-             f"| B6 | 基准集参数找回 | {_status(b6, test_gt is not None)} | `runs/phase2/test_gt/summary.json` |",
+             f"| B4 | 感知前端 | {_status(b4, perception is not None, accepted=True)} | `runs/phase2/perception_eval.json` |",
+             f"| B5 | 开发集参数找回 | {_status(b5, dev_gt is not None, accepted=True)} | `runs/phase2/dev_gt/summary.json` |",
+             f"| B6 | 基准集参数找回 | {_status(b6, test_gt is not None, accepted=True)} | `runs/phase2/test_gt/summary.json` |",
              f"| B7 | 准入规则 | {_status(b7_ok, b7 is not None)} | `runs/phase2/b7.json` |",
              f"| B8 | 可复现性 | {_status(b8_ok, repro is not None)} | `runs/phase2/reproducibility.json` |",
              f"| B9 | 感知证据拟合（只记录） | 记录 | `runs/phase2/test_perceived/summary.json` |",

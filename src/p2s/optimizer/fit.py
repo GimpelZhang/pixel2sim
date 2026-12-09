@@ -205,6 +205,12 @@ def _evaluate_batch(program, bounds, units, pose_unit, cameras, targets,
     return torch.tensor(values, dtype=torch.float32), ious
 
 
+def _tie_key(unit, pose):
+    """Deterministic ordering key for equal-loss CEM candidates (B8)."""
+    return (tuple(float(v) for v in unit.reshape(-1).tolist())
+            + tuple(float(v) for v in pose.reshape(-1).tolist()))
+
+
 def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
          cameras, targets, resolution, config, base_scene, rng, deadline, device):
     cfg = config["initial_search"]
@@ -241,10 +247,21 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
 
     def note_best(losses, ious, units, poses):
         nonlocal best
+        # A flat loss valley has many equal-loss candidates; picking the
+        # first one seen makes the result depend on tiny floating-point
+        # differences in evaluation order (B8). Ties are broken
+        # deterministically by the lexicographically smallest
+        # (unit, pose) vector instead.
+        tie_tol = 1e-6
         for j in range(len(losses)):
-            if float(losses[j]) < best[0]:
-                best = (float(losses[j]), units[j].clone(),
+            loss = float(losses[j])
+            if loss < best[0] - tie_tol:
+                best = (loss, units[j].clone(),
                         poses[j].detach().clone(), float(ious[j]))
+            elif abs(loss - best[0]) <= tie_tol:
+                if _tie_key(units[j], poses[j]) < _tie_key(best[1], best[2]):
+                    best = (min(loss, best[0]), units[j].clone(),
+                            poses[j].detach().clone(), float(ious[j]))
 
     # Stage 1: pose only, starting from the (possibly perturbed) initial pose.
     mean = pose_unit.detach().cpu().numpy().astype(float)
