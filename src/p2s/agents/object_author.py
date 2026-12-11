@@ -116,6 +116,10 @@ def tool_result_block(tool_use_id: str, payload: dict[str, Any]) -> dict[str, An
     return {"type": "tool_result", "tool_use_id": tool_use_id, "content": content}
 
 
+REPO_ROOT = Path(__file__).resolve().parents[3]
+AUTHORING_GUIDE = REPO_ROOT / "docs" / "phase3" / "authoring_guide.md"
+
+
 class ObjectAuthor:
     def __init__(
         self,
@@ -153,6 +157,12 @@ class ObjectAuthor:
         self.time_budget = time_budget or time_budget_for("object_author", config_path)
         self.finished = False
         self.failure: str | None = None
+        # P4: real-model runs must see the authoring guide (hollow objects,
+        # contact_exempt, unidentifiable constants).
+        self.system_prompt = SYSTEM_PROMPT
+        if AUTHORING_GUIDE.exists():
+            self.system_prompt += ("\n\n# Program authoring guide\n"
+                                   + AUTHORING_GUIDE.read_text(encoding="utf-8"))
 
     # ------------------------------------------------------------------
     def _initial_content(self) -> list[dict[str, Any]]:
@@ -231,7 +241,7 @@ class ObjectAuthor:
                     "The finish reserve has been reached. Stop exploring and call "
                     "`finish` with an honest summary.")})
             turn: TurnResult = self.client.run_turn(
-                messages, tools=tools, system=SYSTEM_PROMPT,
+                messages, tools=tools, system=self.system_prompt,
                 max_tokens=self.max_tokens)
             messages.append({"role": "assistant", "content": turn.content})
             if not turn.tool_uses:

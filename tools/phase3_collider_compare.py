@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Phase 3 P4: compare wallboard vs solid-shell programs on hollow objects.
+
+For each pair of programs (``program_wall.py`` and ``program_solid.py``) this
+
+  1. builds the program into a temp run directory,
+  2. exports it and runs the Phase 1 gates,
+  3. records the penetrating-pair findings and the single-object P-Pen proxy.
+
+The programs themselves are authoring work (design session); this harness only
+runs the mechanical comparison and writes JSON/markdown.
+
+    tools/run.sh python tools/phase3_collider_compare.py \
+        --object <object_dir> --wall program_wall.py --solid program_solid.py
+
+Input layout expected for the report:
+
+    /mnt/E/pixel2sim/runs_p3/collider_compare/<object_id>/
+        wall/program.py, solid/program.py
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+PENETRATION_CATEGORIES = {"rest_overlap", "collision", "combined_collision"}
+
+
+def _run_one(program: Path, work: Path) -> dict:
+    from p2s.blender_worker.client import build as blender_build
+    from p2s.physics_export.export import export_asset
+    from p2s.physics_export.validate import validate_asset
+
+    work.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(program, work / "program.py")
+    try:
+        blender_build(work / "program.py", work, timeout=900.0)
+        export_asset(work)
+        report = validate_asset(work)
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+    findings = report.get("findings") or []
+    penetrating = [f for f in findings if f.get("category") in PENETRATION_CATEGORIES]
+    return {
+        "ok": True,
+        "passed": bool(report.get("passed")),
+        "penetrating_pairs": len(penetrating),
+        "penetrating_findings": penetrating[:50],
+        "finding_categories": sorted({f.get("category") for f in findings}),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--object", action="append", required=True,
+                        help="object directory containing wall/ and solid/")
+    parser.add_argument("--out", default="/mnt/E/pixel2sim/runs_p3/collider_compare.json")
+    parser.add_argument("--keep", action="store_true", help="keep temp build dirs")
+    args = parser.parse_args(argv)
+
+    results = []
+    for object_dir in map(Path, args.object):
+        wall = object_dir / "wall" / "program.py"
+        solid = object_dir / "solid" / "program.py"
+        if not wall.exists() or not solid.exists():
+            print(f"missing wall/solid program under {object_dir}", file=sys.stderr)
+            return 2
+        with tempfile.TemporaryDirectory(prefix="p3_collider_") as tmp:
+            root = Path(tmp)
+            results.append({
+                "object": object_dir.name,
+                "wall": _run_one(wall, root / "wall"),
+                "solid": _run_one(solid, root / "solid"),
+            })
+            if args.keep:
+                keep = Path(args.out).parent / "work" / object_dir.name
+                shutil.copytree(root, keep, dirs_exist_ok=True)
+        print(f"[collider] {object_dir.name}: wall="
+              f"{results[-1]['wall'].get('penetrating_pairs')} solid="
+              f"{results[-1]['solid'].get('penetrating_pairs')} penetrating pairs",
+              flush=True)
+
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
