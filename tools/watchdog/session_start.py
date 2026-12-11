@@ -20,7 +20,7 @@ TASK_RE = re.compile(r"^\s*-\s*\[(?P<mark>[ xX])\]\s*(?P<id>(?:P|T|W)\d+)\b")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 JOBS_DIR = Path(os.environ.get("P2S_JOBS_DIR", str(REPO_ROOT / "runs" / "watchdog")))
 STATE_FILE = Path(os.environ.get("P2S_STATE_FILE", str(REPO_ROOT / ".omc" / "p2s" / "session_state.json")))
-LEDGER = Path(os.environ.get("P2S_LEDGER", str(Path.home() / "robot" / "pixel2sim_phase2_Complete.md")))
+LEDGER = Path(os.environ.get("P2S_LEDGER", str(Path.home() / "robot" / "pixel2sim_phase3_Complete.md")))
 TERMINAL_WINDOW_S = 24 * 3600  # show only recent terminal jobs; older ones are noise
 TERMINAL_LIMIT = 10
 
