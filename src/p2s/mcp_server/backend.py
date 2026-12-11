@@ -194,7 +194,7 @@ class RealBackend:
         residuals: dict[str, float] = {}
         for index, view in enumerate(view_list):
             name = view["name"]
-            alpha = out.alpha[index, ..., 0].detach().cpu().numpy()
+            alpha = out.alpha[0, index, ..., 0].detach().cpu().numpy()
             pred = alpha >= 0.5
             target = _load_mask(evidence_dir, name, (res, res))
             if target is not None:
