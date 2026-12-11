@@ -31,6 +31,14 @@ from pathlib import Path
 PENETRATION_CATEGORIES = {"rest_overlap", "collision", "combined_collision"}
 
 
+def _penetration_depth(finding: dict) -> float | None:
+    for key in ("distance_m", "distance", "depth", "penetration", "penetration_m"):
+        value = finding.get(key)
+        if isinstance(value, (int, float)):
+            return float(value)
+    return None
+
+
 def _run_one(program: Path, work: Path) -> dict:
     from p2s.blender_worker.client import build as blender_build
     from p2s.physics_export.export import export_asset
@@ -46,10 +54,14 @@ def _run_one(program: Path, work: Path) -> dict:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
     findings = report.get("findings") or []
     penetrating = [f for f in findings if f.get("category") in PENETRATION_CATEGORIES]
+    depths = [d for d in (_penetration_depth(f) for f in penetrating) if d is not None]
     return {
         "ok": True,
         "passed": bool(report.get("passed")),
         "penetrating_pairs": len(penetrating),
+        "max_penetration": min(depths) if depths else None,
+        "geometry_changed": sum(1 for f in findings
+                                if f.get("category") == "geometry_changed"),
         "penetrating_findings": penetrating[:50],
         "finding_categories": sorted({f.get("category") for f in findings}),
     }
@@ -57,30 +69,45 @@ def _run_one(program: Path, work: Path) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--object", action="append", required=True,
+    parser.add_argument("--object", action="append", default=[],
                         help="object directory containing wall/ and solid/")
+    parser.add_argument("--dir", default=None,
+                        help="directory with wallboard_<name>.py + solid_<name>.py pairs")
     parser.add_argument("--out", default="/mnt/E/pixel2sim/runs_p3/collider_compare.json")
     parser.add_argument("--keep", action="store_true", help="keep temp build dirs")
     args = parser.parse_args(argv)
 
-    results = []
+    pairs: list[tuple[str, Path, Path, Path]] = []
     for object_dir in map(Path, args.object):
-        wall = object_dir / "wall" / "program.py"
-        solid = object_dir / "solid" / "program.py"
+        pairs.append((object_dir.name, object_dir,
+                      object_dir / "wall" / "program.py",
+                      object_dir / "solid" / "program.py"))
+    if args.dir:
+        root = Path(args.dir)
+        for wall in sorted(root.glob("wallboard_*.py")):
+            name = wall.stem[len("wallboard_"):]
+            solid = root / f"solid_{name}.py"
+            if solid.exists():
+                pairs.append((name, root, wall, solid))
+    if not pairs:
+        parser.error("no pairs: pass --dir or --object")
+
+    results = []
+    for name, source_dir, wall, solid in pairs:
         if not wall.exists() or not solid.exists():
-            print(f"missing wall/solid program under {object_dir}", file=sys.stderr)
+            print(f"missing wall/solid program for {name}", file=sys.stderr)
             return 2
         with tempfile.TemporaryDirectory(prefix="p3_collider_") as tmp:
             root = Path(tmp)
             results.append({
-                "object": object_dir.name,
+                "object": name,
                 "wall": _run_one(wall, root / "wall"),
                 "solid": _run_one(solid, root / "solid"),
             })
             if args.keep:
-                keep = Path(args.out).parent / "work" / object_dir.name
+                keep = Path(args.out).parent / "work" / name
                 shutil.copytree(root, keep, dirs_exist_ok=True)
-        print(f"[collider] {object_dir.name}: wall="
+        print(f"[collider] {name}: wall="
               f"{results[-1]['wall'].get('penetrating_pairs')} solid="
               f"{results[-1]['solid'].get('penetrating_pairs')} penetrating pairs",
               flush=True)

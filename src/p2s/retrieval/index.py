@@ -120,8 +120,9 @@ def build_index(root: str | Path = DEFAULT_ROOT,
             print(f"[retrieval-build] images {done}/{total}", flush=True)
 
     embeddings = encoder.embed_path_groups(groups, progress=progress).astype(np.float32)
-    np.save(root / "embeddings.npy.tmp", embeddings)
-    (root / "embeddings.npy.tmp").replace(root / "embeddings.npy")
+    tmp_path = root / "embeddings.tmp.npy"
+    np.save(tmp_path, embeddings)
+    tmp_path.replace(root / "embeddings.npy")
     _json_write(root / "ids.json", [r["object_id"] for r in records])
     with (root / "records.jsonl").open("w", encoding="utf-8") as fh:
         for record in records:

@@ -6,7 +6,6 @@ body = p.link("body", material="default")
 body.box(size=(0.02, 0.44, 0.358), center=(-0.24, 0, 0.179))
 body.box(size=(0.02, 0.44, 0.358), center=(0.24, 0, 0.179))
 body.box(size=(0.46, 0.02, 0.358), center=(0, 0.21, 0.179))
-body.box(size=(0.46, 0.02, 0.358), center=(0, -0.21, 0.179))
 body.box(size=(0.46, 0.4, 0.02), center=(0, 0, 0.348))
 body.box(size=(0.46, 0.4, 0.02), center=(0, 0, 0.01))
 

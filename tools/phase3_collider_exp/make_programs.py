@@ -81,12 +81,12 @@ def wallboard_body(W, D, H, t, front):
         f'body.box(size=({t}, {D}, {H}), center=({-W/2 + t/2}, 0, {H/2}))',
         f'body.box(size=({t}, {D}, {H}), center=({W/2 - t/2}, 0, {H/2}))',
         f'body.box(size=({W - 2*t}, {t}, {H}), center=(0, {D/2 - t/2}, {H/2}))',
-        f'body.box(size=({W - 2*t}, {t}, {H}), center=(0, {-D/2 + t/2}, {H/2}))',
         f'body.box(size=({W - 2*t}, {D - 2*t}, {t}), center=(0, 0, {H - t/2}))',
         f'body.box(size=({W - 2*t}, {D - 2*t}, {t}), center=(0, 0, {t/2}))',
     ]
     if front == "panel":
         boards.append(f'body.box(size=({W - 2*t}, {t}, {H - 2*t}), center=(0, {-D/2 + t/2}, {H/2}))')
+    # front=="open": no front wall — the movers exit through the opening
     return "\n".join(boards)
 
 
@@ -112,7 +112,7 @@ def mover_code(link, kind, p):
         sx, sy, sz = p["size"]
         # tray/drawer sits inside the cavity and slides out along -y
         return (f'{link} = p.link("{link}", material="default")\n'
-                f'{link}.box(size=({sx}, {sy}, {sz}), center=(0, 0.02, 0))')
+                f'{link}.box(size=({sx}, {sy}, {sz}), center=(0, 0.10, 0))')
     if kind == "box_swivel":
         sx, sy, sz = p["size"]
         # drawer hangs inside the frame from its swivel hinge with 5 mm clearance
