@@ -11,3 +11,4 @@ tools
 configs
 requirements
 !requirements/phase1.py312.txt
+!requirements/phase3.txt

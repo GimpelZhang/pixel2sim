@@ -1,7 +1,57 @@
-# Agent role registry (Phase 1: registration only, never called).
-# Credentials/endpoints are NOT stored in the repo; Phase 3 supplies them via env.
+# Agent role registry and budget policy (Phase 3).
+#
+# Credentials/endpoints are NOT stored here: the API endpoint and token are read
+# from the shell environment at runtime (ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN,
+# supplied by ~/.bashrc).  Code reads only the environment-variable *names*.
+#
+# Both roles are called through the Anthropic Messages API and accept multi-image
+# (base64 content block) input.  Model assignment is fixed for the development
+# stage (user instruction 2026-12-11).
+
 agents:
-  scene_coordinator:   # Scene Coordinator / Scene Author
+  scene_coordinator:            # Scene Coordinator / Scene Author
     model: gpt-6-luna
-  object_author:       # Object-level / articulated-object author
-    model: glm-5.3
+    budget:
+      max_calls: 64             # coordinator's own tool calls per scene
+      finish_reserve_calls: 8   # reserved for save/export (only finish verbs)
+    timeouts:
+      wall_seconds: 10800       # 3 h per scene
+      finish_reserve_seconds: 300
+    # Every delegated Object Author subtask gets its own budget, accounted
+    # separately (role: object_author).  Scene total = coordinator + sum(subtasks),
+    # recorded in summary.json but not capped.
+    object_subtask:
+      max_calls: 24
+      finish_reserve_calls: 4
+      wall_seconds: 1800        # 30 min per object
+      finish_reserve_seconds: 300
+
+  object_author:                # Object-level / articulated-object author
+    model: mimo-v2.6-pro
+    budget:
+      max_calls: 24             # object author's own tool calls per object
+      finish_reserve_calls: 4
+    timeouts:
+      wall_seconds: 1800        # 30 min per object
+      finish_reserve_seconds: 300
+
+api:
+  kind: anthropic_messages
+  base_url_env: ANTHROPIC_BASE_URL
+  auth_token_env: ANTHROPIC_AUTH_TOKEN
+  api_version: "2023-06-01"
+  max_retries: 2                # failed request is retried at most twice
+  retry_backoff_s: 2.0
+  image_long_edge_px: 768       # bounded image copy sent to the model
+  request_timeout_s: 120
+  # The development endpoint is an opencode.ai routing proxy behind Cloudflare:
+  # it rejects urllib's default User-Agent (Cloudflare 1010) and requires a
+  # session-routing header.  Neither value is a secret.
+  user_agent: p2s-phase3/0.1
+  session_header: x-opencode-session
+  session_id_env: P2S_LLM_SESSION_ID
+
+# Receipt record emitted for every tool call (see docs/phase3/receipt_schema.md).
+receipt:
+  fields: [ordinal, verb, args_digest, elapsed_ms, record_bytes, images, error, budget_left, role]
+  roles: [coordinator, object_author]

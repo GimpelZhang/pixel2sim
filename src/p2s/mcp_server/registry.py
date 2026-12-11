@@ -1,0 +1,301 @@
+"""Strict verb registry for the Phase 3 tool surface (P1).
+
+One registry is shared by the Scene Coordinator and the Object Author.  It owns
+
+  * registration of every verb (name, one-line description, strict input model,
+    handler, and whether it is allowed during the finish reserve);
+  * strict input validation (unknown fields forbidden);
+  * typed failures (no handler exception ever escapes);
+  * host-side budget counting with a finish reserve;
+  * one serialized receipt per attempted call (see ``receipts.py``).
+
+The registry is framework-agnostic so tests and the mock agent loop can call it
+directly; ``server.py`` exposes the same registry through FastMCP.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from p2s.mcp_server.receipts import Receipt, digest_args
+
+# --------------------------------------------------------------------------
+# typed failures and results
+# --------------------------------------------------------------------------
+
+ERROR_KINDS = (
+    "unknown_verb",
+    "schema_violation",
+    "unimplemented",
+    "budget_exhausted",
+    "finish_phase_restricted",
+    "not_found",
+    "ast_violation",
+    "execution_error",
+)
+
+
+class ToolFailure(Exception):
+    """A typed, expected failure raised by a handler.
+
+    The registry converts it into an error receipt; nothing escapes as a
+    Python exception.
+    """
+
+    def __init__(self, kind: str, message: str, *, detail: Any = None) -> None:
+        if kind not in ERROR_KINDS:
+            raise ValueError(f"unknown failure kind {kind!r}")
+        super().__init__(message)
+        self.kind = kind
+        self.message = message
+        self.detail = detail
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"kind": self.kind, "message": self.message}
+        if self.detail is not None:
+            out["detail"] = self.detail
+        return out
+
+
+@dataclass
+class ImageOutput:
+    """An image returned to the model and archived to the run directory."""
+
+    data: bytes
+    media_type: str = "image/png"
+    name: str = ""
+
+
+@dataclass
+class ToolResult:
+    data: dict[str, Any] = field(default_factory=dict)
+    images: list[ImageOutput] = field(default_factory=list)
+
+
+class StrictModel(BaseModel):
+    """Base input model: unknown fields are rejected (strict mode)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+# --------------------------------------------------------------------------
+# budget
+# --------------------------------------------------------------------------
+
+@dataclass
+class Budget:
+    max_calls: int
+    finish_reserve_calls: int = 0
+    calls_used: int = 0
+
+    @property
+    def remaining(self) -> int:
+        return max(0, int(self.max_calls) - int(self.calls_used))
+
+    @property
+    def in_finish_phase(self) -> bool:
+        return self.remaining <= int(self.finish_reserve_calls)
+
+    def consume(self) -> int:
+        self.calls_used += 1
+        return self.remaining
+
+    def to_dict(self) -> dict[str, int]:
+        return {"max_calls": self.max_calls,
+                "finish_reserve_calls": self.finish_reserve_calls,
+                "calls_used": self.calls_used,
+                "remaining": self.remaining}
+
+
+# --------------------------------------------------------------------------
+# context
+# --------------------------------------------------------------------------
+
+@dataclass
+class ToolContext:
+    run_dir: Path
+    role: str
+    budget: Budget
+    object_id: str | None = None
+    evidence_source: str = "perceived"
+    backend: Any = None
+    trace_path: Path | None = None
+    finished: bool = False
+
+    def __post_init__(self) -> None:
+        self.run_dir = Path(self.run_dir)
+        if self.role not in ("coordinator", "object_author"):
+            raise ValueError(f"invalid role {self.role!r}")
+        if self.trace_path is None:
+            self.trace_path = self.run_dir / "traces" / "tool_receipts.jsonl"
+
+    def object_dir(self, object_id: str | None = None) -> Path:
+        oid = object_id or self.object_id
+        if not oid:
+            raise ToolFailure("execution_error", "no object context")
+        return self.run_dir / "objects" / oid
+
+    def ensure_dirs(self) -> None:
+        self.trace_path.parent.mkdir(parents=True, exist_ok=True)
+        if self.object_id:
+            self.object_dir().mkdir(parents=True, exist_ok=True)
+
+    def append_trace(self, receipt: Receipt) -> None:
+        self.trace_path.parent.mkdir(parents=True, exist_ok=True)
+        line = json.dumps(receipt.to_dict(), ensure_ascii=False, sort_keys=True)
+        with self.trace_path.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+
+
+# --------------------------------------------------------------------------
+# registry
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    group: str
+    description: str
+    input_model: type[StrictModel]
+    handler: Callable[[ToolContext, Any], ToolResult]
+    # Allowed while the finish reserve is active (finish / export-class verbs).
+    reserve_ok: bool = False
+
+
+class ToolRegistry:
+    def __init__(self) -> None:
+        self._tools: dict[str, ToolSpec] = {}
+
+    def register(self, spec: ToolSpec) -> ToolSpec:
+        if spec.name in self._tools:
+            raise ValueError(f"duplicate verb {spec.name!r}")
+        if not issubclass(spec.input_model, BaseModel):
+            raise TypeError(f"{spec.name}: input_model must be a pydantic model")
+        self._tools[spec.name] = spec
+        return spec
+
+    def register_all(self, specs: list[ToolSpec]) -> None:
+        for spec in specs:
+            self.register(spec)
+
+    def get(self, name: str) -> ToolSpec | None:
+        return self._tools.get(name)
+
+    def names(self) -> list[str]:
+        return sorted(self._tools)
+
+    def specs(self) -> list[ToolSpec]:
+        return [self._tools[name] for name in self.names()]
+
+    # -- call -------------------------------------------------------------
+
+    def call(self, ctx: ToolContext, verb: str, args: Mapping[str, Any] | None = None,
+             ) -> tuple[dict[str, Any], Receipt]:
+        """Validate, enforce the budget, execute and record one tool call.
+
+        Always returns ``(payload, receipt)``; ``payload["ok"]`` is false on a
+        typed failure.  No exception escapes for a tool-level problem.
+        """
+        raw_args = dict(args or {})
+        ordinal = ctx.budget.calls_used
+        remaining_before = ctx.budget.remaining
+        started = time.perf_counter()
+        result = ToolResult()
+        error: dict[str, Any] | None = None
+        spec = self._tools.get(verb)
+        # Every attempted call consumes an ordinal and is recorded, so receipts
+        # stay unique and replayable even when the attempt is refused.
+        ctx.budget.consume()
+
+        if spec is None:
+            error = {"kind": "unknown_verb", "message": f"unknown verb {verb!r}",
+                     "detail": {"known": list(self._tools)}}
+        elif remaining_before <= 0:
+            error = {"kind": "budget_exhausted",
+                     "message": f"budget of {ctx.budget.max_calls} calls is exhausted"}
+        else:
+            reserve_active = remaining_before <= ctx.budget.finish_reserve_calls
+            if reserve_active and not spec.reserve_ok:
+                error = {"kind": "finish_phase_restricted",
+                         "message": (f"{ctx.budget.remaining} calls remain (finish reserve "
+                                     f"{ctx.budget.finish_reserve_calls}); only finish/export "
+                                     f"verbs are allowed")}
+            else:
+                try:
+                    model = spec.input_model.model_validate(raw_args)
+                except ValidationError as exc:
+                    error = {"kind": "schema_violation",
+                             "message": f"invalid arguments for {verb!r}",
+                             "detail": {"errors": exc.errors(include_url=False)}}
+                else:
+                    try:
+                        result = spec.handler(ctx, model) or ToolResult()
+                        if not isinstance(result, ToolResult):
+                            raise TypeError(f"handler {verb!r} returned {type(result).__name__}")
+                    except ToolFailure as exc:
+                        error = exc.to_dict()
+                    except NotImplementedError as exc:
+                        error = {"kind": "unimplemented",
+                                 "message": str(exc) or f"{verb!r} is not implemented yet"}
+                    except Exception as exc:  # never let a handler crash the loop
+                        error = {"kind": "execution_error",
+                                 "message": f"{type(exc).__name__}: {exc}"}
+
+        data = dict(result.data)
+        record_bytes = len(json.dumps(data, ensure_ascii=False,
+                                      sort_keys=True, default=str).encode("utf-8"))
+        receipt = Receipt(
+            ordinal=ordinal,
+            verb=verb,
+            args_digest=digest_args(raw_args),
+            elapsed_ms=round((time.perf_counter() - started) * 1000.0, 3),
+            record_bytes=record_bytes,
+            images=len(result.images),
+            error=error,
+            budget_left=ctx.budget.remaining,
+            role=ctx.role,
+        )
+        ctx.append_trace(receipt)
+        payload: dict[str, Any] = {
+            "ok": error is None,
+            "verb": verb,
+            "ordinal": ordinal,
+            "budget_left": receipt.budget_left,
+            "data": data,
+            "error": error,
+            # Not serialized into the receipt; the MCP wrapper turns these into
+            # image content blocks and the mock loop ignores them.
+            "_images": list(result.images),
+        }
+        return payload, receipt
+
+    def describe(self) -> list[dict[str, Any]]:
+        return [{
+            "name": spec.name,
+            "group": spec.group,
+            "description": spec.description,
+            "reserve_ok": spec.reserve_ok,
+            "input_schema": spec.input_model.model_json_schema(),
+        } for spec in self.specs()]
+
+
+# --------------------------------------------------------------------------
+# default registry
+# --------------------------------------------------------------------------
+
+def build_registry() -> ToolRegistry:
+    """Register every Phase 3 verb (P1).  Handlers live in the tools_* modules."""
+    from p2s.mcp_server import (
+        tools_fit, tools_observation, tools_physics, tools_program, tools_scene,
+    )
+
+    registry = ToolRegistry()
+    for module in (tools_observation, tools_program, tools_fit, tools_physics, tools_scene):
+        registry.register_all(module.SPECS)
+    return registry

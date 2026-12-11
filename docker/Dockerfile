@@ -97,5 +97,11 @@ RUN printf '#!/bin/sh\nexec python3 -m p2s.cli "$@"\n' > /usr/local/bin/p2s \
 # requirements/phase2.lock.txt after the build.
 RUN pip freeze > /opt/phase2-pip-freeze.txt
 
+# --- Phase 3 dependencies (FastMCP tool surface) ---------------------------
+COPY requirements/phase3.txt /tmp/phase3.txt
+RUN pip install --no-cache-dir -r /tmp/phase3.txt \
+    && rm /tmp/phase3.txt \
+    && pip freeze > /opt/phase3-pip-freeze.txt
+
 WORKDIR /workspace
 CMD ["/bin/bash"]

@@ -45,6 +45,9 @@ exec docker run --rm -i \
     -e P2S_REPO_ROOT=/workspace \
     -e P2S_DATA_ROOT=/mnt/E/pixel2sim \
     -e P2S_BLENDER_BIN=/opt/blender/blender \
+    -e ANTHROPIC_BASE_URL \
+    -e ANTHROPIC_AUTH_TOKEN \
+    -e ANTHROPIC_API_KEY \
     -e NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics \
     -v "$REPO_ROOT":/workspace \
     -v /mnt/E:/mnt/E \

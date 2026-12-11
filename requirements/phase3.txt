@@ -1,0 +1,5 @@
+# Phase 3 runtime dependencies on top of the Phase 2 image (p2s:phase2).
+# Built into the image by docker/Dockerfile (P2S_PHASE3_DEPS layer).
+# Pinned per the Phase 3 plan P0 (fastmcp 4.2.7 needs Python >= 3.11; the
+# container runs Python 3.12).
+fastmcp==4.2.7

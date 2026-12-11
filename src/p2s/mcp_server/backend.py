@@ -1,0 +1,481 @@
+"""Concrete backend for the Phase 3 tool handlers.
+
+The registry and tool modules talk to a small duck-typed backend.  ``RealBackend``
+maps each verb onto the existing deterministic pipeline (Blender build, fit,
+export/validate, tensor rasterization, perception workers, measurement).  Tests
+inject ``FakeBackend`` so the mock agent loop runs without GPU or Blender.
+
+Only this module imports the heavy Phase 1/2 modules, and only lazily.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+import numpy as np
+
+from p2s.measurement import carve_bbox, fit_planes, make_facts, write_facts
+
+
+class BackendError(RuntimeError):
+    """A backend operation failed; the tool handler turns it into a typed error."""
+
+
+def _json_write(path: Path, payload: Mapping[str, Any]) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+                   encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def _json_read(path: Path) -> dict[str, Any]:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+class RealBackend:
+    """Deterministic Phase 1/2 pipeline behind the Agent tool surface."""
+
+    def __init__(self, *, device: str = "cuda", build_timeout_s: float = 900.0,
+                 fit_config: str = "configs/optimizer.yaml") -> None:
+        self.device = device
+        self.build_timeout_s = build_timeout_s
+        self.fit_config = fit_config
+
+    # ------------------------------------------------------------------
+    # build
+    # ------------------------------------------------------------------
+    def build(self, object_dir: str | Path) -> dict[str, Any]:
+        from p2s.blender_worker.client import BlenderError, build as blender_build
+
+        object_dir = Path(object_dir)
+        program = object_dir / "program.py"
+        if not program.exists():
+            raise BackendError(f"program.py missing in {object_dir}")
+        try:
+            result = blender_build(program, object_dir, timeout=self.build_timeout_s)
+        except BlenderError as exc:
+            raise BackendError(f"build failed: {exc}") from exc
+        card = self._build_card(object_dir, result)
+        _json_write(object_dir / "build_status.json", card)
+        return card
+
+    def _build_card(self, object_dir: Path, result: Any) -> dict[str, Any]:
+        spec_path = object_dir / "spec.json"
+        spec = _json_read(spec_path) if spec_path.exists() else {}
+        links = spec.get("links") or []
+        n_solids = sum(len(link.get("solids") or []) for link in links)
+        bbox_built = _twin_aabb(object_dir)
+        bbox_measured = None
+        facts_path = object_dir / "facts.json"
+        if facts_path.exists():
+            bbox_measured = (_json_read(facts_path) or {}).get("bbox")
+        return {
+            "asset_id": getattr(result, "asset_id", spec.get("asset_id")),
+            "n_links": len(links),
+            "n_solids": n_solids,
+            "links": [link.get("name") for link in links],
+            "bbox_built": bbox_built,
+            "bbox_measured": bbox_measured,
+            "program_messages": list(getattr(result, "messages", []) or []),
+            "out_dir": str(object_dir),
+        }
+
+    # ------------------------------------------------------------------
+    # fit
+    # ------------------------------------------------------------------
+    def fit(self, object_dir: str | Path, evidence_dir: str | Path, *,
+            max_seconds: float = 30.0, seed: int = 0) -> dict[str, Any]:
+        from p2s.optimizer.fit import FitError, fit_program
+
+        object_dir = Path(object_dir)
+        evidence_dir = Path(evidence_dir)
+        program = object_dir / "program.py"
+        if not program.exists():
+            raise BackendError(f"program.py missing in {object_dir}")
+        if not evidence_dir.exists():
+            raise BackendError(f"evidence directory missing: {evidence_dir}")
+        try:
+            result = fit_program(program, evidence_dir, object_dir / "fit.json",
+                                 max_seconds=max_seconds, seed=seed,
+                                 config_path=self.fit_config, device=self.device)
+        except (FitError, FileNotFoundError, ValueError) as exc:
+            raise BackendError(f"fit failed: {exc}") from exc
+        return _fit_summary(result)
+
+    def fit_pose(self, object_dir: str | Path, evidence_dir: str | Path, *,
+                 max_seconds: float = 30.0, seed: int = 0) -> dict[str, Any]:
+        object_dir = Path(object_dir)
+        fit_path = object_dir / "fit.json"
+        if fit_path.exists():
+            data = _json_read(fit_path)
+            return {"pose": data.get("pose"), "source": "fit.json",
+                    "framed_iou": data.get("framed_iou")}
+        summary = self.fit(object_dir, evidence_dir, max_seconds=max_seconds, seed=seed)
+        return {"pose": summary.get("pose"), "source": "fit",
+                "framed_iou": summary.get("framed_iou")}
+
+    # ------------------------------------------------------------------
+    # physics
+    # ------------------------------------------------------------------
+    def validate(self, object_dir: str | Path) -> dict[str, Any]:
+        from p2s.physics_export.export import ExportError, export_asset
+        from p2s.physics_export.validate import ValidationError, validate_asset
+
+        object_dir = Path(object_dir)
+        if not (object_dir / "spec.json").exists():
+            raise BackendError("spec.json missing; run build first")
+        try:
+            if not (object_dir / "object.xml").exists():
+                export_asset(object_dir)
+            report = validate_asset(object_dir)
+        except (ExportError, ValidationError, FileNotFoundError) as exc:
+            raise BackendError(f"physics validation failed: {exc}") from exc
+        _json_write(object_dir / "report.json", report)
+        counts: dict[str, int] = {}
+        for finding in report.get("findings") or []:
+            key = str(finding.get("category"))
+            counts[key] = counts.get(key, 0) + 1
+        return {
+            "asset_id": report.get("asset_id"),
+            "passed": bool(report.get("passed")),
+            "finding_counts": counts,
+            "findings": report.get("findings") or [],
+            "duration_s": report.get("duration_s"),
+            "report": str(object_dir / "report.json"),
+        }
+
+    # ------------------------------------------------------------------
+    # look
+    # ------------------------------------------------------------------
+    def look(self, object_dir: str | Path, evidence_dir: str | Path,
+             views: Sequence[str] | None = None) -> dict[str, Any]:
+        import torch
+        from PIL import Image
+
+        from p2s.dsl.twin.render import rasterize
+        from p2s.dsl.twin.scene import TwinProgram
+
+        object_dir = Path(object_dir)
+        evidence_dir = Path(evidence_dir)
+        program = object_dir / "program.py"
+        if not program.exists():
+            raise BackendError("program.py missing")
+        cameras_path = evidence_dir / "cameras.json"
+        if not cameras_path.exists():
+            cameras_path = object_dir / "cameras.json"
+        if not cameras_path.exists():
+            raise BackendError("cameras.json missing")
+        cameras = _json_read(cameras_path)
+        names = [v["name"] for v in cameras["views"]]
+        wanted = [n for n in names if not views or n in views]
+        view_list = [v for v in cameras["views"] if v["name"] in wanted]
+        if not view_list:
+            raise BackendError(f"requested views {list(views or [])} not in cameras")
+
+        res = int(cameras.get("resolution", [768, 768])[0])
+        twin = TwinProgram(program)
+        scene = twin.evaluate()
+        with torch.no_grad():
+            out = rasterize(scene, view_list, resolution=res, device=self.device)
+
+        look_dir = object_dir / "look"
+        look_dir.mkdir(parents=True, exist_ok=True)
+        images = []
+        residuals: dict[str, float] = {}
+        for index, view in enumerate(view_list):
+            name = view["name"]
+            alpha = out.alpha[index, ..., 0].detach().cpu().numpy()
+            pred = alpha >= 0.5
+            target = _load_mask(evidence_dir, name, (res, res))
+            if target is not None:
+                inter = np.logical_and(pred, target).sum()
+                union = np.logical_or(pred, target).sum()
+                residuals[name] = float(inter / union) if union else 0.0
+            left = _input_panel(object_dir, evidence_dir, name, res, target)
+            right = _render_panel(alpha, target, res)
+            composite = Image.new("RGB", (res * 2, res))
+            composite.paste(left, (0, 0))
+            composite.paste(right, (res, 0))
+            path = look_dir / f"{name}.png"
+            composite.save(path)
+            bounded = _bounded_png(path, 768)
+            images.append({"name": name, "path": str(path), "data": bounded})
+        return {"views": wanted, "iou": residuals, "images": images,
+                "look_dir": str(look_dir)}
+
+    # ------------------------------------------------------------------
+    # measurement
+    # ------------------------------------------------------------------
+    def measure(self, object_dir: str | Path, evidence_dir: str | Path, *,
+                prompt: str | None, how: str = "final",
+                segment: bool = False, source_kind: str = "observed") -> dict[str, Any]:
+        from p2s.perception.pipeline import default_checkpoints
+
+        object_dir = Path(object_dir)
+        evidence_dir = Path(evidence_dir)
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+        cameras_path = object_dir / "cameras.json"
+        if not cameras_path.exists():
+            cameras_path = evidence_dir / "cameras.json"
+        if not cameras_path.exists():
+            raise BackendError("cameras.json missing; cannot measure")
+        cameras = _json_read(cameras_path)
+
+        mask_dir = evidence_dir / "mask"
+        depth_dir = evidence_dir / "depth"
+        need_segment = segment or not any(mask_dir.glob("*.npy")) and how != "final"
+        need_depth = not any(depth_dir.glob("*.npy"))
+        if need_segment:
+            if not prompt:
+                raise BackendError("measure: a segment prompt is required")
+            self._segment(object_dir, evidence_dir, cameras, prompt, how)
+        if need_depth:
+            self._depth(object_dir, evidence_dir, cameras)
+
+        masks = {p.stem: np.load(p).astype(bool) for p in sorted(mask_dir.glob("*.npy"))}
+        depths = {p.stem: np.load(p).astype(np.float32)
+                  for p in sorted(depth_dir.glob("*.npy"))}
+        if not masks or not depths:
+            raise BackendError("measure: no masks or no depth after perception")
+        carved = carve_bbox(masks, depths, cameras)
+        sources = {
+            "kind": source_kind,
+            "method": "depth_carving_voxel_vote",
+            "mask": ("ground_truth" if source_kind == "ground_truth"
+                     else ("perceived:sam3" if need_segment or how != "final" else "provided")),
+            "depth": ("ground_truth" if source_kind == "ground_truth"
+                      else ("perceived:moge" if need_depth else "provided")),
+        }
+        facts = make_facts(str(object_dir.name), bbox=carved["bbox"], source=sources,
+                           views=carved["views_used"],
+                           notes=[f"voxel={carved['voxel_m']}m",
+                                  f"support>={carved['min_support']}"],
+                           extra={"carving": carved})
+        write_facts(object_dir / "facts.json", facts)
+        return facts
+
+    def _segment(self, object_dir: Path, evidence_dir: Path,
+                 cameras: Mapping[str, Any], prompt: str, how: str) -> None:
+        from p2s.perception.pipeline import default_checkpoints
+        from p2s.perception.workers import run_sam3
+
+        sam_checkpoint, _ = default_checkpoints()
+        if not Path(sam_checkpoint).exists():
+            raise BackendError(f"SAM 3 checkpoint missing: {sam_checkpoint}")
+        views = []
+        for view in cameras["views"]:
+            name = view["name"]
+            image = _observation_path(object_dir, name)
+            if image is None:
+                raise BackendError(f"observation image missing for view {name!r}")
+            views.append({
+                "name": name, "image": str(image),
+                "object_prompt": prompt,
+                "combined": how == "combined",
+                "box_prompt": None,
+                "part_prompts": {}, "part_boxes": {},
+            })
+        tmp = evidence_dir / ".sam3"
+        if tmp.exists():
+            shutil.rmtree(tmp)
+        run_sam3({
+            "checkpoint": str(sam_checkpoint),
+            "out": str(tmp), "device": self.device,
+            "confidence": 0.5, "views": views,
+        })
+        mask_dir = evidence_dir / "mask"
+        mask_dir.mkdir(parents=True, exist_ok=True)
+        for view in views:
+            name = view["name"]
+            candidates = [tmp / name / "object_combined.npy",
+                          tmp / name / "object.npy",
+                          tmp / name / "object_text.npy"]
+            source = next((p for p in candidates if p.exists()), None)
+            if source is None:
+                raise BackendError(f"SAM 3 produced no mask for view {name!r}")
+            np.save(mask_dir / f"{name}.npy", np.load(source).astype(bool))
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    def _depth(self, object_dir: Path, evidence_dir: Path,
+               cameras: Mapping[str, Any]) -> None:
+        from p2s.perception.pipeline import default_checkpoints
+        from p2s.perception.workers import run_moge
+
+        _, moge_checkpoint = default_checkpoints()
+        if not Path(moge_checkpoint).exists():
+            raise BackendError(f"MoGe checkpoint missing: {moge_checkpoint}")
+        views = []
+        for view in cameras["views"]:
+            name = view["name"]
+            image = _observation_path(object_dir, name)
+            if image is None:
+                raise BackendError(f"observation image missing for view {name!r}")
+            k = np.asarray(view["K"], dtype=float)
+            width = int(np.asarray(view.get("image_size") or cameras["resolution"])[0])
+            fov_x = float(np.degrees(2.0 * np.arctan(width / (2.0 * k[0, 0]))))
+            views.append({"name": name, "image": str(image), "fov_x_deg": fov_x})
+        tmp = evidence_dir / ".moge"
+        if tmp.exists():
+            shutil.rmtree(tmp)
+        run_moge({"checkpoint": str(moge_checkpoint), "out": str(tmp),
+                  "device": self.device, "views": views})
+        depth_dir = evidence_dir / "depth"
+        depth_dir.mkdir(parents=True, exist_ok=True)
+        for view in views:
+            source = tmp / "depth" / f"{view['name']}.npy"
+            if not source.exists():
+                raise BackendError(f"MoGe produced no depth for {view['name']!r}")
+            np.save(depth_dir / source.name, np.load(source).astype(np.float32))
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # ------------------------------------------------------------------
+    # scene
+    # ------------------------------------------------------------------
+    def scene_planes(self, scene_dir: str | Path) -> dict[str, Any]:
+        scene_dir = Path(scene_dir)
+        evidence_dir = scene_dir / "evidence" if (scene_dir / "evidence").exists() else scene_dir
+        cameras_path = evidence_dir / "cameras.json"
+        if not cameras_path.exists():
+            cameras_path = scene_dir / "cameras.json"
+        if not cameras_path.exists():
+            raise BackendError("scene cameras.json missing")
+        cameras = _json_read(cameras_path)
+        depth_dir = evidence_dir / "depth"
+        depths = {p.stem: np.load(p).astype(np.float32)
+                  for p in sorted(depth_dir.glob("*.npy"))}
+        if not depths:
+            raise BackendError("scene depth missing; run perception first")
+        mask_dir = evidence_dir / "mask"
+        masks = {p.stem: np.load(p).astype(bool)
+                 for p in sorted(mask_dir.glob("*.npy"))} if mask_dir.exists() else None
+        result = fit_planes(depths, cameras, masks=masks)
+        _json_write(scene_dir / "planes.json", result)
+        return result
+
+
+# --------------------------------------------------------------------------
+# helpers
+# --------------------------------------------------------------------------
+
+def _fit_summary(result: Mapping[str, Any]) -> dict[str, Any]:
+    identifiable = result.get("identifiable") or {}
+    unidentifiable = [name for name, info in identifiable.items()
+                      if isinstance(info, Mapping) and not info.get("identifiable")]
+    return {
+        "parameters": result.get("parameters"),
+        "pose": result.get("pose"),
+        "framed_iou": result.get("framed_iou"),
+        "mean_iou": result.get("mean_iou"),
+        "iou_per_view": result.get("iou_per_view"),
+        "admitted": result.get("admitted"),
+        "rejection_reasons": result.get("rejection_reasons") or [],
+        "unidentifiable": unidentifiable,
+        "duration_s": result.get("duration_s"),
+        "timings": result.get("timings"),
+    }
+
+
+def _twin_aabb(object_dir: Path) -> dict[str, list[float]] | None:
+    twin_dir = object_dir / "meshes" / "twin"
+    if not twin_dir.is_dir():
+        return None
+    lo = np.full(3, np.inf)
+    hi = np.full(3, -np.inf)
+    for path in sorted(twin_dir.glob("*.npz")):
+        data = np.load(path)
+        vertices = data["vertices"] if "vertices" in data else None
+        if vertices is None or len(vertices) == 0:
+            continue
+        lo = np.minimum(lo, vertices.min(axis=0))
+        hi = np.maximum(hi, vertices.max(axis=0))
+    if not np.all(np.isfinite(lo)):
+        return None
+    return {"min": lo.tolist(), "max": hi.tolist(), "size": (hi - lo).tolist()}
+
+
+def _observation_path(object_dir: Path, view: str) -> Path | None:
+    for sub in ("observations", "rgb", "images"):
+        for suffix in (".png", ".jpg", ".jpeg"):
+            candidate = object_dir / sub / f"{view}{suffix}"
+            if candidate.exists():
+                return candidate
+    return None
+
+
+def _load_mask(evidence_dir: Path, view: str, shape: tuple[int, int]) -> np.ndarray | None:
+    mask_dir = evidence_dir / "mask"
+    path = mask_dir / f"{view}.npy"
+    if path.exists():
+        mask = np.load(path).astype(bool)
+        if mask.shape == shape:
+            return mask
+        from PIL import Image
+
+        image = Image.fromarray(mask.astype(np.uint8) * 255).resize(
+            (shape[1], shape[0]), Image.NEAREST)
+        return np.asarray(image) > 0
+    for suffix in (".png", ".jpg"):
+        candidate = mask_dir / f"{view}{suffix}"
+        if candidate.exists():
+            from PIL import Image
+
+            image = Image.open(candidate).convert("L").resize((shape[1], shape[0]),
+                                                              Image.NEAREST)
+            return np.asarray(image) > 0
+    return None
+
+
+def _input_panel(object_dir: Path, evidence_dir: Path, view: str, res: int,
+                 target: np.ndarray | None):
+    from PIL import Image
+
+    image = _observation_path(object_dir, view)
+    if image is not None:
+        return Image.open(image).convert("RGB").resize((res, res))
+    if target is not None:
+        return Image.fromarray((target.astype(np.uint8) * 255)).convert("RGB")
+    return Image.new("RGB", (res, res), (32, 32, 32))
+
+
+def _render_panel(alpha: np.ndarray, target: np.ndarray | None, res: int):
+    from PIL import Image
+
+    gray = (np.clip(alpha, 0.0, 1.0) * 255.0).astype(np.uint8)
+    rgb = np.stack([gray, gray, gray], axis=-1)
+    if target is not None:
+        edge = target ^ _erode(target)
+        rgb[edge] = (255, 60, 60)
+    return Image.fromarray(rgb)
+
+
+def _erode(mask: np.ndarray) -> np.ndarray:
+    out = mask.copy()
+    out[1:, :] &= mask[:-1, :]
+    out[:-1, :] &= mask[1:, :]
+    out[:, 1:] &= mask[:, :-1]
+    out[:, :-1] &= mask[:, 1:]
+    return out
+
+
+def _bounded_png(path: Path, long_edge: int) -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+
+    image = Image.open(path).convert("RGB")
+    if max(image.size) > long_edge:
+        ratio = long_edge / max(image.size)
+        image = image.resize((max(1, int(image.width * ratio)),
+                              max(1, int(image.height * ratio))))
+    buf = BytesIO()
+    image.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def default_backend() -> RealBackend:
+    return RealBackend()
