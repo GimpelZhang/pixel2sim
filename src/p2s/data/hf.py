@@ -154,3 +154,44 @@ def fetch_samples(root: str | Path | None, samples: Iterable[dict[str, Any]],
         files.extend(sample_paths(entry, include_renders=include_renders))
     return _fetch_files(files, dest, workers=workers, label="fetch-samples",
                         progress_every=progress_every)
+
+
+def fetch_renders(root: str | Path | None = None, workers: int = 16,
+                  progress_every: int = 200) -> dict[str, Any]:
+    """Phase 3 P2: fetch the 4 render images for every manifest asset.
+
+    Already-present files are skipped, so re-running after an interruption
+    resumes.  Returns the ``_fetch_files`` summary.
+    """
+    manifest = load_manifest(root)
+    files: list[str] = []
+    for entry in manifest:
+        files.extend((entry.get("renders") or {}).values())
+    return _fetch_files(files, dataset_dir(root), workers=workers,
+                        label="fetch-renders", progress_every=progress_every)
+
+
+def fetch_asset_files(object_ids: Iterable[str], root: str | Path | None = None,
+                      workers: int = 8) -> dict[str, Any]:
+    """Fetch the meshes (``parts/`` glb files) for a handful of assets.
+
+    Used by P3 after selecting the 20 test objects: the light round fetched only
+    JSON/URDF, while rendering needs the per-link meshes.
+    """
+    manifest = {entry["object_id"]: entry for entry in load_manifest(root)}
+    files: list[str] = []
+    missing: list[str] = []
+    for object_id in object_ids:
+        entry = manifest.get(object_id)
+        if entry is None:
+            missing.append(object_id)
+            continue
+        files.extend(entry.get("parts") or [])
+        mesh = (entry.get("files") or {}).get("mesh")
+        if mesh:
+            files.append(mesh)
+    result = _fetch_files(list(dict.fromkeys(files)), dataset_dir(root),
+                          workers=workers, label="fetch-assets",
+                          progress_every=50)
+    result["unknown_objects"] = missing
+    return result

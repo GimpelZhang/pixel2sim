@@ -41,7 +41,7 @@ def _unimpl(ctx, args: _Args) -> ToolResult:
 
 
 def _registry() -> ToolRegistry:
-    registry = ToolRegistry()
+    registry = ToolRegistry(enforce_role_surface=False)
     registry.register(ToolSpec("echo", "test", "echo", _Args, _echo))
     registry.register(ToolSpec("boom", "test", "raises", _Args, _boom))
     registry.register(ToolSpec("typed", "test", "typed", _Args, _typed))
@@ -68,6 +68,40 @@ def test_full_surface_registers_every_plan_verb():
     }
     assert expected <= names
     assert len(names) == len(expected)
+
+
+def test_cp1_role_surfaces():
+    registry = build_registry()
+    obj = {s.name for s in registry.specs("object_author")}
+    coord = {s.name for s in registry.specs("coordinator")}
+    assert obj == {
+        "read_observation", "read_facts", "measure", "read_program",
+        "write_program", "inspect_program", "build", "fit", "look",
+        "validate_physics", "finish",
+    }
+    assert coord == {
+        "read_observation", "read_facts", "measure", "scene_planes",
+        "read_program", "inspect_program", "build", "look", "fit_pose",
+        "integrate", "export_scene", "finish",
+    }
+    assert "fit_pose" not in obj and "write_program" not in coord
+
+
+def test_verbs_outside_role_surface_are_typed_failures(tmp_path):
+    registry = build_registry()
+    author = _ctx(tmp_path, role="object_author", object_id="o")
+    payload, _ = registry.call(author, "integrate", {})
+    assert payload["error"]["kind"] == "unknown_verb"
+    assert payload["error"]["detail"]["reason"] == "not_in_role_surface"
+
+    coordinator = _ctx(tmp_path / "c", role="coordinator", object_id=None)
+    payload, _ = registry.call(coordinator, "write_program", {"source": "x = 1"})
+    assert payload["error"]["kind"] == "unknown_verb"
+    assert "write_program" not in payload["error"]["detail"]["known"]
+
+    # Coordinator does get integrate (typed unimplemented until P6).
+    payload, _ = registry.call(coordinator, "integrate", {})
+    assert payload["error"]["kind"] == "unimplemented"
 
 
 def test_describe_has_schema_for_every_verb():

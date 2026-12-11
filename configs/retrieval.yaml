@@ -1,0 +1,21 @@
+# Phase 3 retrieval index (P2).
+
+encoder:
+  name: vit_base_patch16_dinov3     # frozen DINOv3 ViT-B (timm)
+  batch_size: 48
+  views: [front, isometric, side, top]
+
+index:
+  root: /mnt/E/pixel2sim/retrieval
+  dataset_root: /mnt/E/pixel2sim/datasets/NeoWorld-10K
+
+fewshot:
+  neighbors: 3
+  # DSL examples come only from these roots (CP1, p2s_design 2026-12-11).
+  # Test-object programs (testset_p3 / runs_p3) must never appear here.
+  allowed_roots:
+    - ${REPO_ROOT}/tests/fixtures/positive
+    - /mnt/E/pixel2sim/benchmark_p2
+  forbidden_roots:
+    - /mnt/E/pixel2sim/testset_p3
+    - /mnt/E/pixel2sim/runs_p3

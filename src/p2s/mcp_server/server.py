@@ -60,7 +60,7 @@ def build_server(ctx: ToolContext, registry: ToolRegistry | None = None,
 
     registry = registry or build_registry()
     server = FastMCP(name)
-    for spec in registry.specs():
+    for spec in registry.specs(ctx.role):
         fn = _make_tool_fn(registry, ctx, spec)
         server.add_tool(Tool.from_function(
             fn, name=spec.name, description=spec.description, output_schema=None))

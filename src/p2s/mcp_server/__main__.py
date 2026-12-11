@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="print every registered verb and its input schema")
     parser.add_argument("--serve", action="store_true", help="serve over stdio MCP")
     parser.add_argument("--run-dir", default=None)
-    parser.add_argument("--role", default="object_author",
+    parser.add_argument("--role", default=None,
                         choices=["coordinator", "object_author"])
     parser.add_argument("--object", default=None)
     parser.add_argument("--evidence-source", default="perceived",
@@ -47,16 +47,18 @@ def main(argv: list[str] | None = None) -> int:
     registry = build_registry()
 
     if args.list or not args.serve:
-        print(json.dumps({"name": "p2s-phase3", "verbs": registry.describe()},
+        print(json.dumps({"name": "p2s-phase3", "role": args.role,
+                          "verbs": registry.describe(args.role)},
                          indent=2, ensure_ascii=False))
         return 0
 
     if not args.run_dir:
         parser.error("--serve requires --run-dir")
-    max_calls, reserve = _budget_defaults(args.role)
+    role = args.role or "object_author"
+    max_calls, reserve = _budget_defaults(role)
     ctx = ToolContext(
         run_dir=Path(args.run_dir),
-        role=args.role,
+        role=role,
         object_id=args.object,
         evidence_source=args.evidence_source,
         budget=Budget(args.max_calls if args.max_calls is not None else max_calls,

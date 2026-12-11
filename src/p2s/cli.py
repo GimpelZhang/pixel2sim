@@ -293,6 +293,38 @@ def cmd_fit(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_retrieve(args: argparse.Namespace) -> int:
+    from p2s.retrieval.index import Index, query_image, query_text
+
+    try:
+        index = Index.load(args.index)
+    except (OSError, ValueError) as exc:
+        print(f"retrieve failed: {exc}", file=sys.stderr)
+        return 2
+    if args.text:
+        results = query_text(index, args.text, args.k)
+    else:
+        images = list(args.image or [])
+        if args.object_dir:
+            root = Path(args.object_dir)
+            for sub in ("renders", "rgb", "observations"):
+                images.extend(str(p) for p in sorted((root / sub).glob("*.png")))
+        if not images:
+            print("retrieve needs --text, --image or --object-dir", file=sys.stderr)
+            return 2
+        results = query_image(index, images, args.k, exclude=args.exclude or [],
+                              device=args.device)
+    if args.json:
+        _print(results)
+        return 0
+    for entry in results:
+        structure = entry.get("structure") or {}
+        print(f"{entry['object_id']}  {entry.get('category_name')}  "
+              f"score={entry.get('score')}  links={structure.get('n_links')} "
+              f"joints={structure.get('n_joints')}")
+    return 0
+
+
 def cmd_parity(args: argparse.Namespace) -> int:
     from p2s.eval_benchmark.p2.parity import run_parity
 
@@ -653,6 +685,17 @@ def build_parser() -> argparse.ArgumentParser:
     fit.add_argument("--cameras", default=None)
     fit.add_argument("--json", action="store_true")
     fit.set_defaults(func=cmd_fit)
+
+    ret = sub.add_parser("retrieve", help="retrieve similar NeoWorld-10K objects (P2)")
+    ret.add_argument("--text", default=None)
+    ret.add_argument("--image", action="append", default=[])
+    ret.add_argument("--object-dir", default=None)
+    ret.add_argument("--k", type=int, default=5)
+    ret.add_argument("--index", default="/mnt/E/pixel2sim/retrieval")
+    ret.add_argument("--device", default="cuda")
+    ret.add_argument("--exclude", action="append", default=[])
+    ret.add_argument("--json", action="store_true")
+    ret.set_defaults(func=cmd_retrieve)
 
     par = sub.add_parser("parity",
                          help="tensor-side mesh vs Blender OBJ (P2/B3)")

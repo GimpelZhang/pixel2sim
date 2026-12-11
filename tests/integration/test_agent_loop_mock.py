@@ -154,8 +154,31 @@ def test_finish_writes_report(tmp_path):
 
 
 def test_scene_verbs_are_registered_but_unimplemented(tmp_path):
-    ctx, _backend = _prepare(tmp_path)
+    coordinator = ToolContext(run_dir=tmp_path / "scene_run", role="coordinator",
+                              budget=Budget(max_calls=64, finish_reserve_calls=8),
+                              backend=FakeBackend())
     registry = build_registry()
     for verb in ("integrate", "export_scene"):
-        payload, _ = registry.call(ctx, verb, {})
+        payload, _ = registry.call(coordinator, verb, {})
         assert payload["error"]["kind"] == "unimplemented"
+
+
+def test_role_surfaces_are_enforced(tmp_path):
+    author, _ = _prepare(tmp_path)
+    coordinator = ToolContext(run_dir=tmp_path / "coord_run", role="coordinator",
+                              budget=Budget(max_calls=64, finish_reserve_calls=8),
+                              backend=FakeBackend())
+    registry = build_registry()
+
+    payload, receipt = registry.call(author, "integrate", {})
+    assert payload["error"]["kind"] == "unknown_verb"
+    assert payload["error"]["detail"]["reason"] == "not_in_role_surface"
+    assert receipt.role == "object_author"
+
+    payload, receipt = registry.call(coordinator, "write_program", {"source": PROGRAM})
+    assert payload["error"]["kind"] == "unknown_verb"
+    assert "write_program" not in payload["error"]["detail"]["known"]
+    assert receipt.role == "coordinator"
+
+    # The coordinator's build/look status cards are available (read-only use).
+    assert registry.call(coordinator, "inspect_program", {"object": "demo_box"})[0]["error"]["kind"] == "not_found"

@@ -25,6 +25,29 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from p2s.mcp_server.receipts import Receipt, digest_args
 
+# CP1 (p2s_design, 2026-12-11): two role surfaces over one registry.  The
+# Object Author has no fit_pose (pose is part of `fit`), and the Coordinator
+# gets read-only program verbs plus build/look status cards (paper A.2.2).
+ROLE_VERBS: dict[str, frozenset[str]] = {
+    "object_author": frozenset({
+        "read_observation", "read_facts", "measure",
+        "read_program", "write_program", "inspect_program",
+        "build", "fit", "look", "validate_physics", "finish",
+    }),
+    "coordinator": frozenset({
+        "read_observation", "read_facts", "measure", "scene_planes",
+        "read_program", "inspect_program", "build", "look",
+        "fit_pose", "integrate", "export_scene", "finish",
+    }),
+}
+
+
+def role_verbs(role: str) -> frozenset[str]:
+    try:
+        return ROLE_VERBS[role]
+    except KeyError as exc:
+        raise ValueError(f"unknown role {role!r}; known: {sorted(ROLE_VERBS)}") from exc
+
 # --------------------------------------------------------------------------
 # typed failures and results
 # --------------------------------------------------------------------------
@@ -169,8 +192,11 @@ class ToolSpec:
 
 
 class ToolRegistry:
-    def __init__(self) -> None:
+    def __init__(self, *, enforce_role_surface: bool = True) -> None:
         self._tools: dict[str, ToolSpec] = {}
+        # Production registries expose only the role's CP1 surface; synthetic
+        # unit-test registries can disable the filter.
+        self.enforce_role_surface = enforce_role_surface
 
     def register(self, spec: ToolSpec) -> ToolSpec:
         if spec.name in self._tools:
@@ -190,8 +216,12 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return sorted(self._tools)
 
-    def specs(self) -> list[ToolSpec]:
-        return [self._tools[name] for name in self.names()]
+    def specs(self, role: str | None = None) -> list[ToolSpec]:
+        names = sorted(self._tools)
+        if role is not None:
+            allowed = role_verbs(role)
+            names = [name for name in names if name in allowed]
+        return [self._tools[name] for name in names]
 
     # -- call -------------------------------------------------------------
 
@@ -216,6 +246,12 @@ class ToolRegistry:
         if spec is None:
             error = {"kind": "unknown_verb", "message": f"unknown verb {verb!r}",
                      "detail": {"known": list(self._tools)}}
+        elif self.enforce_role_surface and verb not in role_verbs(ctx.role):
+            # Registered, but not part of this role's surface (CP1).
+            error = {"kind": "unknown_verb",
+                     "message": f"verb {verb!r} is not available to role {ctx.role!r}",
+                     "detail": {"reason": "not_in_role_surface",
+                                "known": sorted(role_verbs(ctx.role))}}
         elif remaining_before <= 0:
             error = {"kind": "budget_exhausted",
                      "message": f"budget of {ctx.budget.max_calls} calls is exhausted"}
@@ -275,14 +311,15 @@ class ToolRegistry:
         }
         return payload, receipt
 
-    def describe(self) -> list[dict[str, Any]]:
+    def describe(self, role: str | None = None) -> list[dict[str, Any]]:
         return [{
             "name": spec.name,
             "group": spec.group,
             "description": spec.description,
             "reserve_ok": spec.reserve_ok,
+            "roles": [r for r in sorted(ROLE_VERBS) if spec.name in ROLE_VERBS[r]],
             "input_schema": spec.input_model.model_json_schema(),
-        } for spec in self.specs()]
+        } for spec in self.specs(role)]
 
 
 # --------------------------------------------------------------------------
