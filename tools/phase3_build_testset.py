@@ -29,7 +29,7 @@ DEFAULT_OUT = DEFAULT_DATA_ROOT / "testset_p3"
 def _move_truth(out_dir: Path, gt_root: Path, object_id: str) -> None:
     target = gt_root / object_id
     target.mkdir(parents=True, exist_ok=True)
-    for name in ("gt", "articulation.json", "meta.json", ".render_job"):
+    for name in ("gt", "articulation.json", "meta.json", "result.json", ".render_job"):
         source = out_dir / name
         if source.exists():
             if (target / name).exists():

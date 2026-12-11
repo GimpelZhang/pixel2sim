@@ -11,8 +11,8 @@ body.solid("extrude", {
 }, center=(0, 0, 0.0905))
 
 tray = p.link("tray", material="default")
-tray.box(size=(0.31, 0.17, 0.088), center=(0.135, 0, 0))
+tray.box(size=(0.3, 0.15, 0.08), center=(0, 0.077, 0))
 
 p.joint("tray_slide", parent="body", child="tray", type="prismatic",
-        axis=(0, -1, 0), origin=(0.0, -0.23, 0.027), limits=(0.0, 0.15), q0=0.0)
+        axis=(0, -1, 0), origin=(0.0, -0.115, 0.03), limits=(0.0, 0.15), q0=0.0)
 p.build()

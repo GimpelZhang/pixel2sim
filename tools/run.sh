@@ -50,6 +50,7 @@ exec docker run --rm -i \
     -e ANTHROPIC_API_KEY \
     -e HF_TOKEN \
     -e HUGGING_FACE_HUB_TOKEN \
+    -e HF_HUB_OFFLINE \
     -e http_proxy -e https_proxy -e HTTP_PROXY -e HTTPS_PROXY \
     -e no_proxy -e NO_PROXY \
     -e NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics \

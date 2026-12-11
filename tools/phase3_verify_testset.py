@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 DEFAULT_ROOT = Path("/mnt/E/pixel2sim/testset_p3")
-FORBIDDEN_NAMES = ("articulation.json", "meta.json", "gt")
+FORBIDDEN_NAMES = ("articulation.json", "meta.json", "gt", "result.json")
 
 
 def _check_object(root: Path, record: dict) -> list[str]:

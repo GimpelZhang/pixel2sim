@@ -24,10 +24,10 @@ OBJECTS = {
         source="fur_bifold_storage_cabinet-bc38310f49--00002",
         W=1.40, D=0.54, H=0.86, t=0.02, front="open",
         movers=[
-            ("door_left", "panel_zhinge", dict(w=0.68, h=0.66, th=0.035,
+            ("door_left", "panel_zhinge", dict(w=0.65, h=0.66, th=0.035, side=1,
                                                origin=(-0.70, -0.27, 0.43), axis=(0, 0, 1),
                                                limits=(0.0, 1.66))),
-            ("door_right", "panel_zhinge", dict(w=0.68, h=0.66, th=0.035,
+            ("door_right", "panel_zhinge", dict(w=0.65, h=0.66, th=0.035, side=-1,
                                                 origin=(0.70, -0.27, 0.43), axis=(0, 0, -1),
                                                 limits=(0.0, 1.66))),
         ],
@@ -36,7 +36,7 @@ OBJECTS = {
         source="safety_compact_security_safe-05e3dffd1c--00001",
         W=0.50, D=0.44, H=0.358, t=0.02, front="open",
         movers=[
-            ("door", "panel_zhinge", dict(w=0.46, h=0.32, th=0.035,
+            ("door", "panel_zhinge", dict(w=0.45, h=0.32, th=0.035, side=-1,
                                           origin=(0.25, -0.22, 0.183), axis=(0, 0, -1),
                                           limits=(0.0, 1.57))),
         ],
@@ -45,8 +45,8 @@ OBJECTS = {
         source="bath_movable_shower_caddy-4127b550a8--00002",
         W=0.34, D=0.23, H=0.181, t=0.015, front="open",
         movers=[
-            ("tray", "box_slide", dict(size=(0.31, 0.17, 0.088),
-                                       origin=(0.0, -0.23, 0.027), axis=(0, -1, 0),
+            ("tray", "box_slide", dict(size=(0.30, 0.15, 0.08),
+                                       origin=(0.0, -0.115, 0.03), axis=(0, -1, 0),
                                        limits=(0.0, 0.15))),
         ],
     ),
@@ -54,10 +54,10 @@ OBJECTS = {
         source="fur_swivel_drawer_organizer-82a2c987bc--00001",
         W=0.396, D=0.226, H=0.319, t=0.015, front="open",
         movers=[
-            ("drawer_low", "box_swivel", dict(size=(0.30, 0.17, 0.072),
+            ("drawer_low", "box_swivel", dict(size=(0.28, 0.15, 0.062),
                                               origin=(-0.157, -0.043, 0.076),
                                               axis=(0, 0, -1), limits=(0.0, 2.6))),
-            ("drawer_mid", "box_swivel", dict(size=(0.30, 0.17, 0.072),
+            ("drawer_mid", "box_swivel", dict(size=(0.28, 0.15, 0.062),
                                               origin=(-0.157, -0.043, 0.160),
                                               axis=(0, 0, -1), limits=(0.0, 2.6))),
         ],
@@ -67,7 +67,7 @@ OBJECTS = {
         W=0.26, D=0.257, H=0.363, t=0.02, front="panel",
         movers=[
             ("knob", "cyl_xhinge", dict(r=0.037, h=0.019,
-                                        origin=(0.13, -0.06, 0.235), axis=(-1, 0, 0),
+                                        origin=(0.13, -0.1285, 0.235), axis=(-1, 0, 0),
                                         limits=(-2.36, 2.36))),
         ],
     ),
@@ -102,15 +102,26 @@ def solid_body(W, D, H, t):
 
 def mover_code(link, kind, p):
     if kind == "panel_zhinge":
+        # panel hangs outside the front face: local x extends from the hinge, y clears the wall
+        side = p.get("side", 1)
+        cx = side * (p["w"] / 2 + 0.006)
+        cy = -(p["th"] / 2 + 0.002)
         return (f'{link} = p.link("{link}", material="default")\n'
-                f'{link}.box(size=({p["w"]}, {p["th"]}, {p["h"]}), center=(0, 0, 0))')
-    if kind == "box_slide" or kind == "box_swivel":
+                f'{link}.box(size=({p["w"]}, {p["th"]}, {p["h"]}), center=({cx}, {cy}, 0))')
+    if kind == "box_slide":
         sx, sy, sz = p["size"]
+        # tray sits half inside the opening and slides out along -y
         return (f'{link} = p.link("{link}", material="default")\n'
-                f'{link}.box(size=({sx}, {sy}, {sz}), center=({sx/2 - 0.02}, 0, 0))')
+                f'{link}.box(size=({sx}, {sy}, {sz}), center=(0, {sy/2 + 0.002}, 0))')
+    if kind == "box_swivel":
+        sx, sy, sz = p["size"]
+        # drawer hangs inside the frame from its swivel hinge with 5 mm clearance
+        return (f'{link} = p.link("{link}", material="default")\n'
+                f'{link}.box(size=({sx}, {sy}, {sz}), center=({sx/2 + 0.005}, 0, 0))')
     if kind == "cyl_xhinge":
+        # knob sits just outside the front panel, axis along -y
         return (f'{link} = p.link("{link}", material="default")\n'
-                f'{link}.cylinder(radius={p["r"]}, height={p["h"]}, center=(0, 0, 0), rpy=(0, 1.5708, 0))')
+                f'{link}.cylinder(radius={p["r"]}, height={p["h"]}, center=(0, -{p["h"]/2 + 0.002}, 0), rpy=(1.5708, 0, 0))')
     raise ValueError(kind)
 
 

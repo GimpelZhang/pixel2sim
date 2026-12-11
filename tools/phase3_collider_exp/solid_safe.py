@@ -11,7 +11,7 @@ body.solid("extrude", {
 }, center=(0, 0, 0.179))
 
 door = p.link("door", material="default")
-door.box(size=(0.46, 0.035, 0.32), center=(0, 0, 0))
+door.box(size=(0.45, 0.035, 0.32), center=(-0.231, -0.019500000000000003, 0))
 
 p.joint("door_swing", parent="body", child="door", type="revolute",
         axis=(0, 0, -1), origin=(0.25, -0.22, 0.183), limits=(0.0, 1.57), q0=0.0)
