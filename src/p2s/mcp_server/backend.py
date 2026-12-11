@@ -180,6 +180,11 @@ class RealBackend:
         res = int(cameras.get("resolution", [768, 768])[0])
         twin = TwinProgram(program)
         scene = twin.evaluate()
+        # nvdiffrast requires float32; programs without fitted tensors evaluate
+        # in float64 (numeric constants), so cast geometry here.
+        for link in scene.links:
+            link.verts = link.verts.float()
+            link.pose = link.pose.float()
         with torch.no_grad():
             out = rasterize(scene, view_list, resolution=res, device=self.device)
 

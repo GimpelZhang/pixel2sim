@@ -58,6 +58,7 @@ class SceneCoordinator:
         config_path: str | Path | None = None,
         max_rounds: int = 3,
         max_tokens: int = 4096,
+        plan_override: dict[str, Any] | None = None,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.scene_input = Path(scene_input_dir)
@@ -68,6 +69,8 @@ class SceneCoordinator:
         self.config_path = config_path
         self.max_rounds = max(1, int(max_rounds))
         self.max_tokens = max_tokens
+        # Smoke/testing hook: a fixed plan instead of a planner model call.
+        self.plan_override = plan_override
         self.author_factory = author_factory or self._default_author
         limits = role_limits("coordinator", config_path)
         self.budget = budget or Budget(int(limits["max_calls"]),
@@ -185,10 +188,19 @@ class SceneCoordinator:
 
     def run(self) -> dict[str, Any]:
         ctx = self._coordinator_ctx()
-        plan = self._plan()
+        if self.plan_override is not None:
+            plan = dict(self.plan_override)
+            (self.run_dir / "scene").mkdir(parents=True, exist_ok=True)
+            (self.run_dir / "scene" / "plan.json").write_text(
+                json.dumps(plan, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8")
+        else:
+            plan = self._plan()
         author_summaries: list[dict[str, Any]] = []
         for entry in plan["objects"]:
             self._prepare_object(entry)
+            print(f"[coordinator] delegating {entry['object_id']} "
+                  f"({entry.get('category')})", flush=True)
             author = self.author_factory(
                 self.run_dir / "objects" / entry["object_id"], entry["object_id"])
             if hasattr(author, "extra_instruction"):

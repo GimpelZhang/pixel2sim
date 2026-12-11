@@ -76,7 +76,8 @@ def _camera_specs(lookat, room_radius) -> list[dict]:
 
 def _build_env(layout: int, style: int, seed: int,
                camera_specs: list[dict] | None = None,
-               render_camera: str = "orbit00"):
+               render_camera: str = "orbit00",
+               free_specs: list[dict] | None = None):
     import robocasa  # noqa: F401  (imports the kitchen envs)
     from robocasa.environments.kitchen.kitchen import Kitchen
     from robosuite.utils.mjcf_utils import new_element
@@ -96,6 +97,23 @@ def _build_env(layout: int, style: int, seed: int,
                         quat=" ".join(f"{v:.9g}" for v in spec["quat"]),
                         fovy="45"))
                 self._p3_cameras_added = True
+            if model is not None and free_specs and not getattr(self, "_p3_objects_added", False):
+                import xml.etree.ElementTree as ET
+                for spec in free_specs:
+                    body = ET.SubElement(model.worldbody, "body", {
+                        "name": spec["name"],
+                        "pos": " ".join(f"{v:.9g}" for v in spec["pos"]),
+                    })
+                    ET.SubElement(body, "freejoint", {"name": spec["name"] + "_joint"})
+                    size = " ".join(f"{v:.9g}" for v in spec["size"])
+                    ET.SubElement(body, "geom", {
+                        "name": spec["name"] + "_geom", "type": spec["type"],
+                        "size": size, "mass": "0.1",
+                        "contype": "1", "conaffinity": "1",
+                        "rgba": "0.8 0.3 0.2 1" if spec["type"] == "box"
+                        else "0.2 0.5 0.8 1",
+                    })
+                self._p3_objects_added = True
             return model
 
     env = CameraKitchen(
@@ -163,6 +181,33 @@ def _truth(env) -> dict:
     return {"bodies": bodies, "joints": joints}
 
 
+def _free_object_specs(env) -> list[dict]:
+    """Two simple free objects placed on a counter for the C5 interaction test."""
+    import mujoco
+    import numpy as np
+
+    model = env.sim.model._model
+    data = env.sim.data._data
+    mujoco.mj_forward(model, data)
+    counter = None
+    for body_id in range(model.nbody):
+        name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id) or ""
+        if name.startswith(("robot", "mobilebase", "gripper", "manipulator")):
+            continue
+        if "counter" in name or "island" in name:
+            counter = np.asarray(data.xpos[body_id], dtype=float)
+            break
+    if counter is None:
+        counter = np.asarray([0.0, 0.0, 0.0])
+    x, y, _ = counter
+    return [
+        {"name": "p3_free_box", "type": "box", "size": [0.04, 0.04, 0.06],
+         "pos": [float(x + 0.20), float(y), 0.96]},
+        {"name": "p3_free_cylinder", "type": "cylinder", "size": [0.035, 0.075],
+         "pos": [float(x - 0.20), float(y), 0.98]},
+    ]
+
+
 def _scene_bounds(env) -> tuple[list[float], float]:
     """Room center (from the floor) and usable interior radius (from walls)."""
     import mujoco
@@ -202,9 +247,12 @@ def render_scene(layout: int, style: int, out_root: Path, seed: int = 0) -> dict
     probe = _build_env(layout, style, seed, camera_specs=[],
                        render_camera="robot0_agentview_center")
     lookat, room_radius = _scene_bounds(probe)
+    free_specs = _free_object_specs(probe)
     print(f"[scenes] layout {layout} lookat={lookat} room_radius={room_radius:.2f}",
           flush=True)
-    env = _build_env(layout, style, seed, camera_specs=_camera_specs(lookat, room_radius))
+    env = _build_env(layout, style, seed,
+                     camera_specs=_camera_specs(lookat, room_radius),
+                     free_specs=free_specs)
     model = env.sim.model._model
     data = env.sim.data._data
     scene_id = f"robocasa_layout{layout:02d}_style{style:02d}"

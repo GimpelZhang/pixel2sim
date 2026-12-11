@@ -244,6 +244,10 @@ class ObjectAuthor:
             turn: TurnResult = self.client.run_turn(
                 messages, tools=tools, system=self.system_prompt,
                 max_tokens=self.max_tokens)
+            print(f"[author {self.object_id}] turn calls="
+                  f"{self.budget.calls_used} remaining={self.budget.remaining} "
+                  f"time_left={self.time_budget.remaining_s:.0f}s "
+                  f"tool_uses={[u.name for u in turn.tool_uses]}", flush=True)
             messages.append({"role": "assistant", "content": turn.content})
             if not turn.tool_uses:
                 text_turns += 1
@@ -257,6 +261,10 @@ class ObjectAuthor:
             results: list[dict[str, Any]] = []
             for use in turn.tool_uses:
                 payload, _receipt = self.registry.call(ctx, use.name, use.input)
+                print(f"[author {self.object_id}] {use.name} "
+                      f"ok={payload['ok']} budget_left={payload['budget_left']} "
+                      f"{('error=' + str(payload['error'].get('kind'))) if payload['error'] else ''}",
+                      flush=True)
                 results.append(tool_result_block(use.id, payload))
                 if use.name == "finish":
                     self.finished = True
