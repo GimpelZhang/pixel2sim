@@ -228,7 +228,8 @@ class RealBackend:
 
         mask_dir = evidence_dir / "mask"
         depth_dir = evidence_dir / "depth"
-        need_segment = segment or not any(mask_dir.glob("*.npy")) and how != "final"
+        mask_missing = not any(mask_dir.glob("*.npy"))
+        need_segment = segment or (mask_missing and bool(prompt))
         need_depth = not any(depth_dir.glob("*.npy"))
         if need_segment:
             if not prompt:

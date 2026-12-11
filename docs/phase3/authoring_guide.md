@@ -6,7 +6,7 @@
 ## 1. 坐标、单位与程序骨架
 
 - 右手系，+Z 向上，-Y 为正面，单位米。
-- 只允许 `from p2s.dsl import Program`（以及 `math` / `numpy`）；程序是数据，不是宿主代码。
+- 只允许 `from p2s.dsl import Program`（以及 `math`）。轮廓生成需要向量化时，允许在**函数内部**局部 `import torch`（写法照抄少样本里的 `superellipse` 模板）；除此之外不导入 torch/numpy，程序是数据，不是宿主代码。
 - 骨架：
 
 ```python
@@ -38,8 +38,7 @@ p.build()
 3. 壁板之间留 ~1 mm 间隙，避免共面/共点导致非流形或导出修复失败。
 4. 确实需要整体外壳时，在程序里声明 `contact_exempt`（模板见 §4）并写明理由；
    这是有记录的例外，不是默认做法。
-5. 厚度类常量用结构先验（木壁 18 mm、塑料壳 2 mm、金属板 1 mm），写成 `p.param`
-   的初值但**不要**依赖拟合找回；Phase 2 已证明这些常量多为不可识别。
+5. 厚度类常量用结构先验（木壁 18 mm、塑料壳 2 mm、金属板 1 mm），**默认写成字面量，不进拟合**。确有必要让拟合微调时才用 `p.param(..., source="prior", bounds=(窄区间))`，并接受它可能被改动。Phase 2 已证明厚度类常量多为不可识别，声明成 `p.param` 只会增加被搜索的自由度。
 
 示例（五板柜体 + 抽屉）：
 
@@ -64,20 +63,22 @@ p.joint("drawer_slide", parent="cabinet", child="drawer", type="prismatic",
 
 - 内半径/内壁、底面 z、抽屉高度、行程 travel、导轨尺寸、门板/盖板厚度、旋钮半径等。
 
-处理：用结构先验或测量给出的合理初值，并在 `p.param(..., source="prior")` 中标注；
-不要把结构判断交给 `fit`。`fit` 报告里的 `unidentifiable` 清单要写进最终 `finish`
-摘要。
+处理：用结构先验或测量给出的合理初值，**默认写成字面量**（不进拟合）；确需声明时用
+`p.param(..., source="prior", bounds=(lo, hi))` 标注来源并给窄区间。
+`fit` 报告里的 `unidentifiable` 清单要写进最终 `finish` 摘要。
 
 ## 4. `contact_exempt` 声明的写法
 
 当两个 Link 必须设计贴合（例如滑盖与壳体导轨）且接触是几何意图时：
 
 ```python
-p.joint(..., contact_exempt=[{"a": "cover", "b": "housing",
-                              "reason": "designed sliding fit, 0.5 mm clearance"}])
+# 声明在「子 Link 所属的关节」上；豁免的 Link 对 = (该关节的 child, entry["link"])
+p.joint("cover_slide", parent="housing", child="cover", ...,
+        contact_exempt=[{"link": "housing",
+                         "reason": "designed sliding fit, 0.5 mm clearance"}])
 ```
 
-声明会进入 spec 并让单物体的父子穿透门禁跳过该对；场景级 P-Pen 仍按真实接触统计。
+键名是 `link` 与 `reason`（不是 `a`/`b`），声明会进入 spec 并让单物体的父子穿透门禁跳过该对；场景级 P-Pen 仍按真实接触统计。
 **只有确实的设计贴合才声明**，不能用来掩盖碰撞体填满内腔的问题。
 
 ## 5. 迭代流程建议（预算内）

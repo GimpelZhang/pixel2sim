@@ -121,16 +121,20 @@ def _read_facts(ctx: ToolContext, args: ReadFactsInput) -> ToolResult:
 
 def _measure(ctx: ToolContext, args: MeasureInput) -> ToolResult:
     obj_dir = object_dir(ctx, args.object)
-    ev_dir = evidence_dir(ctx, obj_dir)
-    if args.how not in ("final", "text", "box", "combined"):
-        raise ToolFailure("schema_violation",
-                          f"how must be final|text|box|combined, got {args.how!r}")
     if ctx.evidence_source == "gt":
+        ev_dir = evidence_dir(ctx, obj_dir)
         segment = False
         source_kind = "ground_truth"
     else:
+        # Perception writes the evidence package; create it on first use so a
+        # fresh object can measure before any evidence exists.
+        ev_dir = obj_dir / "evidence"
+        ev_dir.mkdir(parents=True, exist_ok=True)
         segment = args.how in ("text", "box", "combined")
         source_kind = "observed"
+    if args.how not in ("final", "text", "box", "combined"):
+        raise ToolFailure("schema_violation",
+                          f"how must be final|text|box|combined, got {args.how!r}")
     try:
         facts = backend(ctx).measure(obj_dir, ev_dir, prompt=args.prompt,
                                      how=args.how, segment=segment,

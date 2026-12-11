@@ -28,7 +28,8 @@ Coordinate and unit conventions
 - Link-local geometry: a child link's solids are expressed in the child's own
   frame; the joint origin places it relative to the parent.
 
-Program API (the only allowed imports are p2s.dsl, math, numpy)
+Program API (the only allowed imports are p2s.dsl, math, and a function-local
+torch for vectorized profiles; numpy is not allowed)
     from p2s.dsl import Program
     p = Program("<asset_id>")
     v = p.param("name", 0.10, bounds=(0.05, 0.2))   # fitted constant

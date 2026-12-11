@@ -59,6 +59,19 @@ def test_syntax_error_is_reported_with_line():
     assert result["errors"][0]["line"] >= 1
 
 
-def test_math_and_numpy_are_allowed():
-    result = inspect_source("import math\nimport numpy as np\nx = math.pi\n")
+def test_math_and_torch_are_allowed():
+    # The authoring guide allows a function-local torch import for vectorized
+    # profile generation (superellipse template); numpy is not allowed.
+    result = inspect_source(
+        "import math\n"
+        "def profile(n):\n"
+        "    import torch\n"
+        "    t = torch.linspace(0, 6.283, n)\n"
+        "    return t\n")
     assert result["ok"], result["errors"]
+    assert "torch" in result["imports"]
+
+
+def test_numpy_is_not_allowed():
+    result = inspect_source("import numpy as np\n")
+    assert result["ok"] is False

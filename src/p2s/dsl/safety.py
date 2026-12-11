@@ -15,7 +15,7 @@ from __future__ import annotations
 import ast
 from typing import Any
 
-ALLOWED_IMPORT_ROOTS = {"p2s.dsl", "math", "numpy"}
+ALLOWED_IMPORT_ROOTS = {"p2s.dsl", "math", "torch"}
 FORBIDDEN_NAMES = {
     "__import__", "eval", "exec", "compile", "open", "input", "globals",
     "locals", "vars", "getattr", "setattr", "delattr", "breakpoint", "exit",
