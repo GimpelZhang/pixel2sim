@@ -63,7 +63,7 @@ class Encoder:
         flat = [path for group in groups for path in group]
         if not flat:
             return np.zeros((0, 0), dtype=np.float32)
-        embeddings = self.embed_paths(flat)
+        embeddings = self.embed_paths(flat, progress=progress)
         out = []
         offset = 0
         for group in groups:

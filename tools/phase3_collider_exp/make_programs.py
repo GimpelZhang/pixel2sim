@@ -26,9 +26,9 @@ OBJECTS = {
         movers=[
             ("door_left", "panel_zhinge", dict(w=0.65, h=0.66, th=0.035, side=1,
                                                origin=(-0.70, -0.27, 0.43), axis=(0, 0, 1),
-                                               limits=(0.0, 1.66))),
+                                               limits=(-1.66, 0.0))),
             ("door_right", "panel_zhinge", dict(w=0.65, h=0.66, th=0.035, side=-1,
-                                                origin=(0.70, -0.27, 0.43), axis=(0, 0, -1),
+                                                origin=(0.70, -0.27, 0.43), axis=(0, 0, 1),
                                                 limits=(0.0, 1.66))),
         ],
     ),
@@ -37,7 +37,7 @@ OBJECTS = {
         W=0.50, D=0.44, H=0.358, t=0.02, front="open",
         movers=[
             ("door", "panel_zhinge", dict(w=0.45, h=0.32, th=0.035, side=-1,
-                                          origin=(0.25, -0.22, 0.183), axis=(0, 0, -1),
+                                          origin=(0.25, -0.22, 0.183), axis=(0, 0, 1),
                                           limits=(0.0, 1.57))),
         ],
     ),
@@ -54,12 +54,12 @@ OBJECTS = {
         source="fur_swivel_drawer_organizer-82a2c987bc--00001",
         W=0.396, D=0.226, H=0.319, t=0.015, front="open",
         movers=[
-            ("drawer_low", "box_swivel", dict(size=(0.28, 0.15, 0.062),
-                                              origin=(-0.157, -0.043, 0.076),
-                                              axis=(0, 0, -1), limits=(0.0, 2.6))),
-            ("drawer_mid", "box_swivel", dict(size=(0.28, 0.15, 0.062),
-                                              origin=(-0.157, -0.043, 0.160),
-                                              axis=(0, 0, -1), limits=(0.0, 2.6))),
+            ("drawer_low", "box_slide", dict(size=(0.28, 0.15, 0.062),
+                                             origin=(0.0, -0.113, 0.076),
+                                             axis=(0, -1, 0), limits=(0.0, 0.15))),
+            ("drawer_mid", "box_slide", dict(size=(0.28, 0.15, 0.062),
+                                             origin=(0.0, -0.113, 0.160),
+                                             axis=(0, -1, 0), limits=(0.0, 0.15))),
         ],
     ),
     "speaker": dict(
@@ -110,9 +110,9 @@ def mover_code(link, kind, p):
                 f'{link}.box(size=({p["w"]}, {p["th"]}, {p["h"]}), center=({cx}, {cy}, 0))')
     if kind == "box_slide":
         sx, sy, sz = p["size"]
-        # tray sits half inside the opening and slides out along -y
+        # tray/drawer sits inside the cavity and slides out along -y
         return (f'{link} = p.link("{link}", material="default")\n'
-                f'{link}.box(size=({sx}, {sy}, {sz}), center=(0, {sy/2 + 0.002}, 0))')
+                f'{link}.box(size=({sx}, {sy}, {sz}), center=(0, 0.02, 0))')
     if kind == "box_swivel":
         sx, sy, sz = p["size"]
         # drawer hangs inside the frame from its swivel hinge with 5 mm clearance
