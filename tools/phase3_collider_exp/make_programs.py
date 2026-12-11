@@ -45,7 +45,7 @@ OBJECTS = {
         source="bath_movable_shower_caddy-4127b550a8--00002",
         W=0.34, D=0.23, H=0.181, t=0.015, front="open",
         movers=[
-            ("tray", "box_slide", dict(size=(0.30, 0.15, 0.08),
+            ("tray", "box_slide", dict(size=(0.30, 0.15, 0.08), center_z=0.027,
                                        origin=(0.0, -0.115, 0.03), axis=(0, -1, 0),
                                        limits=(0.0, 0.15))),
         ],
@@ -67,7 +67,7 @@ OBJECTS = {
         W=0.26, D=0.257, H=0.363, t=0.02, front="panel",
         movers=[
             ("knob", "cyl_xhinge", dict(r=0.037, h=0.019,
-                                        origin=(0.13, -0.1285, 0.235), axis=(-1, 0, 0),
+                                        origin=(0.13, -0.140, 0.235), axis=(-1, 0, 0),
                                         limits=(-2.36, 2.36))),
         ],
     ),
@@ -111,8 +111,9 @@ def mover_code(link, kind, p):
     if kind == "box_slide":
         sx, sy, sz = p["size"]
         # tray/drawer sits inside the cavity and slides out along -y
+        cz = p.get("center_z", 0.0)
         return (f'{link} = p.link("{link}", material="default")\n'
-                f'{link}.box(size=({sx}, {sy}, {sz}), center=(0, 0.10, 0))')
+                f'{link}.box(size=({sx}, {sy}, {sz}), center=(0, 0.10, {cz}))')
     if kind == "box_swivel":
         sx, sy, sz = p["size"]
         # drawer hangs inside the frame from its swivel hinge with 5 mm clearance

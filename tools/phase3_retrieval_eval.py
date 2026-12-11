@@ -78,12 +78,12 @@ def main(argv: list[str] | None = None) -> int:
         if not renders or record.get("category") in used:
             continue
         used.add(record.get("category"))
-        image_records.append({**record, "query_render": renders[0]})
+        image_records.append({**record, "query_renders": renders})
         if len(image_records) >= args.n:
             break
 
     encoder = Encoder(device=args.device)
-    vectors = encoder.embed_path_groups([[r["query_render"]] for r in image_records])
+    vectors = encoder.embed_path_groups([r["query_renders"] for r in image_records])
     score_matrix = index.embeddings @ vectors.T
     image_rows = []
     image_hits = 0
@@ -168,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         "",
         "## 少样本注入",
         "",
-        f"- 邻居数：{(fewshot or {}).get('neighbor_count', 0)}",
+        f"- 邻居数：{len((fewshot or {}).get('neighbors') or [])}",
         f"- DSL 示例：`{((fewshot or {}).get('program_example') or {}).get('path')}`",
         f"- 错误：{(fewshot or {}).get('error') or '无'}",
         "",

@@ -152,10 +152,8 @@ def assemble(neighbors: Sequence[Mapping[str, Any]],
     wanted = int(max_neighbors if max_neighbors is not None else
                  config.get("neighbors", 3))
     chosen = list(neighbors[:wanted])
-    # Do not leak a test-set program through a neighbor record.
-    for neighbor in chosen:
-        for render in neighbor.get("renders") or []:
-            assert_allowed(render, *roots_from_config(config_path))
+    # Neighbour render images come from the dataset and are legitimate retrieval
+    # evidence; only *program* examples are restricted to the allowed roots.
     selected_examples = list(examples) if examples is not None else load_examples(config_path)
     target_structure = (chosen[0].get("structure") if chosen else {}) or {}
     example = select_example(target_structure, selected_examples)

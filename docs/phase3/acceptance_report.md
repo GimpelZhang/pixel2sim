@@ -12,7 +12,7 @@
 | # | 判据 | 状态 | 证据 |
 | :--- | :--- | :--- | :--- |
 | C1 | FastMCP 工具面：严格模式、类型化失败、逐调用回执、预算熔断；模拟 Agent 集成测试通过 | **代码与模拟测试通过** | 15 动词（按角色 11/12）；`tests/unit/mcp_server`、`tests/integration/test_agent_loop_mock.py` |
-| C2 | 检索库：NeoWorld-10K；20 条查询 ≥15 命中；少样本注入 | 待索引评估 | `docs/phase3/retrieval_eval.md` |
+| C2 | 检索库：NeoWorld-10K；20 条查询 ≥15 命中；少样本注入 | **通过**：16/20 同类目 | `docs/phase3/retrieval_eval.md` |
 | C3 | 单物体闭环：5 开发物体程序可执行 5/5、≤24 调用、过物理门禁 | 待真实运行 | dev objects 清单 `docs/phase3/dev_objects.md` |
 | C4 | 端到端（物体）：20 未见物体可执行率 ≥85%、记录 Framed IoU | 待 P8 | `runs_p3/p8_perceived_*/summary.json` |
 | C5 | 端到端（场景）：5 组 RoboCasa365，P-Pen < 3%，scene.xml 可加载并过交互测试 | 待 P8 | `runs_p3/p8_scenes_*/summary.json` |

@@ -14,5 +14,5 @@ knob = p.link("knob", material="default")
 knob.cylinder(radius=0.037, height=0.019, center=(0, -0.0115, 0), rpy=(1.5708, 0, 0))
 
 p.joint("knob_turn", parent="body", child="knob", type="revolute",
-        axis=(-1, 0, 0), origin=(0.13, -0.1285, 0.235), limits=(-2.36, 2.36), q0=0.0)
+        axis=(-1, 0, 0), origin=(0.13, -0.14, 0.235), limits=(-2.36, 2.36), q0=0.0)
 p.build()
