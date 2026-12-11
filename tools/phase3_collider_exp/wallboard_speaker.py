@@ -11,8 +11,8 @@ body.box(size=(0.22, 0.217, 0.02), center=(0, 0, 0.01))
 body.box(size=(0.22, 0.02, 0.323), center=(0, -0.11850000000000001, 0.1815))
 
 knob = p.link("knob", material="default")
-knob.cylinder(radius=0.037, height=0.019, center=(0, -0.0115, 0), rpy=(1.5708, 0, 0))
+knob.cylinder(radius=0.037, height=0.019, center=(0, 0, 0), rpy=(0, 1.5708, 0))
 
 p.joint("knob_turn", parent="body", child="knob", type="revolute",
-        axis=(-1, 0, 0), origin=(0.13, -0.14, 0.235), limits=(-2.36, 2.36), q0=0.0)
+        axis=(-1, 0, 0), origin=(0.1415, -0.06, 0.235), limits=(-2.36, 2.36), q0=0.0)
 p.build()

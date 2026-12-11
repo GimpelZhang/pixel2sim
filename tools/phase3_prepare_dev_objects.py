@@ -69,7 +69,9 @@ def main(argv: list[str] | None = None) -> int:
     for index, object_id in enumerate(objects, 1):
         out_dir = out_root / object_id
         if not args.skip_render:
-            if not (out_dir / "cameras.json").exists():
+            rgb_ok = ((out_dir / "rgb").is_dir()
+                      and len(list((out_dir / "rgb").glob("*.png"))) >= 4)
+            if not (out_dir / "cameras.json").exists() or not rgb_ok:
                 print(f"[dev {index}/{len(objects)}] rendering {object_id}", flush=True)
                 render_benchmark(dataset / object_id, out_dir,
                                  resolution=args.resolution, samples=args.samples,
@@ -89,6 +91,9 @@ def main(argv: list[str] | None = None) -> int:
             input_dir = out_root / object_id
             staging = staging_root / object_id
             staging.mkdir(parents=True, exist_ok=True)
+            if not (input_dir / "rgb").is_dir():
+                print(f"[dev] {object_id}: no rgb, skip perception", file=sys.stderr)
+                continue
             for name in ("articulation.json", "meta.json"):
                 shutil.copy2(source / name, staging / name)
             shutil.copy2(input_dir / "cameras.json", staging / "cameras.json")

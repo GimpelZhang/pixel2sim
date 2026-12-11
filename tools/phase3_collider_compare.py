@@ -77,40 +77,47 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep", action="store_true", help="keep temp build dirs")
     args = parser.parse_args(argv)
 
-    pairs: list[tuple[str, Path, Path, Path]] = []
+    pairs: list[tuple[str, Path, Path, Path, Path | None]] = []
     for object_dir in map(Path, args.object):
         pairs.append((object_dir.name, object_dir,
                       object_dir / "wall" / "program.py",
-                      object_dir / "solid" / "program.py"))
+                      object_dir / "solid" / "program.py",
+                      object_dir / "convex" / "program.py"))
     if args.dir:
         root = Path(args.dir)
         for wall in sorted(root.glob("wallboard_*.py")):
             name = wall.stem[len("wallboard_"):]
             solid = root / f"solid_{name}.py"
+            convex = root / f"convex_{name}.py"
             if solid.exists():
-                pairs.append((name, root, wall, solid))
+                pairs.append((name, root, wall, solid,
+                              convex if convex.exists() else None))
     if not pairs:
         parser.error("no pairs: pass --dir or --object")
 
     results = []
-    for name, source_dir, wall, solid in pairs:
+    for name, source_dir, wall, solid, convex in pairs:
         if not wall.exists() or not solid.exists():
             print(f"missing wall/solid program for {name}", file=sys.stderr)
             return 2
         with tempfile.TemporaryDirectory(prefix="p3_collider_") as tmp:
             root = Path(tmp)
-            results.append({
+            result = {
                 "object": name,
                 "wall": _run_one(wall, root / "wall"),
                 "solid": _run_one(solid, root / "solid"),
-            })
+            }
+            if convex is not None and convex.exists():
+                result["convex"] = _run_one(convex, root / "convex")
+            results.append(result)
             if args.keep:
                 keep = Path(args.out).parent / "work" / name
                 shutil.copytree(root, keep, dirs_exist_ok=True)
         print(f"[collider] {name}: wall="
               f"{results[-1]['wall'].get('penetrating_pairs')} solid="
-              f"{results[-1]['solid'].get('penetrating_pairs')} penetrating pairs",
-              flush=True)
+              f"{results[-1]['solid'].get('penetrating_pairs')} convex="
+              f"{results[-1].get('convex', {}).get('penetrating_pairs')} "
+              f"penetrating pairs", flush=True)
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

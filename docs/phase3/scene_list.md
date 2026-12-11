@@ -22,6 +22,25 @@
   输入目录只有 `rgb/`、`cameras.json`、`scene_meta.json`。
 - 替换关系：无（渲染成功后填写确认）。
 
-## 渲染后记录
+## 渲染后记录（2026-12-12）
 
-_待 spike 完成后填写：每个场景的 body 数、可动关节数、物体清单与替换关系。_
+5 组场景全部渲染成功，16 视角 + `cameras.json` + `_gt/` 真值齐备；无替换。
+
+| scene_id | layout/style | body 数（不含机器人） | 渲染 |
+| :--- | :--- | ---: | :--- |
+| `robocasa_layout02_style01` | 2 / 1 | 244 | 16 视角 OK |
+| `robocasa_layout04_style03` | 4 / 3 | 240 | 16 视角 OK |
+| `robocasa_layout05_style05` | 5 / 5 | 266 | 16 视角 OK |
+| `robocasa_layout07_style07` | 7 / 7 | 400 | 16 视角 OK |
+| `robocasa_layout09_style09` | 9 / 9 | 339 | 16 视角 OK |
+
+说明：
+
+- 机器人（PandaOmron）仅用于满足 RoboCasa 的 `len(robots)==1` 断言；渲染时其 geom
+  被移到 group 5（默认不渲染），不计入真值 body 列表。
+- 相机放在房间footprint 内部（环绕 eye-level + 4 个高位视角），避免墙体外侧遮挡；
+  部分视角会被近处橱柜/墙体遮挡，属真实多视角输入的一部分。
+- 真值：`scenes_p3/_gt/<scene_id>/scene_truth.json`（body/关节/位置）与
+  `scene.xml`（若 `mj_saveLastXML` 成功）。输入目录只有 `rgb/`、`cameras.json`、
+  `scene_meta.json`。
+- 原始渲染报告：`scenes_p3/render_report.json`。

@@ -30,6 +30,8 @@ OBJECTS = {
             ("door_right", "panel_zhinge", dict(w=0.65, h=0.66, th=0.035, side=-1,
                                                 origin=(0.70, -0.27, 0.43), axis=(0, 0, 1),
                                                 limits=(0.0, 1.66))),
+            ("inner_drawer", "box_fixed", dict(size=(0.62, 0.46, 0.15),
+                                               center=(0.0, 0.02, 0.25))),
         ],
     ),
     "safe": dict(
@@ -39,6 +41,8 @@ OBJECTS = {
             ("door", "panel_zhinge", dict(w=0.45, h=0.32, th=0.035, side=-1,
                                           origin=(0.25, -0.22, 0.183), axis=(0, 0, 1),
                                           limits=(0.0, 1.57))),
+            ("shelf", "box_fixed", dict(size=(0.44, 0.37, 0.03),
+                                        center=(0.0, 0.0, 0.12))),
         ],
     ),
     "caddy": dict(
@@ -67,7 +71,7 @@ OBJECTS = {
         W=0.26, D=0.257, H=0.363, t=0.02, front="panel",
         movers=[
             ("knob", "cyl_xhinge", dict(r=0.037, h=0.019,
-                                        origin=(0.13, -0.140, 0.235), axis=(-1, 0, 0),
+                                        origin=(0.1415, -0.06, 0.235), axis=(-1, 0, 0),
                                         limits=(-2.36, 2.36))),
         ],
     ),
@@ -91,11 +95,14 @@ def wallboard_body(W, D, H, t, front):
 
 
 def solid_body(W, D, H, t):
-    """One extruded shell with a rectangular cavity (the solid style)."""
+    """One C-shaped shell extruded along z: a single mesh with a cavity that is
+    open at the front, matching the wallboard variant's opening."""
+    prof = [(-W/2, -D/2), (-W/2 + t, -D/2), (-W/2 + t, D/2 - t),
+            (W/2 - t, D/2 - t), (W/2 - t, -D/2), (W/2, -D/2),
+            (W/2, D/2), (-W/2, D/2)]
+    pts = ", ".join(f"({x:.4f}, {y:.4f})" for x, y in prof)
     return (f'body.solid("extrude", {{\n'
-            f'    "profile": [({-W/2}, {-D/2}), ({W/2}, {-D/2}), ({W/2}, {D/2}), ({-W/2}, {D/2})],\n'
-            f'    "holes": [[({-W/2 + t}, {-D/2 + t}), ({W/2 - t}, {-D/2 + t}),\n'
-            f'              ({W/2 - t}, {D/2 - t}), ({-W/2 + t}, {D/2 - t})]],\n'
+            f'    "profile": [{pts}],\n'
             f'    "height": {H},\n'
             f'}}, center=(0, 0, {H/2}))')
 
@@ -119,10 +126,15 @@ def mover_code(link, kind, p):
         # drawer hangs inside the frame from its swivel hinge with 5 mm clearance
         return (f'{link} = p.link("{link}", material="default")\n'
                 f'{link}.box(size=({sx}, {sy}, {sz}), center=({sx/2 + 0.005}, 0, 0))')
-    if kind == "cyl_xhinge":
-        # knob sits just outside the front panel, axis along -y
+    if kind == "box_fixed":
+        sx, sy, sz = p["size"]
+        cx, cy, cz = p["center"]
         return (f'{link} = p.link("{link}", material="default")\n'
-                f'{link}.cylinder(radius={p["r"]}, height={p["h"]}, center=(0, -{p["h"]/2 + 0.002}, 0), rpy=(1.5708, 0, 0))')
+                f'{link}.box(size=({sx}, {sy}, {sz}), center=(0, 0, 0))')
+    if kind == "cyl_xhinge":
+        # side-mounted knob: cylinder axis along x, centred on its own joint axis
+        return (f'{link} = p.link("{link}", material="default")\n'
+                f'{link}.cylinder(radius={p["r"]}, height={p["h"]}, center=(0, 0, 0), rpy=(0, 1.5708, 0))')
     raise ValueError(kind)
 
 
@@ -139,6 +151,10 @@ def joint_code(link, kind, p, index):
     if kind == "cyl_xhinge":
         return (f'p.joint("{link}_turn", parent="body", child="{link}", type="revolute",\n'
                 f'        axis={p["axis"]}, origin={p["origin"]}, limits={p["limits"]}, q0=0.0)')
+    if kind == "box_fixed":
+        cx, cy, cz = p["center"]
+        return (f'p.joint("{link}_fix", parent="body", child="{link}", type="fixed",\n'
+                f'        axis=(0, 0, 1), origin=({cx}, {cy}, {cz}))')
     raise ValueError(kind)
 
 
@@ -149,7 +165,8 @@ def program_text(name, obj, variant):
              f'p = Program("{name}_{variant}")',
              "body = p.link(\"body\", material=\"default\")",
              wallboard_body(W, D, H, t, obj["front"]) if variant == "wallboard"
-             else solid_body(W, D, H, t), ""]
+             else (solid_body(W, D, H, t) if variant == "solid"
+                   else f'body.box(size=({W}, {D}, {H}), center=(0, 0, {H/2}))'), ""]
     for i, (link, kind, p_) in enumerate(obj["movers"]):
         lines.append(mover_code(link, kind, p_))
         lines.append("")
@@ -161,7 +178,7 @@ def program_text(name, obj, variant):
 
 def main() -> int:
     for name, obj in OBJECTS.items():
-        for variant in ("wallboard", "solid"):
+        for variant in ("wallboard", "solid", "convex"):
             path = OUT / f"{variant}_{name}.py"
             path.write_text(program_text(name, obj, variant), encoding="utf-8")
             print("wrote", path.name)
