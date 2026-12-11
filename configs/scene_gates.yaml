@@ -1,0 +1,6 @@
+# Phase 3 scene gates (P6).
+#
+# penetration_tol_m follows Phase 1 (2 mm).  P-Pen is the percentage of
+# penetrating link pairs over all link pairs at rest; < 3% passes C5.
+penetration_tol_m: 0.002
+ppen_max_percent: 3.0

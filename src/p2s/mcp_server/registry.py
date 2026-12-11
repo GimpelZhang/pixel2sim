@@ -321,6 +321,19 @@ class ToolRegistry:
             "input_schema": spec.input_model.model_json_schema(),
         } for spec in self.specs(role)]
 
+    def tool_definitions(self, role: str) -> list[dict[str, Any]]:
+        """Anthropic Messages ``tools`` entries for one role's surface."""
+        definitions = []
+        for spec in self.specs(role):
+            schema = spec.input_model.model_json_schema()
+            schema.pop("title", None)
+            definitions.append({
+                "name": spec.name,
+                "description": spec.description,
+                "input_schema": schema,
+            })
+        return definitions
+
 
 # --------------------------------------------------------------------------
 # default registry

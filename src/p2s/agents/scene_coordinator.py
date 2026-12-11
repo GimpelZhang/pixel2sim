@@ -1,0 +1,259 @@
+"""Scene Coordinator: plan -> delegate -> integrate -> repair (Phase 3 P5).
+
+The coordinator model (gpt-6-luna) produces an object inventory as JSON from the
+scene views.  The host creates one cropped evidence package per object and runs an
+Object Author (mimo-v2.6-pro) loop for each, then assembles the scene with the P6
+tools.  Repair rounds (max 3) re-run only the objects implicated by the scene
+scan; every tool call is receipted with ``role=coordinator`` or
+``role=object_author``.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Callable, Sequence
+
+from p2s.agents.budget import TimeBudget, role_limits, time_budget_for
+from p2s.agents.llm_client import ImageInput
+from p2s.agents.object_author import ObjectAuthor, SYSTEM_PROMPT as OBJECT_PROMPT
+from p2s.mcp_server.registry import Budget, ToolContext, build_registry
+from p2s.mcp_server.tools_common import bounded_png
+
+PLAN_PROMPT = """\
+You are the Scene Coordinator in pixel2sim Phase 3. Look at the scene views and
+return ONLY a JSON object (no prose) of this shape:
+
+{"objects": [
+  {"object_id": "short_unique_slug",
+   "category": "short category",
+   "segmentation_prompt": "SAM 3 text prompt for this object",
+   "region": [x, y, width, height] or null,
+   "dependencies": ["other_object_id", ...],
+   "measure_mode": "perceived"}
+]}
+
+Rules: list every distinct movable or articulated object that the reconstruction
+must produce; use one entry per physical object; ids are lowercase letters,
+digits and underscores; do not include walls, floors or fixed architecture.
+"""
+
+_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
+
+
+class SceneCoordinator:
+    def __init__(
+        self,
+        run_dir: str | Path,
+        scene_input_dir: str | Path,
+        *,
+        client: Any,
+        author_factory: Callable[[Path, str], Any] | None = None,
+        backend: Any | None = None,
+        registry: Any | None = None,
+        budget: Budget | None = None,
+        time_budget: TimeBudget | None = None,
+        evidence_source: str = "perceived",
+        config_path: str | Path | None = None,
+        max_rounds: int = 3,
+        max_tokens: int = 4096,
+    ) -> None:
+        self.run_dir = Path(run_dir)
+        self.scene_input = Path(scene_input_dir)
+        self.client = client
+        self.backend = backend
+        self.registry = registry or build_registry()
+        self.evidence_source = evidence_source
+        self.config_path = config_path
+        self.max_rounds = max(1, int(max_rounds))
+        self.max_tokens = max_tokens
+        self.author_factory = author_factory or self._default_author
+        limits = role_limits("coordinator", config_path)
+        self.budget = budget or Budget(int(limits["max_calls"]),
+                                       int(limits["finish_reserve_calls"]))
+        self.time_budget = time_budget or time_budget_for("coordinator", config_path)
+
+    # ------------------------------------------------------------------
+    def _default_author(self, object_dir: Path, object_id: str) -> ObjectAuthor:
+        return ObjectAuthor(
+            self.run_dir, object_id, backend=self.backend,
+            registry=self.registry, evidence_source=self.evidence_source,
+            config_path=self.config_path, extra_instruction=None,
+        )
+
+    def _scene_images(self) -> list[ImageInput]:
+        images: list[ImageInput] = []
+        for sub in ("observations", "rgb", "images"):
+            root = self.scene_input / sub
+            if not root.is_dir():
+                continue
+            for path in sorted(root.glob("*.png"))[:8]:
+                try:
+                    images.append(ImageInput.from_bytes(bounded_png(path.read_bytes(), 768)))
+                except OSError:
+                    continue
+        return images
+
+    def _plan(self) -> dict[str, Any]:
+        result = self.client.complete(
+            PLAN_PROMPT, images=self._scene_images(), max_tokens=self.max_tokens)
+        text = result.text
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end <= start:
+            raise ValueError("coordinator plan did not contain a JSON object")
+        plan = json.loads(text[start:end + 1])
+        objects = plan.get("objects")
+        if not isinstance(objects, list) or not objects:
+            raise ValueError("coordinator plan has no objects")
+        used: set[str] = set()
+        for index, entry in enumerate(objects, 1):
+            raw = str(entry.get("object_id") or "").strip().lower()
+            object_id = raw if _ID_RE.match(raw) else f"object_{index}"
+            while object_id in used:
+                object_id = f"{object_id}_{index}"
+            entry["object_id"] = object_id
+            used.add(object_id)
+        plan["objects"] = objects
+        (self.run_dir / "scene").mkdir(parents=True, exist_ok=True)
+        (self.run_dir / "scene" / "plan.json").write_text(
+            json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return plan
+
+    # ------------------------------------------------------------------
+    def _prepare_object(self, entry: dict[str, Any]) -> Path:
+        object_id = entry["object_id"]
+        object_dir = self.run_dir / "objects" / object_id
+        obs_dir = object_dir / "observations"
+        obs_dir.mkdir(parents=True, exist_ok=True)
+        source_root = None
+        for sub in ("observations", "rgb", "images"):
+            if (self.scene_input / sub).is_dir():
+                source_root = self.scene_input / sub
+                break
+        region = entry.get("region")
+        if source_root is not None:
+            for path in sorted(source_root.glob("*.png")):
+                data = path.read_bytes()
+                if region and len(region) == 4:
+                    from io import BytesIO
+
+                    from PIL import Image
+
+                    x, y, w, h = [int(v) for v in region]
+                    with Image.open(BytesIO(data)) as image:
+                        image = image.convert("RGB")
+                        x, y = max(0, x), max(0, y)
+                        w = min(w, image.width - x)
+                        h = min(h, image.height - y)
+                        buf = BytesIO()
+                        image.crop((x, y, x + w, y + h)).save(buf, format="PNG")
+                        data = buf.getvalue()
+                (obs_dir / path.name).write_bytes(data)
+        cameras = self.scene_input / "cameras.json"
+        if cameras.exists():
+            cameras_data = json.loads(cameras.read_text(encoding="utf-8"))
+            if region and len(region) == 4:
+                x, y = int(region[0]), int(region[1])
+                for view in cameras_data.get("views") or []:
+                    k = view.get("K")
+                    if k:
+                        k[0][2] -= x
+                        k[1][2] -= y
+                cameras_data["resolution"] = [int(region[2]), int(region[3])]
+            (object_dir / "cameras.json").write_text(
+                json.dumps(cameras_data, indent=2) + "\n", encoding="utf-8")
+        for sub in ("evidence", "masks", "depth"):
+            source = self.scene_input / sub
+            if source.is_dir():
+                import shutil
+
+                shutil.copytree(source, object_dir / sub, dirs_exist_ok=True)
+        (object_dir / "object.json").write_text(json.dumps({
+            "object_id": object_id, "category_name": entry.get("category"),
+            "segmentation_prompt": entry.get("segmentation_prompt"),
+        }, indent=2) + "\n", encoding="utf-8")
+        return object_dir
+
+    # ------------------------------------------------------------------
+    def _coordinator_ctx(self) -> ToolContext:
+        ctx = ToolContext(run_dir=self.run_dir, role="coordinator",
+                          budget=self.budget, evidence_source=self.evidence_source,
+                          backend=self.backend)
+        ctx.ensure_dirs()
+        return ctx
+
+    def run(self) -> dict[str, Any]:
+        ctx = self._coordinator_ctx()
+        plan = self._plan()
+        author_summaries: list[dict[str, Any]] = []
+        for entry in plan["objects"]:
+            self._prepare_object(entry)
+            author = self.author_factory(
+                self.run_dir / "objects" / entry["object_id"], entry["object_id"])
+            if hasattr(author, "extra_instruction"):
+                author.extra_instruction = (
+                    f"Scene plan entry: {json.dumps(entry, ensure_ascii=False)}")
+            author_summaries.append(author.run())
+            if self.time_budget.expired:
+                break
+
+        scene_report: dict[str, Any] | None = None
+        rounds = 0
+        summary_text = ""
+        for rounds in range(1, self.max_rounds + 1):
+            integrate_payload, _ = self.registry.call(ctx, "integrate", {})
+            export_payload, _ = self.registry.call(ctx, "export_scene", {})
+            scene_report = (export_payload.get("data") or {}).get("scene")
+            if export_payload.get("ok") and scene_report and scene_report.get("passed"):
+                summary_text = f"scene passed on round {rounds}"
+                break
+            implicated = self._implicated_objects(scene_report)
+            summary_text = (f"round {rounds} failed; implicated objects: "
+                            f"{sorted(implicated)}")
+            if rounds == self.max_rounds or self.time_budget.expired:
+                break
+            for object_id in implicated:
+                entry = next((e for e in plan["objects"]
+                              if e["object_id"] == object_id), None)
+                if entry is None:
+                    continue
+                author = self.author_factory(
+                    self.run_dir / "objects" / object_id, object_id)
+                if hasattr(author, "extra_instruction"):
+                    author.extra_instruction = (
+                        "A scene repair round found penetration or export problems for "
+                        f"this object. Issues: {json.dumps(scene_report, ensure_ascii=False)[:4000]}. "
+                        "Revise the program so the object no longer penetrates its "
+                        "neighbours, then finish.")
+                author_summaries.append(author.run())
+
+        self.registry.call(ctx, "finish", {"summary": summary_text or "scene finished"})
+        summary = {
+            "role": "coordinator",
+            "run_dir": str(self.run_dir),
+            "plan": plan,
+            "authors": author_summaries,
+            "rounds": rounds,
+            "scene_report": scene_report,
+            "budget": self.budget.to_dict(),
+            "time": self.time_budget.to_dict(),
+            "total_calls": self.budget.calls_used + sum(
+                int(a.get("budget", {}).get("calls_used", 0)) for a in author_summaries),
+            "receipts": str(self.run_dir / "traces" / "tool_receipts.jsonl"),
+        }
+        (self.run_dir / "summary.json").write_text(
+            json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return summary
+
+    @staticmethod
+    def _implicated_objects(scene_report: dict[str, Any] | None) -> list[str]:
+        if not scene_report:
+            return []
+        found: set[str] = set()
+        for detail in (scene_report.get("scan") or {}).get("details") or []:
+            for key in ("body_a", "body_b"):
+                name = str(detail.get(key) or "")
+                if "__" in name:
+                    found.add(name.split("__", 1)[0])
+        return sorted(found)

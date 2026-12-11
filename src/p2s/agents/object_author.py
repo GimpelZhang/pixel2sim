@@ -1,0 +1,279 @@
+"""Object Author: the single-object closed loop (Phase 3 P5).
+
+The agent talks to the model through native Anthropic tool use.  Every tool call
+goes through the strict registry (receipts, budget, role surface); this module
+only owns the conversation, the initial evidence message and the timeout/finish
+policy.  ``ObjectAuthor`` can run with the real ``LLMClient`` or any object with a
+compatible ``run_turn`` (tests use a scripted client).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Sequence
+
+from p2s.agents.budget import TimeBudget, role_limits, time_budget_for
+from p2s.agents.llm_client import ImageInput, LLMClient, TurnResult
+from p2s.mcp_server.registry import Budget, ToolContext, build_registry
+from p2s.mcp_server.tools_common import bounded_png
+
+SYSTEM_PROMPT = """\
+You are the Object Author in pixel2sim Phase 3. Given multi-view RGB images,
+known cameras and measured facts, you write a parametric program, build it,
+fit its constants and pose, look at the result, validate physics, and finish.
+
+Coordinate and unit conventions
+- Right-handed frame, +Z up, -Y is the front, units are metres.
+- Link-local geometry: a child link's solids are expressed in the child's own
+  frame; the joint origin places it relative to the parent.
+
+Program API (the only allowed imports are p2s.dsl, math, numpy)
+    from p2s.dsl import Program
+    p = Program("<asset_id>")
+    v = p.param("name", 0.10, bounds=(0.05, 0.2))   # fitted constant
+    link = p.link("body", material="wood")
+    link.box(size=(W, D, H), center=(0, 0, H/2))
+    link.rounded_box(size=(W, D, H), radius=0.01, center=(...))
+    link.cylinder(radius=R, height=H, center=(...))
+    link.sphere(radius=R, center=(...))
+    link.extrude(profile=[(x, y), ...], height=H, center=(...), holes=[...])
+    link.revolve(profile=[(r, z), ...], center=(...))
+    link.loft(profiles=[[(x, y), ...], ...], z_positions=[...], center=(...))
+    link.tube(path=[(x, y, z), ...], radius=R, closed=False, center=(...))
+    p.joint("name", parent="body", child="lid", type="revolute",
+            axis=(1, 0, 0), origin=(0, 0.1, 0.2), limits=(-1.4, 0.0), q0=0.0)
+    p.build()
+Joint types are "revolute" or "prismatic"; limits are radians or metres.
+
+Hollow objects (Phase 1 lesson)
+- Build hollow bodies from wall boards (top/bottom/side/back panels), not as a
+  shell minus a cavity.  A shell-minus-cavity collider fills the interior and
+  creates false parent-child penetration.
+- Set wall thickness from a structural prior (e.g. 18 mm); do not leave it for
+  fitting to guess.
+
+Unidentifiable constants (Phase 2 handoff)
+- Constants that depth/silhouette cannot identify (inner radii, floor z, knob
+  radii, rail sizes) must get structural prior values.  `fit` reports them as
+  `unidentifiable`; treat them as fixed design choices, not fitted values.
+
+Workflow and budget
+- Start from the images and facts; write the program once the structure is
+  clear, then iterate: build -> fit -> look -> revise -> validate_physics.
+- Use `look` to compare your render with the input views; each look returns
+  per-view IoU.  Use `read_observation` for a closer crop when needed.
+- Finish with `finish(summary)`; state what is uncertain.  The host counts your
+  tool calls and wall clock.  When the finish reserve is reached only
+  finish/export verbs are accepted.  Do not exceed the budget.
+- Never ask for credentials or files outside the tool surface; never emit
+  non-JSON tool arguments.
+"""
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _observation_images(object_dir: Path, limit: int = 4) -> list[ImageInput]:
+    images: list[ImageInput] = []
+    for sub in ("observations", "rgb", "images"):
+        root = object_dir / sub
+        if not root.is_dir():
+            continue
+        for path in sorted(root.glob("*.png")) + sorted(root.glob("*.jpg")):
+            try:
+                images.append(ImageInput.from_bytes(bounded_png(path.read_bytes(), 768)))
+            except OSError:
+                continue
+            if len(images) >= limit:
+                return images
+    return images
+
+
+def tool_result_block(tool_use_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """One Anthropic ``tool_result`` block, with images when the tool returned any."""
+    images = payload.get("_images") or []
+    text_payload = {k: v for k, v in payload.items() if k != "_images"}
+    content: list[dict[str, Any]] = [{
+        "type": "text",
+        "text": json.dumps(text_payload, ensure_ascii=False, sort_keys=True, default=str),
+    }]
+    for image in images:
+        import base64
+
+        content.append({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": image.media_type,
+                "data": base64.b64encode(image.data).decode("ascii"),
+            },
+        })
+    return {"type": "tool_result", "tool_use_id": tool_use_id, "content": content}
+
+
+class ObjectAuthor:
+    def __init__(
+        self,
+        run_dir: str | Path,
+        object_id: str,
+        *,
+        client: Any | None = None,
+        backend: Any | None = None,
+        registry: Any | None = None,
+        budget: Budget | None = None,
+        time_budget: TimeBudget | None = None,
+        evidence_source: str = "perceived",
+        config_path: str | Path | None = None,
+        max_tokens: int = 4096,
+        max_text_turns: int = 3,
+        fewshot_neighbors: int = 3,
+        extra_instruction: str | None = None,
+    ) -> None:
+        self.run_dir = Path(run_dir)
+        self.object_id = object_id
+        self.object_dir = self.run_dir / "objects" / object_id
+        self.client = client or LLMClient(role="object_author", config_path=config_path)
+        self.registry = registry or build_registry()
+        self.backend = backend
+        self.evidence_source = evidence_source
+        self.config_path = config_path
+        self.max_tokens = max_tokens
+        self.max_text_turns = max_text_turns
+        self.fewshot_neighbors = fewshot_neighbors
+        self.extra_instruction = extra_instruction
+
+        limits = role_limits("object_author", config_path)
+        self.budget = budget or Budget(int(limits["max_calls"]),
+                                       int(limits["finish_reserve_calls"]))
+        self.time_budget = time_budget or time_budget_for("object_author", config_path)
+        self.finished = False
+        self.failure: str | None = None
+
+    # ------------------------------------------------------------------
+    def _initial_content(self) -> list[dict[str, Any]]:
+        self.object_dir.mkdir(parents=True, exist_ok=True)
+        content: list[dict[str, Any]] = []
+        images = _observation_images(self.object_dir)
+        for image in images:
+            content.append(image.to_block())
+
+        facts = _read_json(self.object_dir / "facts.json")
+        object_meta = _read_json(self.object_dir / "object.json") or {}
+        text = [
+            f"Object id: {self.object_id}",
+            f"Evidence source: {self.evidence_source}",
+            f"Tool-call budget: {self.budget.max_calls} "
+            f"(finish reserve {self.budget.finish_reserve_calls})",
+            f"Wall clock: {self.time_budget.wall_seconds:.0f}s",
+        ]
+        if object_meta:
+            text.append(f"Category: {object_meta.get('category_name')}")
+        if facts:
+            text.append("Measured facts (with provenance):\n" +
+                        json.dumps(facts, ensure_ascii=False)[:6000])
+        else:
+            text.append("No facts.json yet; call `measure` (or `read_facts` after "
+                        "the host has measured) before writing geometry.")
+        fewshot = self._fewshot(object_meta)
+        if fewshot:
+            text.append("Retrieved neighbours and a DSL example:\n" +
+                        json.dumps(fewshot, ensure_ascii=False)[:12000])
+        if self.extra_instruction:
+            text.append(self.extra_instruction)
+        text.append("Begin. Use tools; finish with `finish`.")
+        content.append({"type": "text", "text": "\n\n".join(text)})
+        return content
+
+    def _fewshot(self, object_meta: dict[str, Any]) -> dict[str, Any] | None:
+        category = object_meta.get("category_name")
+        if not category:
+            return None
+        try:
+            from p2s.retrieval.fewshot import assemble
+            from p2s.retrieval.index import Index, query_text
+
+            index = Index.load()
+            neighbors = query_text(index, category, k=self.fewshot_neighbors)
+            return assemble(neighbors)
+        except Exception:
+            return None
+
+    # ------------------------------------------------------------------
+    def run(self) -> dict[str, Any]:
+        ctx = ToolContext(
+            run_dir=self.run_dir, role="object_author", budget=self.budget,
+            object_id=self.object_id, evidence_source=self.evidence_source,
+            backend=self.backend,
+        )
+        ctx.ensure_dirs()
+        tools = self.registry.tool_definitions("object_author")
+        messages: list[dict[str, Any]] = [{
+            "role": "user", "content": self._initial_content(),
+        }]
+        text_turns = 0
+        finish_nudged = False
+
+        while True:
+            if self.time_budget.expired:
+                self.failure = "wall_clock_exhausted"
+                break
+            if self.budget.remaining <= 0 and not self.finished:
+                self.failure = "budget_exhausted"
+                break
+            if self.time_budget.in_finish_phase and not finish_nudged:
+                finish_nudged = True
+                messages.append({"role": "user", "content": (
+                    "The finish reserve has been reached. Stop exploring and call "
+                    "`finish` with an honest summary.")})
+            turn: TurnResult = self.client.run_turn(
+                messages, tools=tools, system=SYSTEM_PROMPT,
+                max_tokens=self.max_tokens)
+            messages.append({"role": "assistant", "content": turn.content})
+            if not turn.tool_uses:
+                text_turns += 1
+                if text_turns >= self.max_text_turns:
+                    self.failure = "no_tool_calls"
+                    break
+                messages.append({"role": "user", "content": (
+                    "Reply with a tool call. If you are done, call `finish`.")})
+                continue
+            text_turns = 0
+            results: list[dict[str, Any]] = []
+            for use in turn.tool_uses:
+                payload, _receipt = self.registry.call(ctx, use.name, use.input)
+                results.append(tool_result_block(use.id, payload))
+                if use.name == "finish":
+                    self.finished = True
+            messages.append({"role": "user", "content": results})
+            if self.finished:
+                break
+
+        summary = {
+            "object_id": self.object_id,
+            "role": "object_author",
+            "finished": self.finished,
+            "failure": self.failure,
+            "budget": self.budget.to_dict(),
+            "time": self.time_budget.to_dict(),
+            "receipts": str(ctx.trace_path),
+            "program": str(self.object_dir / "program.py"),
+            "fit": str(self.object_dir / "fit.json"),
+            "report": str(self.object_dir / "report.json"),
+            "evidence_source": self.evidence_source,
+        }
+        if not self.finished:
+            report = self.object_dir / "report.json"
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(json.dumps({
+                "role": "object_author", "object_id": self.object_id,
+                "finished": False, "failure": self.failure,
+                "budget": self.budget.to_dict(), "time": self.time_budget.to_dict(),
+            }, indent=2) + "\n", encoding="utf-8")
+        path = self.run_dir / "objects" / self.object_id / "author_summary.json"
+        path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        return summary

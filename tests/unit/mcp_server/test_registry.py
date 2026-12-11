@@ -99,9 +99,10 @@ def test_verbs_outside_role_surface_are_typed_failures(tmp_path):
     assert payload["error"]["kind"] == "unknown_verb"
     assert "write_program" not in payload["error"]["detail"]["known"]
 
-    # Coordinator does get integrate (typed unimplemented until P6).
+    # Coordinator does get integrate (typed failure, not unknown_verb, on an
+    # empty run directory until P6's scene exists).
     payload, _ = registry.call(coordinator, "integrate", {})
-    assert payload["error"]["kind"] == "unimplemented"
+    assert payload["error"]["kind"] == "execution_error"
 
 
 def test_describe_has_schema_for_every_verb():

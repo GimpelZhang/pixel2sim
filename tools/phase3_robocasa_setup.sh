@@ -11,7 +11,7 @@
 set -euo pipefail
 
 VENV="${P2S_ROBOCASA_VENV:-/mnt/E/venvs/robocasa}"
-ROBOSUITE_SRC="${ROBOSUITE_SRC:-/mnt/E/pixel2sim/third_party/robosuite}"
+ROBOSUITE_SRC="${ROBOSUITE_SRC:-/mnt/E/pixel2sim/third_party/robosuite_master}"
 ROBOCASA_SRC="${ROBOCASA_SRC:-/mnt/E/pixel2sim/third_party/robocasa}"
 
 if [ ! -x "$VENV/bin/python" ]; then

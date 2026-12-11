@@ -73,6 +73,16 @@ class FakeBackend:
         self.calls.append("scene_planes")
         return {"planes": []}
 
+    def integrate(self, run_dir, poses=None):
+        self.calls.append("integrate")
+        return {"scene_xml": str(run_dir / "scene" / "scene.xml"),
+                "n_objects": 1, "objects": []}
+
+    def export_scene(self, run_dir, poses=None):
+        self.calls.append("export_scene")
+        return {"scene_xml": str(run_dir / "scene" / "scene.xml"),
+                "passed": True, "scan": {"ppen_percent": 0.0}}
+
 
 def _png_bytes() -> bytes:
     buf = BytesIO()
@@ -153,14 +163,15 @@ def test_finish_writes_report(tmp_path):
     assert ctx.finished is True
 
 
-def test_scene_verbs_are_registered_but_unimplemented(tmp_path):
+def test_scene_verbs_run_through_the_coordinator(tmp_path):
     coordinator = ToolContext(run_dir=tmp_path / "scene_run", role="coordinator",
                               budget=Budget(max_calls=64, finish_reserve_calls=8),
                               backend=FakeBackend())
     registry = build_registry()
     for verb in ("integrate", "export_scene"):
         payload, _ = registry.call(coordinator, verb, {})
-        assert payload["error"]["kind"] == "unimplemented"
+        assert payload["ok"] is True, payload
+        assert payload["data"]["scene"]
 
 
 def test_role_surfaces_are_enforced(tmp_path):

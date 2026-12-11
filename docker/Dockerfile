@@ -103,5 +103,9 @@ RUN pip install --no-cache-dir -r /tmp/phase3.txt \
     && rm /tmp/phase3.txt \
     && pip freeze > /opt/phase3-pip-freeze.txt
 
+# --- RoboCasa365 scene spike: OpenCV (robosuite viewer) needs glib/gthread ----
+RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /workspace
 CMD ["/bin/bash"]

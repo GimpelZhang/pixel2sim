@@ -357,6 +357,18 @@ class RealBackend:
         _json_write(scene_dir / "planes.json", result)
         return result
 
+    def integrate(self, run_dir: str | Path,
+                  poses: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        from p2s.scene.assembly import integrate as integrate_scene
+
+        return integrate_scene(run_dir, poses=poses)
+
+    def export_scene(self, run_dir: str | Path,
+                     poses: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        from p2s.scene.assembly import export_scene as export_scene_mjcf
+
+        return export_scene_mjcf(run_dir, poses=poses)
+
 
 # --------------------------------------------------------------------------
 # helpers

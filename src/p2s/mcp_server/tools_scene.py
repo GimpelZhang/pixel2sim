@@ -46,11 +46,19 @@ def _fit_pose(ctx: ToolContext, args: FitPoseInput) -> ToolResult:
 
 
 def _integrate(ctx: ToolContext, _args: IntegrateInput) -> ToolResult:
-    raise ToolFailure("unimplemented", "integrate is implemented by Phase 3 task P6")
+    try:
+        result = backend(ctx).integrate(ctx.run_dir)
+    except (BackendError, FileNotFoundError) as exc:
+        raise ToolFailure("execution_error", str(exc)) from exc
+    return ToolResult(data={"scene": result})
 
 
 def _export_scene(ctx: ToolContext, _args: ExportSceneInput) -> ToolResult:
-    raise ToolFailure("unimplemented", "export_scene is implemented by Phase 3 task P6")
+    try:
+        result = backend(ctx).export_scene(ctx.run_dir)
+    except (BackendError, FileNotFoundError) as exc:
+        raise ToolFailure("execution_error", str(exc)) from exc
+    return ToolResult(data={"scene": result})
 
 
 def _finish(ctx: ToolContext, args: FinishInput) -> ToolResult:

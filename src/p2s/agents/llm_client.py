@@ -138,6 +138,25 @@ class LLMResult:
     usage: dict[str, Any]
 
 
+@dataclass
+class ToolUse:
+    id: str
+    name: str
+    input: dict[str, Any]
+
+
+@dataclass
+class TurnResult:
+    """One assistant turn: final text plus any tool_use requests."""
+
+    text: str
+    tool_uses: list[ToolUse]
+    content: list[dict[str, Any]]
+    raw: dict[str, Any]
+    usage: dict[str, Any]
+    stop_reason: str | None
+
+
 # --------------------------------------------------------------------------
 # default transport (stdlib only; no token in errors)
 # --------------------------------------------------------------------------
@@ -283,6 +302,49 @@ class LLMClient:
     ) -> LLMResult:
         payload = self.build_payload(prompt, images=images, system=system,
                                      max_tokens=max_tokens, temperature=temperature)
+        data = self._post(payload)
+        return self._result_from_data(data)
+
+    def run_turn(
+        self,
+        messages: Sequence[dict[str, Any]],
+        *,
+        tools: Sequence[dict[str, Any]] | None = None,
+        system: str | None = None,
+        max_tokens: int = 4096,
+        temperature: float | None = None,
+    ) -> TurnResult:
+        """One multi-turn Messages call, returning tool_use requests.
+
+        The caller appends ``result.content`` as the assistant message, then a
+        user message with ``tool_result`` blocks for each requested tool.
+        """
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": int(max_tokens),
+            "messages": list(messages),
+        }
+        if tools:
+            payload["tools"] = list(tools)
+        if system:
+            payload["system"] = system
+        if temperature is not None:
+            payload["temperature"] = float(temperature)
+        data = self._post(payload)
+        content = data.get("content") or []
+        if not isinstance(content, list):
+            raise MalformedResponseError("response content is not a list")
+        text = "".join(str(block.get("text") or "") for block in content
+                       if isinstance(block, dict) and block.get("type") == "text")
+        tool_uses = [ToolUse(id=str(block.get("id")), name=str(block.get("name")),
+                             input=dict(block.get("input") or {}))
+                     for block in content
+                     if isinstance(block, dict) and block.get("type") == "tool_use"]
+        return TurnResult(text=text, tool_uses=tool_uses, content=content,
+                          raw=data, usage=dict(data.get("usage") or {}),
+                          stop_reason=data.get("stop_reason"))
+
+    def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         attempts = self._max_retries + 1
         last_error: LLMError | None = None
@@ -296,7 +358,7 @@ class LLMClient:
                     continue
                 raise
             if 200 <= status < 300:
-                return self._parse_result(raw)
+                return self._decode_response(raw)
             detail = _safe_body(raw)
             retryable = status in (408, 409, 425, 429) or status >= 500
             last_error = APIError(
@@ -311,7 +373,7 @@ class LLMClient:
     def _sleep_backoff(self, attempt: int) -> None:
         time.sleep(self._backoff_s * (2 ** (attempt - 1)))
 
-    def _parse_result(self, raw: bytes) -> LLMResult:
+    def _decode_response(self, raw: bytes) -> dict[str, Any]:
         try:
             data = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -323,12 +385,14 @@ class LLMClient:
             err = data.get("error") or {}
             raise APIError(str(err.get("message") or "API error"),
                            detail=str(err.get("type") or "")[:200])
-        blocks = data.get("content")
-        if not isinstance(blocks, list):
+        if not isinstance(data.get("content"), list):
             raise MalformedResponseError("response has no content list",
                                          detail=_safe_body(raw))
-        text = "".join(str(b.get("text") or "") for b in blocks
-                       if isinstance(b, dict) and b.get("type") == "text")
+        return data
+
+    def _result_from_data(self, data: dict[str, Any]) -> LLMResult:
+        text = "".join(str(block.get("text") or "") for block in data.get("content") or []
+                       if isinstance(block, dict) and block.get("type") == "text")
         return LLMResult(text=text, model=str(data.get("model") or self.model),
                          raw=data, usage=dict(data.get("usage") or {}))
 
