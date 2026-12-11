@@ -13,11 +13,11 @@
 | :--- | :--- | :--- | :--- |
 | C1 | FastMCP 工具面：严格模式、类型化失败、逐调用回执、预算熔断；模拟 Agent 集成测试通过 | **代码与模拟测试通过** | 15 动词（按角色 11/12）；`tests/unit/mcp_server`、`tests/integration/test_agent_loop_mock.py` |
 | C2 | 检索库：NeoWorld-10K；20 条查询 ≥15 命中；少样本注入 | **通过**：16/20 同类目 | `docs/phase3/retrieval_eval.md` |
-| C3 | 单物体闭环：5 开发物体程序可执行 5/5、≤24 调用、过物理门禁 | 待真实运行 | dev objects 清单 `docs/phase3/dev_objects.md` |
+| C3 | 单物体闭环：5 开发物体程序可执行 5/5、≤24 调用、过物理门禁 | 冒烟通过（1/5）；全量待 P8 | `runs_p3/p5_smoke_hamper/`：21 调用、build+export 成功、validate 通过 |
 | C4 | 端到端（物体）：20 未见物体可执行率 ≥85%、记录 Framed IoU | 待 P8 | `runs_p3/p8_perceived_*/summary.json` |
-| C5 | 端到端（场景）：5 组 RoboCasa365，P-Pen < 3%，scene.xml 可加载并过交互测试 | 待 P8 | `runs_p3/p8_scenes_*/summary.json` |
-| C6 | 预算与超时：协调 ≤64/场景、物体 ≤24/物体、3h/30min；超时保护 | 待真实运行 | 回执中的 `budget_left`/`role` |
-| C7 | 可观测性：回执与结果存档；Phase 4 交接 | 代码就绪 | `traces/tool_receipts.jsonl`、`docs/phase3/phase4_handoff.md` |
+| C5 | 端到端（场景）：5 组 RoboCasa365，P-Pen < 3%，scene.xml 可加载并过交互测试 | 输入就绪；待 P8 | `scenes_p3/`、`runs_p3/p8_scenes_*/summary.json` |
+| C6 | 预算与超时：协调 ≤64/场景、物体 ≤24/物体、3h/30min；超时保护 | 熔断已在真实运行触发 | `runs_p3/p5_budget_trigger/`（2 调用后 budget_exhausted） |
+| C7 | 可观测性：回执与结果存档；Phase 4 交接 | 回执/运行目录就绪 | `traces/tool_receipts.jsonl`、待写 `docs/phase3/phase4_handoff.md` |
 | C8 | 诊断基线（只记录）：真值证据的可执行率与 Framed IoU | 待 P8 | `runs_p3/p8_gt_*/summary.json` |
 
 ## 2. 与计划的偏离

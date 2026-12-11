@@ -85,7 +85,13 @@ def _observation_images(object_dir: Path, limit: int = 4) -> list[ImageInput]:
         root = object_dir / sub
         if not root.is_dir():
             continue
-        for path in sorted(root.glob("*.png")) + sorted(root.glob("*.jpg")):
+        paths = sorted(root.glob("*.png")) + sorted(root.glob("*.jpg"))
+        if len(paths) > limit:
+            # Spread the views over the capture arc instead of taking the first
+            # four sorted names (a 16-view scene would otherwise show one side).
+            step = max(1, len(paths) // limit)
+            paths = paths[::step][:limit]
+        for path in paths:
             try:
                 images.append(ImageInput.from_bytes(bounded_png(path.read_bytes(), 768)))
             except OSError:
@@ -93,6 +99,16 @@ def _observation_images(object_dir: Path, limit: int = 4) -> list[ImageInput]:
             if len(images) >= limit:
                 return images
     return images
+
+
+def _observation_views(object_dir: Path) -> list[str]:
+    for sub in ("observations", "rgb", "images"):
+        root = object_dir / sub
+        if root.is_dir():
+            names = sorted(path.stem for path in root.glob("*.png"))
+            if names:
+                return names
+    return []
 
 
 def tool_result_block(tool_use_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -184,6 +200,10 @@ class ObjectAuthor:
         ]
         if object_meta:
             text.append(f"Category: {object_meta.get('category_name')}")
+        views = _observation_views(self.object_dir)
+        if views:
+            text.append("Available view names (use these exact names with "
+                        f"read_observation/look): {', '.join(views)}")
         if facts:
             text.append("Measured facts (with provenance):\n" +
                         json.dumps(facts, ensure_ascii=False)[:6000])
