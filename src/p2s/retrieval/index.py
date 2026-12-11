@@ -96,6 +96,7 @@ def build_index(root: str | Path = DEFAULT_ROOT,
 
     root = Path(root)
     dataset = Path(dataset_root)
+    root.mkdir(parents=True, exist_ok=True)
     manifest = load_manifest(dataset)
     records: list[dict[str, Any]] = []
     groups: list[list[str]] = []
