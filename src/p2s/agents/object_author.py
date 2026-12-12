@@ -61,7 +61,10 @@ Unidentifiable constants (Phase 2 handoff)
   radii, rail sizes) must get structural prior values.  `fit` reports them as
   `unidentifiable`; treat them as fixed design choices, not fitted values.
 
-Workflow and budget
+- Workflow and budget
+- Keep reasoning concise: prefer emitting the next tool call over long
+  deliberation; a turn that spends its whole output budget on reasoning is
+  wasted.
 - Start from the images and facts; write the program once the structure is
   clear, then iterate: build -> fit -> look -> revise -> validate_physics.
 - Use `look` to compare your render with the input views; each look returns
@@ -156,7 +159,7 @@ class ObjectAuthor:
         time_budget: TimeBudget | None = None,
         evidence_source: str = "perceived",
         config_path: str | Path | None = None,
-        max_tokens: int = 12288,
+        max_tokens: int = 16384,
         max_text_turns: int = 5,
         fewshot_neighbors: int = 3,
         extra_instruction: str | None = None,
@@ -308,7 +311,10 @@ class ObjectAuthor:
                     self.failure = "no_tool_calls"
                     break
                 messages.append({"role": "user", "content": (
-                    "Your previous reply contained no tool call. Do not paste "
+                    ("Your reply was cut off by the output-token limit. "
+                     "Be concise and emit one tool call now. " if turn.stop_reason == "max_tokens"
+                     else "")
+                    + "Your previous reply contained no tool call. Do not paste "
                     "code or explain in text. If you have a program, call "
                     "`write_program` with the complete source; otherwise call "
                     "the next needed tool (measure/read_observation/build/fit/"
