@@ -53,11 +53,12 @@ def _prepare(run_dir: Path, test_root: Path, record: dict, mode: str) -> Path:
 def _score(run_dir: Path, test_root: Path, object_id: str, mode: str) -> dict:
     from p2s.blender_worker.client import BlenderError, build as blender_build
     from p2s.physics_export.export import ExportError, export_asset
+    from p2s.physics_export.validate import ValidationError, validate_asset
     from p2s.optimizer.fit import FitError, fit_program
 
     obj_dir = run_dir / "objects" / object_id
     program = obj_dir / "program.py"
-    score: dict = {"executable": False, "export_ok": False,
+    score: dict = {"executable": False, "export_ok": False, "physics_ok": False,
                    "framed_iou": None, "error": None}
     if not program.exists():
         score["error"] = "no program.py"
@@ -79,6 +80,11 @@ def _score(run_dir: Path, test_root: Path, object_id: str, mode: str) -> dict:
     except (ExportError, FileNotFoundError, ValueError) as exc:
         score["error"] = f"export: {exc}"
         return score
+    try:
+        report = validate_asset(work)
+        score["physics_ok"] = bool(report.get("passed"))
+    except (ValidationError, FileNotFoundError, ValueError) as exc:
+        score["error"] = f"validate: {exc}"
 
     fit_path = obj_dir / "fit.json"
     if fit_path.exists():
@@ -148,6 +154,7 @@ def main(argv: list[str] | None = None) -> int:
 
     executable = sum(r["score"]["executable"] and r["score"]["export_ok"]
                      for r in results)
+    physics = sum(r["score"].get("physics_ok", False) for r in results)
     framed = [r["score"]["framed_iou"] for r in results
               if r["score"]["framed_iou"] is not None]
     calls = [r["author"].get("budget", {}).get("calls_used", 0) for r in results]
@@ -155,6 +162,7 @@ def main(argv: list[str] | None = None) -> int:
         "mode": args.mode, "run_id": run_id, "n": len(results),
         "executable": executable,
         "executable_rate": (executable / len(results)) if results else 0.0,
+        "physics_ok": physics,
         "framed_iou_mean": (sum(framed) / len(framed)) if framed else None,
         "framed_iou_n": len(framed),
         "calls_max": max(calls) if calls else 0,

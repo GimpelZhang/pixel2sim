@@ -60,8 +60,13 @@ def _run(args) -> int:
     for index, scene_dir in enumerate(scene_dirs, 1):
         run_dir = run_root / scene_dir.name
         try:
+            plan_override = None
+            plan_path = scene_dir / "plan.json"
+            if plan_path.exists():
+                plan_override = json.loads(plan_path.read_text(encoding="utf-8"))
             coordinator = SceneCoordinator(
-                run_dir, scene_dir, client=LLMClient(role="scene_coordinator"))
+                run_dir, scene_dir, client=LLMClient(role="scene_coordinator"),
+                plan_override=plan_override)
             summary = coordinator.run()
             xml = run_dir / "scene" / "scene.xml"
             inter = interaction.run(xml) if xml.exists() else {"ok": False,

@@ -95,6 +95,7 @@ def census(env) -> dict:
         "n_bodies": len(articulated) + len(static) + len(other) + len(free),
         "articulated_mechanisms": len(articulated),
         "articulated_entities": sorted(articulated),
+        "entity_details": articulated,
         "joint_count": sum(len(v) for v in articulated.values()),
         "static_bodies": len(static),
         "other_bodies": len(other),

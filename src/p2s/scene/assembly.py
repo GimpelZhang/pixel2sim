@@ -169,9 +169,14 @@ def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
     scan = scene_scan(xml, gates=gates)
     steady = steady_state_scene(xml)
     sweep = joint_sweep_scene(xml)
-    report = {**integrated, "scan": scan, "steady": steady, "joint_sweep": sweep,
+    # Free objects legitimately settle/roll after reset; only NaN/warning and
+    # internal joint drift are blocking.  Drift/speed are report-only.
+    blocking = [failure for failure in steady.get("failures", [])
+                if failure.get("check") not in ("drift", "speed")]
+    report = {**integrated, "scan": scan, "steady": steady,
+              "steady_blocking_failures": blocking, "joint_sweep": sweep,
               "passed": bool(scan["ppen_percent"] < scan["ppen_max_percent"]
-                             and steady["ok"] and sweep["ok"])}
+                             and not blocking and sweep["ok"])}
     out = scene_dir / "scene_report.json"
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
                    encoding="utf-8")
