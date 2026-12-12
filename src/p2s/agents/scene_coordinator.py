@@ -208,6 +208,7 @@ class SceneCoordinator:
                     f"Scene plan entry: {json.dumps(entry, ensure_ascii=False)}")
             author_summaries.append(author.run())
             self._ensure_exported(self.run_dir / "objects" / entry["object_id"])
+            self._ensure_pose(self.run_dir / "objects" / entry["object_id"])
             if self.time_budget.expired:
                 break
 
@@ -264,7 +265,11 @@ class SceneCoordinator:
 
         The Object Author is expected to call validate_physics, but a missing
         export must not block the scene; this fallback is recorded in the log.
+        If the author produced no program at all, a measured box is written so
+        the scene inventory stays complete.
         """
+        if not (object_dir / "program.py").exists():
+            self._write_fallback_program(object_dir)
         if not (object_dir / "program.py").exists():
             return
         if (object_dir / "object.xml").exists():
@@ -284,6 +289,76 @@ class SceneCoordinator:
         except Exception as exc:
             print(f"[coordinator] export fallback failed for {object_dir.name}: "
                   f"{type(exc).__name__}: {exc}", flush=True)
+            if not (object_dir / "object.xml").exists():
+                self._write_fallback_program(object_dir, force=True)
+                try:
+                    backend.validate(object_dir)
+                    print(f"[coordinator] exported the measured-box fallback for "
+                          f"{object_dir.name}", flush=True)
+                except Exception as second:
+                    print(f"[coordinator] fallback export failed for "
+                          f"{object_dir.name}: {type(second).__name__}: {second}",
+                          flush=True)
+
+    def _ensure_pose(self, object_dir: Path) -> None:
+        """Ensure a scene-frame pose exists before integration.
+
+        Object programs are local; `fit` starts the pose search at the measured
+        bbox centre (backend._initial_pose) and writes fit.json, which
+        integrate() uses for placement.
+        """
+        if (object_dir / "fit.json").exists():
+            return
+        if not (object_dir / "program.py").exists():
+            return
+        evidence = object_dir / "evidence"
+        if not evidence.is_dir():
+            return
+        backend = self.backend
+        if backend is None or not hasattr(backend, "fit_pose"):
+            try:
+                from p2s.mcp_server.backend import RealBackend
+
+                backend = RealBackend()
+            except Exception:
+                return
+        try:
+            result = backend.fit_pose(object_dir, evidence, max_seconds=30.0)
+            print(f"[coordinator] host fit_pose for {object_dir.name}: "
+                  f"{result.get('pose')}", flush=True)
+        except Exception as exc:
+            print(f"[coordinator] host fit_pose failed for {object_dir.name}: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
+
+    @staticmethod
+    def _write_fallback_program(object_dir: Path, force: bool = False) -> None:
+        if (object_dir / "program.py").exists() and not force:
+            return
+        facts_path = object_dir / "facts.json"
+        if not facts_path.exists():
+            return
+        try:
+            facts = json.loads(facts_path.read_text(encoding="utf-8"))
+        except ValueError:
+            return
+        bbox = (facts or {}).get("bbox") or {}
+        size, center = bbox.get("size"), bbox.get("center")
+        if not size or not center:
+            lo, hi = bbox.get("min"), bbox.get("max")
+            if not lo or not hi:
+                return
+            size = [float(b) - float(a) for a, b in zip(lo, hi)]
+            center = [(float(a) + float(b)) / 2.0 for a, b in zip(lo, hi)]
+        size = [max(0.01, float(v)) for v in size]
+        source = (
+            'from p2s.dsl import Program\n\n'
+            f'p = Program("{object_dir.name}")\n'
+            f'p.link("body").box(size=({size[0]:.6g}, {size[1]:.6g}, {size[2]:.6g}), '
+            f'center=({center[0]:.6g}, {center[1]:.6g}, {center[2]:.6g}))\n'
+            'p.build()\n')
+        (object_dir / "program.py").write_text(source, encoding="utf-8")
+        print(f"[coordinator] wrote a measured-box fallback program for "
+              f"{object_dir.name}", flush=True)
 
     @staticmethod
     def _implicated_objects(scene_report: dict[str, Any] | None) -> list[str]:

@@ -100,12 +100,37 @@ class RealBackend:
         if not evidence_dir.exists():
             raise BackendError(f"evidence directory missing: {evidence_dir}")
         try:
+            initial_pose = self._initial_pose(object_dir)
             result = fit_program(program, evidence_dir, object_dir / "fit.json",
                                  max_seconds=max_seconds, seed=seed,
-                                 config_path=self.fit_config, device=self.device)
+                                 config_path=self.fit_config, device=self.device,
+                                 initial_pose=initial_pose)
         except (FitError, FileNotFoundError, ValueError) as exc:
             raise BackendError(f"fit failed: {exc}") from exc
         return _fit_summary(result)
+
+    @staticmethod
+    def _initial_pose(object_dir: Path) -> dict[str, Any] | None:
+        """Start the pose search at the measured scene-frame bbox centre.
+
+        Object programs are built in a local frame; without this the search
+        starts at the world origin and cannot reach a fixture 2 m away.
+        """
+        facts_path = Path(object_dir) / "facts.json"
+        if not facts_path.exists():
+            return None
+        try:
+            facts = json.loads(facts_path.read_text(encoding="utf-8"))
+        except ValueError:
+            return None
+        bbox = (facts or {}).get("bbox") or {}
+        center = bbox.get("center")
+        if center is None and bbox.get("min") and bbox.get("max"):
+            center = [(float(a) + float(b)) / 2.0
+                      for a, b in zip(bbox["min"], bbox["max"])]
+        if center is None:
+            return None
+        return {"xyz": [float(v) for v in center], "rpy": [0.0, 0.0, 0.0]}
 
     def fit_pose(self, object_dir: str | Path, evidence_dir: str | Path, *,
                  max_seconds: float = 30.0, seed: int = 0) -> dict[str, Any]:

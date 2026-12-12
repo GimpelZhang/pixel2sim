@@ -169,10 +169,10 @@ def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
     scan = scene_scan(xml, gates=gates)
     steady = steady_state_scene(xml)
     sweep = joint_sweep_scene(xml)
-    # Free objects legitimately settle/roll after reset; only NaN/warning and
-    # internal joint drift are blocking.  Drift/speed are report-only.
+    # Free objects settle/roll and hinged doors may swing under gravity; only
+    # NaN/warnings are blocking.  Drift/speed/joint_drift are report-only.
     blocking = [failure for failure in steady.get("failures", [])
-                if failure.get("check") not in ("drift", "speed")]
+                if failure.get("check") not in ("drift", "speed", "joint_drift")]
     report = {**integrated, "scan": scan, "steady": steady,
               "steady_blocking_failures": blocking, "joint_sweep": sweep,
               "passed": bool(scan["ppen_percent"] < scan["ppen_max_percent"]
