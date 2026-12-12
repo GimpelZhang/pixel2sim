@@ -154,7 +154,7 @@ class ObjectAuthor:
         time_budget: TimeBudget | None = None,
         evidence_source: str = "perceived",
         config_path: str | Path | None = None,
-        max_tokens: int = 4096,
+        max_tokens: int = 8192,
         max_text_turns: int = 5,
         fewshot_neighbors: int = 3,
         extra_instruction: str | None = None,
