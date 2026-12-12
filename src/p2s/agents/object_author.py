@@ -146,6 +146,35 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 AUTHORING_GUIDE = REPO_ROOT / "docs" / "phase3" / "authoring_guide.md"
 
 
+def _trim_images(messages: list[dict[str, Any]], keep_images: int = 6) -> None:
+    """Replace all but the most recent images with a text placeholder.
+
+    Image blocks accumulate across a 20-call loop and can make a request stall
+    at the proxy; the host still archives the full images in the run directory.
+    """
+    seen = 0
+    for message in reversed(messages):
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for block in reversed(content):
+            items = None
+            if block.get("type") == "image":
+                items = content
+            elif block.get("type") == "tool_result":
+                items = block.get("content")
+            if not isinstance(items, list):
+                continue
+            for index in range(len(items) - 1, -1, -1):
+                item = items[index]
+                if not isinstance(item, dict) or item.get("type") != "image":
+                    continue
+                seen += 1
+                if seen > keep_images:
+                    items[index] = {"type": "text",
+                                    "text": "[earlier image omitted; see run directory]"}
+
+
 class ObjectAuthor:
     def __init__(
         self,
@@ -272,6 +301,7 @@ class ObjectAuthor:
                     "The finish reserve has been reached. Stop exploring and call "
                     "`finish` with an honest summary.")})
             try:
+                _trim_images(messages)
                 turn: TurnResult = self.client.run_turn(
                     messages, tools=tools, system=self.system_prompt,
                     max_tokens=self.max_tokens)
