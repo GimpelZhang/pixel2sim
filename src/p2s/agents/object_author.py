@@ -278,8 +278,8 @@ class ObjectAuthor:
             except LLMError as exc:
                 llm_failures += 1
                 print(f"[author {self.object_id}] LLM error "
-                      f"({llm_failures}/2): {exc.kind}: {exc.message}", flush=True)
-                if llm_failures > 2:
+                      f"({llm_failures}/1): {exc.kind}: {exc.message}", flush=True)
+                if llm_failures > 1:
                     self.failure = f"llm_error:{exc.kind}"
                     break
                 time.sleep(5.0 * llm_failures)
