@@ -114,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--objects", default=None, help="comma-separated ids")
     parser.add_argument("--max-objects", type=int, default=None)
     parser.add_argument("--max-calls", type=int, default=None)
+    parser.add_argument("--max-text-turns", type=int, default=5)
     args = parser.parse_args(argv)
 
     from p2s.agents.object_author import ObjectAuthor
@@ -135,7 +136,8 @@ def main(argv: list[str] | None = None) -> int:
     for index, record in enumerate(records, 1):
         object_id = record["object_id"]
         obj_dir = _prepare(run_dir, test_root, record, args.mode)
-        author = ObjectAuthor(run_dir, object_id, evidence_source=args.mode)
+        author = ObjectAuthor(run_dir, object_id, evidence_source=args.mode,
+                              max_text_turns=args.max_text_turns)
         if args.max_calls:
             author.budget.max_calls = args.max_calls
         try:

@@ -151,7 +151,7 @@ class ObjectAuthor:
         evidence_source: str = "perceived",
         config_path: str | Path | None = None,
         max_tokens: int = 4096,
-        max_text_turns: int = 3,
+        max_text_turns: int = 5,
         fewshot_neighbors: int = 3,
         extra_instruction: str | None = None,
     ) -> None:
@@ -271,11 +271,18 @@ class ObjectAuthor:
             messages.append({"role": "assistant", "content": turn.content})
             if not turn.tool_uses:
                 text_turns += 1
+                print(f"[author {self.object_id}] text-only turn "
+                      f"({text_turns}/{self.max_text_turns}): "
+                      f"{turn.text[:240]!r}", flush=True)
                 if text_turns >= self.max_text_turns:
                     self.failure = "no_tool_calls"
                     break
                 messages.append({"role": "user", "content": (
-                    "Reply with a tool call. If you are done, call `finish`.")})
+                    "Your previous reply contained no tool call. Do not paste "
+                    "code or explain in text. If you have a program, call "
+                    "`write_program` with the complete source; otherwise call "
+                    "the next needed tool (measure/read_observation/build/fit/"
+                    "look/validate_physics). Finish with `finish`.")})
                 continue
             text_turns = 0
             results: list[dict[str, Any]] = []
