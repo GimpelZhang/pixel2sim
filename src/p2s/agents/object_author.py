@@ -64,6 +64,10 @@ Workflow and budget
   clear, then iterate: build -> fit -> look -> revise -> validate_physics.
 - Use `look` to compare your render with the input views; each look returns
   per-view IoU.  Use `read_observation` for a closer crop when needed.
+- `validate_physics` returns `ok=true` for the call itself; the gate result is
+  `data.physics.passed`.  If that is false, read the findings and fix the
+  program before finishing (add `contact_exempt` only for genuinely designed
+  flush fits, or move the parts so they do not intersect).
 - Finish with `finish(summary)`; state what is uncertain.  The host counts your
   tool calls and wall clock.  When the finish reserve is reached only
   finish/export verbs are accepted.  Do not exceed the budget.
