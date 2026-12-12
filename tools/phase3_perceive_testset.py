@@ -28,6 +28,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=900.0)
     parser.add_argument("--only", default=None,
                         help="comma-separated object ids")
+    parser.add_argument("--skip-existing", action="store_true",
+                        help="skip objects whose evidence/mask already exists")
     args = parser.parse_args(argv)
 
     from p2s.perception.pipeline import PerceptionError, perceive
@@ -46,6 +48,11 @@ def main(argv: list[str] | None = None) -> int:
         object_id = record["object_id"]
         source = dataset / object_id
         input_dir = root / object_id
+        if args.skip_existing and any((input_dir / "evidence" / "mask").glob("*.npy")):
+            results.append({"object_id": object_id, "ok": True, "skipped": True})
+            print(f"[{index}/{len(records)}] {object_id}: evidence exists, skip",
+                  flush=True)
+            continue
         staging = staging_root / object_id
         staging.mkdir(parents=True, exist_ok=True)
         for name in ("articulation.json", "meta.json"):

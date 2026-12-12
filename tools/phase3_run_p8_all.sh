@@ -9,7 +9,7 @@ TS="$(date +%Y%m%d_%H%M%S)"
 echo "[p8] start $TS"
 
 echo "[p8] precomputing perceived evidence for the test set (SAM3 + MoGe)"
-python tools/phase3_perceive_testset.py
+python tools/phase3_perceive_testset.py --skip-existing
 echo "[p8] perceive exit=$?"
 
 echo "[p8] C4 perceived object evaluation"

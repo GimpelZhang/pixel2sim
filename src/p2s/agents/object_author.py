@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from p2s.agents.budget import TimeBudget, role_limits, time_budget_for
-from p2s.agents.llm_client import ImageInput, LLMClient, TurnResult
+from p2s.agents.llm_client import (ImageInput, LLMClient, TurnResult,
+                                   parse_text_tool_calls)
 from p2s.mcp_server.registry import Budget, ToolContext, build_registry
 from p2s.mcp_server.tools_common import bounded_png
 
@@ -271,7 +272,20 @@ class ObjectAuthor:
             print(f"[author {self.object_id}] turn calls="
                   f"{self.budget.calls_used} remaining={self.budget.remaining} "
                   f"time_left={self.time_budget.remaining_s:.0f}s "
+                  f"stop={turn.stop_reason} "
                   f"tool_uses={[u.name for u in turn.tool_uses]}", flush=True)
+            if not turn.tool_uses:
+                parsed = parse_text_tool_calls(turn.text)
+                if parsed:
+                    turn.tool_uses = parsed
+                    # The assistant turn must contain matching tool_use blocks
+                    # for the tool_result ids we are about to send back.
+                    turn.content = [{
+                        "type": "tool_use", "id": use.id, "name": use.name,
+                        "input": use.input,
+                    } for use in parsed]
+                    print(f"[author {self.object_id}] parsed text tool calls "
+                          f"{[u.name for u in parsed]}", flush=True)
             messages.append({"role": "assistant", "content": turn.content})
             if not turn.tool_uses:
                 text_turns += 1

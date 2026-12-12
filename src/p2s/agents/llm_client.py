@@ -21,6 +21,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -155,6 +156,69 @@ class TurnResult:
     raw: dict[str, Any]
     usage: dict[str, Any]
     stop_reason: str | None
+
+
+_TOOL_CALL_RE = re.compile(
+    r"<tool_call>\s*<function=([A-Za-z0-9_]+)>(.*?)(?:</function>|</tool_call>|$)",
+    re.S)
+_PARAM_SPLIT_RE = re.compile(r"<parameter=([A-Za-z0-9_]+)>")
+_FUNCTION_RE = re.compile(r"<function=([A-Za-z0-9_]+)>(.*)", re.S)
+
+
+def _decode_param(value: str) -> Any:
+    value = value.replace("</parameter>", "").replace("</tool_call>", "")
+    value = value.replace("</function>", "").strip()
+    try:
+        return json.loads(value)
+    except (ValueError, TypeError):
+        return value
+
+
+def parse_text_tool_calls(text: str) -> list[ToolUse]:
+    """Parse XML-ish tool calls that some providers emit as plain text.
+
+    Observed format::
+
+        <tool_call><function=write_program>
+        <parameter=object>demo</parameter>
+        <parameter=source>from p2s.dsl import Program ...</parameter>
+        </function></tool_call>
+
+    Also accepts a fenced JSON object with name/tool and arguments/parameters.
+    Returns an empty list when nothing matches.
+    """
+    uses: list[ToolUse] = []
+    stripped = text.strip()
+    matches = list(_TOOL_CALL_RE.finditer(stripped))
+    if not matches:
+        bare = _FUNCTION_RE.search(stripped)
+        if bare:
+            matches = [bare]
+    for match in matches:
+        name = match.group(1)
+        body = match.group(2)
+        parts = _PARAM_SPLIT_RE.split(body)
+        args: dict[str, Any] = {}
+        # split() gives [preamble, key1, value1, key2, value2, ...]
+        for index in range(1, len(parts) - 1, 2):
+            args[parts[index]] = _decode_param(parts[index + 1])
+        uses.append(ToolUse(id=f"text-{len(uses)}", name=name, input=args))
+    if uses:
+        return uses
+    for match in re.finditer(r"```(?:json)?\s*(\{.*?\})\s*```", stripped, re.S):
+        try:
+            data = json.loads(match.group(1))
+        except ValueError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        name = data.get("name") or data.get("tool")
+        if not name:
+            continue
+        args = data.get("arguments") or data.get("parameters") or data.get("input") or {}
+        uses.append(ToolUse(id=f"text-{len(uses)}", name=str(name),
+                            input=dict(args) if isinstance(args, dict) else {}))
+    return uses
 
 
 # --------------------------------------------------------------------------
