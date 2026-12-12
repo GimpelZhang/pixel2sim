@@ -268,6 +268,20 @@ class SceneCoordinator:
         If the author produced no program at all, a measured box is written so
         the scene inventory stays complete.
         """
+        if not (object_dir / "facts.json").exists():
+            # No measurement: the object cannot be placed in the scene.  Leave it
+            # out of the integrated scene and report it as unresolved instead of
+            # dropping it at the world origin (which creates false penetration).
+            print(f"[coordinator] no measured facts for {object_dir.name}; "
+                  f"left out of the scene", flush=True)
+            object_xml = object_dir / "object.xml"
+            if object_xml.exists():
+                object_xml.rename(object_dir / "object.xml.unresolved")
+            return
+        if not (object_dir / "fit.json").exists():
+            # A measured bounding box is enough for a placed box; the authored
+            # program (if any) has no scene-frame pose.
+            self._write_fallback_program(object_dir, force=True)
         if not (object_dir / "program.py").exists():
             self._write_fallback_program(object_dir)
         if not (object_dir / "program.py").exists():
