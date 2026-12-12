@@ -273,6 +273,18 @@ class RealBackend:
                   for p in sorted(depth_dir.glob("*.npy"))}
         if not masks or not depths:
             raise BackendError("measure: no masks or no depth after perception")
+        # Metric-depth alignment (Phase 2 A.5): MoGe's raw depth has a per-view
+        # scale bias; without this the carved boxes all collapse near the origin.
+        try:
+            from p2s.perception.align import align_scales
+
+            alignment = align_scales(depths, cameras["views"], masks)
+            scales = alignment.get("scales") or {}
+            depths = {name: (depth * float(scales.get(name, 1.0))).astype(np.float32)
+                      for name, depth in depths.items()}
+        except Exception as exc:
+            print(f"[measure] depth scale alignment skipped: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
         carved = carve_bbox(masks, depths, cameras)
         sources = {
             "kind": source_kind,

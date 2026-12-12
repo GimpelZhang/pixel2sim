@@ -71,6 +71,7 @@ class SceneCoordinator:
         self.max_tokens = max_tokens
         # Smoke/testing hook: a fixed plan instead of a planner model call.
         self.plan_override = plan_override
+        self._accepted_centres: list[list[float]] = []
         self.author_factory = author_factory or self._default_author
         limits = role_limits("coordinator", config_path)
         self.budget = budget or Budget(int(limits["max_calls"]),
@@ -278,6 +279,26 @@ class SceneCoordinator:
             if object_xml.exists():
                 object_xml.rename(object_dir / "object.xml.unresolved")
             return
+        # Same-type row compression (paper A.2.1): objects measuring to the same
+        # scene location are one reconstructed instance, not N overlapping ones.
+        try:
+            facts = json.loads((object_dir / "facts.json").read_text(encoding="utf-8"))
+            center = ((facts or {}).get("bbox") or {}).get("center")
+            if center is not None:
+                import math
+
+                for accepted in self._accepted_centres:
+                    if math.dist(center, accepted) < 0.10:
+                        print(f"[coordinator] {object_dir.name} is a same-type "
+                              f"duplicate of an accepted object; compressed",
+                              flush=True)
+                        object_xml = object_dir / "object.xml"
+                        if object_xml.exists():
+                            object_xml.rename(object_dir / "object.xml.duplicate")
+                        return
+                self._accepted_centres.append([float(v) for v in center])
+        except (OSError, ValueError, TypeError):
+            pass
         if not (object_dir / "fit.json").exists():
             # A measured bounding box is enough for a placed box; the authored
             # program (if any) has no scene-frame pose.
