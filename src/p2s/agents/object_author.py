@@ -273,6 +273,32 @@ class ObjectAuthor:
             return None
 
     # ------------------------------------------------------------------
+    def _progress_content(self, ctx: Any) -> list[dict[str, Any]]:
+        """A compact restart message; the files and receipts carry the state."""
+        lines = [
+            f"Resuming object {self.object_id} after context compaction.",
+            f"Tool calls used: {self.budget.calls_used}/{self.budget.max_calls}; "
+            f"time left: {self.time_budget.remaining_s:.0f}s.",
+            f"Object directory: {self.object_dir}",
+        ]
+        program = self.object_dir / "program.py"
+        if program.exists():
+            lines.append(f"program.py exists ({program.stat().st_size} bytes); "
+                         "read_program to inspect it.")
+        facts = _read_json(self.object_dir / "facts.json")
+        if facts:
+            lines.append("facts.json exists; read_facts to inspect it.")
+        fit = _read_json(self.object_dir / "fit.json")
+        if fit:
+            lines.append(f"Last fit: framed_iou={fit.get('framed_iou')} "
+                         f"admitted={fit.get('admitted')}.")
+        views = _observation_views(self.object_dir)
+        if views:
+            lines.append("Views: " + ", ".join(views))
+        lines.append("Continue: build/fit/look/validate_physics as needed, then "
+                     "finish with a summary.")
+        return [{"type": "text", "text": "\n".join(lines)}]
+
     def run(self) -> dict[str, Any]:
         ctx = ToolContext(
             run_dir=self.run_dir, role="object_author", budget=self.budget,
@@ -292,6 +318,13 @@ class ObjectAuthor:
             if self.time_budget.expired:
                 self.failure = "wall_clock_exhausted"
                 break
+            # Bound the request size: a very long conversation makes the proxy
+            # stall.  The files and receipts carry the episode state, so restart
+            # the message list with a compact progress note.
+            if len(messages) >= 16:
+                messages = [{"role": "user", "content": self._progress_content(ctx)}]
+                print(f"[author {self.object_id}] compacted conversation at "
+                      f"call {self.budget.calls_used}", flush=True)
             if self.budget.remaining <= 0 and not self.finished:
                 self.failure = "budget_exhausted"
                 break
