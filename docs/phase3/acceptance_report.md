@@ -18,7 +18,7 @@
 | C5 | 端到端（场景）：5 组 RoboCasa365，P-Pen < 3%，scene.xml 可加载并过交互测试 | 输入就绪；待 P8 场景运行 | `scenes_p3/`、`runs_p3/p8_scenes_*/summary.json` |
 | C6 | 预算与超时：协调 ≤64/场景、物体 ≤24/物体、3h/30min；超时保护 | 熔断已在真实运行触发 | `runs_p3/p5_budget_trigger/`（2 调用后 budget_exhausted） |
 | C7 | 可观测性：回执与结果存档；Phase 4 交接 | 回执/运行目录就绪 | `traces/tool_receipts.jsonl`、待写 `docs/phase3/phase4_handoff.md` |
-| C8 | 诊断基线（只记录）：真值证据的可执行率与 Framed IoU | 待 P8 | `runs_p3/p8_gt_*/summary.json` |
+| C8 | 诊断基线（只记录）：真值证据的可执行率与 Framed IoU | **部分完成**：14/20 尝试（端点长上下文读超时），约 10 个可执行 | `runs_p3/p8_gt_partial_lines.txt` |
 
 ## 2. 与计划的偏离
 
