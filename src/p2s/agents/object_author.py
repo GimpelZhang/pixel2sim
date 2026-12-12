@@ -10,11 +10,12 @@ compatible ``run_turn`` (tests use a scripted client).
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any, Sequence
 
 from p2s.agents.budget import TimeBudget, role_limits, time_budget_for
-from p2s.agents.llm_client import (ImageInput, LLMClient, TurnResult,
+from p2s.agents.llm_client import (ImageInput, LLMClient, LLMError, TurnResult,
                                    parse_text_tool_calls)
 from p2s.mcp_server.registry import Budget, ToolContext, build_registry
 from p2s.mcp_server.tools_common import bounded_png
@@ -252,6 +253,7 @@ class ObjectAuthor:
             "role": "user", "content": self._initial_content(),
         }]
         text_turns = 0
+        llm_failures = 0
         finish_nudged = False
 
         while True:
@@ -266,9 +268,19 @@ class ObjectAuthor:
                 messages.append({"role": "user", "content": (
                     "The finish reserve has been reached. Stop exploring and call "
                     "`finish` with an honest summary.")})
-            turn: TurnResult = self.client.run_turn(
-                messages, tools=tools, system=self.system_prompt,
-                max_tokens=self.max_tokens)
+            try:
+                turn: TurnResult = self.client.run_turn(
+                    messages, tools=tools, system=self.system_prompt,
+                    max_tokens=self.max_tokens)
+            except LLMError as exc:
+                llm_failures += 1
+                print(f"[author {self.object_id}] LLM error "
+                      f"({llm_failures}/2): {exc.kind}: {exc.message}", flush=True)
+                if llm_failures > 2:
+                    self.failure = f"llm_error:{exc.kind}"
+                    break
+                time.sleep(5.0 * llm_failures)
+                continue
             print(f"[author {self.object_id}] turn calls="
                   f"{self.budget.calls_used} remaining={self.budget.remaining} "
                   f"time_left={self.time_budget.remaining_s:.0f}s "

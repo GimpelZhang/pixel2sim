@@ -147,9 +147,10 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # keep the evaluation going
             print(f"[p8 {args.mode}] {object_id} author exception: "
                   f"{type(exc).__name__}: {exc}", flush=True)
+            partial = author.budget.to_dict() if "author" in dir() else {"calls_used": 0}
             summary = {"object_id": object_id, "finished": False,
                        "failure": f"{type(exc).__name__}: {exc}",
-                       "budget": {"calls_used": 0}}
+                       "budget": partial}
         score = _score(run_dir, test_root, object_id, args.mode)
         result = {"object_id": object_id, "author": summary, "score": score}
         results.append(result)
