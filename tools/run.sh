@@ -32,7 +32,16 @@ if [ -n "${P2S_RUN_NETWORK:-}" ]; then
     NETWORK_ARGS=(--network "$P2S_RUN_NETWORK")
 fi
 
-exec docker run --rm -i \
+# Name the container and clean it up on TERM/EXIT so a killed watchdog job does
+# not leave an orphan container running in the daemon (the docker client dying
+# does not stop the container).  The label lets watchdog.py clean up by job.
+CONTAINER_NAME="p2s-run-$(id -u)-$$-$(date +%s)"
+cleanup() { docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true; }
+trap cleanup EXIT INT TERM HUP
+
+docker run --rm -i \
+    --name "$CONTAINER_NAME" \
+    --label "p2s.watchdog.job=${P2S_WATCHDOG_JOB:-none}" \
     --gpus all \
     "${NETWORK_ARGS[@]}" \
     --shm-size=8g \

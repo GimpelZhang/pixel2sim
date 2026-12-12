@@ -125,6 +125,25 @@ def _file_mtime(path: Path | None) -> float | None:
         return None
 
 
+def _cleanup_containers(job: str) -> None:
+    """Remove docker containers labelled for this job.
+
+    ``docker run`` containers live in the daemon, so killing the docker CLI
+    process group does not stop them.  tools/run.sh labels its container with
+    ``p2s.watchdog.job=<job>``; this is the backstop for a SIGKILLed client.
+    """
+    try:
+        listed = subprocess.run(
+            ["docker", "ps", "-q", "--filter", f"label=p2s.watchdog.job={job}"],
+            capture_output=True, text=True, timeout=15)
+        ids = [line.strip() for line in listed.stdout.splitlines() if line.strip()]
+        if ids:
+            subprocess.run(["docker", "rm", "-f", *ids], capture_output=True,
+                           text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 # --------------------------------------------------------------------------
 # job store
 # --------------------------------------------------------------------------
@@ -250,6 +269,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     store = JobStore(args.dir)
     job_dir = store.job_dir(args.name)
     status_path = store.status_path(args.name)
+    _cleanup_containers(args.name)
 
     existing = _read_json(status_path)
     if existing and effective_state({**existing, "_watchdog_alive": _pid_alive(existing.get("watchdog_pid")),
@@ -266,6 +286,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     log_path.touch()
 
     env = dict(os.environ)
+    env["P2S_WATCHDOG_JOB"] = args.name
     for item in args.env or []:
         key, sep, value = item.partition("=")
         if not sep:
@@ -354,6 +375,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             reason = f"watchdog interrupted ({exc})"
             if proc.poll() is None:
                 _terminate(proc)
+            _cleanup_containers(args.name)
             state = "killed"
             break
         finally:
@@ -493,6 +515,7 @@ def cmd_kill(args: argparse.Namespace) -> int:
                    "finished_at": _now_iso(), "exit_code": None})
     status.pop("_dir", None)
     _write_json_atomic(store.status_path(args.job), status)
+    _cleanup_containers(args.job)
     print(f"WATCHDOG_KILLED {args.job} {','.join(killed) or 'nothing-alive'}")
     return 0
 
