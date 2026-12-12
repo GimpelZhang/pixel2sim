@@ -207,6 +207,7 @@ class SceneCoordinator:
                 author.extra_instruction = (
                     f"Scene plan entry: {json.dumps(entry, ensure_ascii=False)}")
             author_summaries.append(author.run())
+            self._ensure_exported(self.run_dir / "objects" / entry["object_id"])
             if self.time_budget.expired:
                 break
 
@@ -257,6 +258,32 @@ class SceneCoordinator:
         (self.run_dir / "summary.json").write_text(
             json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return summary
+
+    def _ensure_exported(self, object_dir: Path) -> None:
+        """Host-side safeguard: export an authored program so integrate works.
+
+        The Object Author is expected to call validate_physics, but a missing
+        export must not block the scene; this fallback is recorded in the log.
+        """
+        if not (object_dir / "program.py").exists():
+            return
+        if (object_dir / "object.xml").exists():
+            return
+        backend = self.backend
+        if backend is None or not hasattr(backend, "validate"):
+            try:
+                from p2s.mcp_server.backend import RealBackend
+
+                backend = RealBackend()
+            except Exception:
+                return
+        try:
+            backend.validate(object_dir)
+            print(f"[coordinator] exported {object_dir.name} on the host",
+                  flush=True)
+        except Exception as exc:
+            print(f"[coordinator] export fallback failed for {object_dir.name}: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
 
     @staticmethod
     def _implicated_objects(scene_report: dict[str, Any] | None) -> list[str]:
