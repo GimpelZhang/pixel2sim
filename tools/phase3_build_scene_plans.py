@@ -15,6 +15,36 @@ from pathlib import Path
 
 ROBOT_PREFIXES = ("mobilebase", "gripper", "manipulator", "mount", "_eef", "_target")
 
+# SAM 3 needs a semantic noun, not an internal fixture id like "stack_3".
+PROMPTS = (
+    ("fridge", "a refrigerator"),
+    ("refrigerator", "a refrigerator"),
+    ("dishwasher", "a dishwasher"),
+    ("microwave", "a microwave"),
+    ("oven", "an oven"),
+    ("stovetop", "a stovetop"),
+    ("stove", "a stovetop"),
+    ("hood", "a range hood"),
+    ("toaster_oven", "a toaster oven"),
+    ("toaster", "a toaster"),
+    ("coffee_machine", "a coffee machine"),
+    ("sink", "a kitchen sink"),
+    ("cab", "a kitchen cabinet"),
+    ("stack", "a kitchen cabinet"),
+    ("island", "a kitchen island"),
+    ("top", "a kitchen counter"),
+    ("bottom", "a kitchen counter"),
+    ("side_bottom", "a kitchen counter"),
+)
+
+
+def _prompt(group: str) -> str:
+    key = group.lower()
+    for prefix, prompt in PROMPTS:
+        if prefix in key:
+            return prompt
+    return "a " + group.replace("_", " ")
+
 
 def _group(key: str) -> str:
     for marker in ("_main_group", "_island_group", "_group"):
@@ -51,8 +81,8 @@ def build_plan(scene_id: str, census: dict, truth: dict) -> dict:
     fixtures = ranked[:8]
     objects = [{
         "object_id": e["group"],
-        "category": e["group"].replace("_", " "),
-        "segmentation_prompt": "a " + e["group"].replace("_", " "),
+        "category": _prompt(e["group"]).removeprefix("a ").removeprefix("an "),
+        "segmentation_prompt": _prompt(e["group"]),
         "region": None,
         "dependencies": [],
         "measure_mode": "perceived",
