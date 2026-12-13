@@ -223,7 +223,7 @@ class ObjectAuthor:
     def _initial_content(self) -> list[dict[str, Any]]:
         self.object_dir.mkdir(parents=True, exist_ok=True)
         content: list[dict[str, Any]] = []
-        images = _observation_images(self.object_dir)
+        images = _observation_images(self.object_dir, limit=2)
         for image in images:
             content.append(image.to_block())
 
@@ -244,14 +244,14 @@ class ObjectAuthor:
                         f"read_observation/look): {', '.join(views)}")
         if facts:
             text.append("Measured facts (with provenance):\n" +
-                        json.dumps(facts, ensure_ascii=False)[:6000])
+                        json.dumps(facts, ensure_ascii=False)[:4000])
         else:
             text.append("No facts.json yet; call `measure` (or `read_facts` after "
                         "the host has measured) before writing geometry.")
         fewshot = self._fewshot(object_meta)
         if fewshot:
             text.append("Retrieved neighbours and a DSL example:\n" +
-                        json.dumps(fewshot, ensure_ascii=False)[:12000])
+                        json.dumps(fewshot, ensure_ascii=False)[:8000])
         if self.extra_instruction:
             text.append(self.extra_instruction)
         text.append("Begin. Use tools; finish with `finish`.")
@@ -334,7 +334,7 @@ class ObjectAuthor:
                     "The finish reserve has been reached. Stop exploring and call "
                     "`finish` with an honest summary.")})
             try:
-                _trim_images(messages)
+                _trim_images(messages, keep_images=4)
                 turn: TurnResult = self.client.run_turn(
                     messages, tools=tools, system=self.system_prompt,
                     max_tokens=self.max_tokens)

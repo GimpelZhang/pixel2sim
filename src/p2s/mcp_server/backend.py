@@ -379,6 +379,81 @@ class RealBackend:
     # ------------------------------------------------------------------
     # scene
     # ------------------------------------------------------------------
+    def measure_region(self, object_dir: str | Path, evidence_dir: str | Path, *,
+                       source_kind: str = "inferred") -> dict[str, Any]:
+        """Fixture-specific fallback: a metric box from depth in the cropped views.
+
+        Used when SAM 3 cannot segment a fixture reliably.  The observations are
+        already cropped to the planner region; per-view depth is scale-aligned
+        with `align_scales`, near surfaces are kept, and a robust AABB is formed.
+        """
+        object_dir = Path(object_dir)
+        evidence_dir = Path(evidence_dir)
+        cameras_path = object_dir / "cameras.json"
+        if not cameras_path.exists():
+            cameras_path = evidence_dir / "cameras.json"
+        if not cameras_path.exists():
+            raise BackendError("cameras.json missing; cannot measure the region")
+        cameras = _json_read(cameras_path)
+        depth_dir = evidence_dir / "depth"
+        if not any(depth_dir.glob("*.npy")):
+            self._depth(object_dir, evidence_dir, cameras)
+        depths = {p.stem: np.load(p).astype(np.float32)
+                  for p in sorted(depth_dir.glob("*.npy"))}
+        if not depths:
+            raise BackendError("no depth available for the region measurement")
+        masks = {name: np.isfinite(depth) & (depth > 0.1)
+                 for name, depth in depths.items()}
+        try:
+            from p2s.perception.align import align_scales
+
+            alignment = align_scales(depths, cameras["views"], masks)
+            scales = alignment.get("scales") or {}
+            depths = {name: (depth * float(scales.get(name, 1.0))).astype(np.float32)
+                      for name, depth in depths.items()}
+        except Exception as exc:
+            print(f"[measure_region] scale alignment skipped: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
+        from p2s.measurement.carving import _view_lookup, backproject_view
+
+        lookup = _view_lookup(cameras)
+        points = []
+        views_used = []
+        for name, depth in depths.items():
+            if name not in lookup:
+                continue
+            valid = np.isfinite(depth) & (depth > 0.1)
+            if not valid.any():
+                continue
+            # Keep the nearest surfaces (the fixture front); the wall behind is
+            # farther and would inflate the box.
+            cutoff = float(np.percentile(depth[valid], 80))
+            mask = valid & (depth <= cutoff)
+            pts = backproject_view(mask, depth, lookup[name])
+            if len(pts) == 0:
+                continue
+            # Discard floor/ceiling outliers; retain the room-height band.
+            keep = (pts[:, 2] > -0.05) & (pts[:, 2] < 3.0)
+            pts = pts[keep]
+            if len(pts) >= 10:
+                points.append(pts)
+                views_used.append(name)
+        if not points:
+            raise BackendError("no usable depth points for the region measurement")
+        all_points = np.concatenate(points, axis=0)
+        lo = np.percentile(all_points, 2, axis=0)
+        hi = np.percentile(all_points, 98, axis=0)
+        bbox = {"min": lo.tolist(), "max": hi.tolist(),
+                "size": (hi - lo).tolist(), "center": ((lo + hi) / 2.0).tolist()}
+        facts = make_facts(str(object_dir.name), bbox=bbox,
+                           source={"kind": source_kind,
+                                   "method": "depth_region_box"},
+                           views=views_used,
+                           notes=["fixture fallback: no reliable SAM3 instance mask",
+                                  "near-surface percentile 80, box percentile 2/98"])
+        write_facts(object_dir / "facts.json", facts)
+        return facts
+
     def scene_planes(self, scene_dir: str | Path) -> dict[str, Any]:
         scene_dir = Path(scene_dir)
         evidence_dir = scene_dir / "evidence" if (scene_dir / "evidence").exists() else scene_dir

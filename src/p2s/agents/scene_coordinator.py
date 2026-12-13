@@ -228,6 +228,7 @@ class SceneCoordinator:
         (object_dir / "object.json").write_text(json.dumps({
             "object_id": object_id, "category_name": entry.get("category"),
             "segmentation_prompt": entry.get("segmentation_prompt"),
+            "region": entry.get("region"),
         }, indent=2) + "\n", encoding="utf-8")
         return object_dir
 
@@ -327,6 +328,27 @@ class SceneCoordinator:
         If the author produced no program at all, a measured box is written so
         the scene inventory stays complete.
         """
+        if not (object_dir / "facts.json").exists():
+            # Fixture-specific fallback: measure a metric box from depth in the
+            # cropped views (plan region) when SAM 3 did not produce facts.
+            backend = self.backend
+            if backend is None or not hasattr(backend, "measure_region"):
+                try:
+                    from p2s.mcp_server.backend import RealBackend
+
+                    backend = RealBackend()
+                except Exception:
+                    backend = None
+            if backend is not None:
+                try:
+                    backend.measure_region(object_dir, object_dir / "evidence",
+                                           source_kind="inferred")
+                    print(f"[coordinator] depth-region fallback measured "
+                          f"{object_dir.name}", flush=True)
+                except Exception as exc:
+                    print(f"[coordinator] depth-region fallback failed for "
+                          f"{object_dir.name}: {type(exc).__name__}: {exc}",
+                          flush=True)
         if not (object_dir / "facts.json").exists():
             # No measurement: the object cannot be placed in the scene.  Leave it
             # out of the integrated scene and report it as unresolved instead of
