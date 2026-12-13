@@ -30,17 +30,18 @@ one kitchen; each image has a light grid (lines every 64 px, labelled every
   {"object_id": "short_unique_slug",
    "category": "short category",
    "segmentation_prompt": "SAM 3 text prompt for THIS instance (use a spatial hint)",
-   "region": [x, y, width, height] in the FIRST image's pixels,
+   "region": "tl|tr|bl|br",
    "dependencies": ["other_object_id", ...],
    "measure_mode": "perceived"}
 ]}
 
 Rules: return exactly 10 objects: 8 distinct kitchen fixtures or appliances
 (cabinets, drawers, refrigerator, oven, sink, dishwasher, stovetop, ...) and the
-2 small objects on the counter (a box and a cylinder). Every object must have a
-tight region around THIS instance in the first image; do not reuse the same
-region for two objects. ids are lowercase letters, digits and underscores; do
-not include walls, floors or fixed architecture.
+2 small objects on the counter (a box and a cylinder). `region` is the quadrant
+of the FIRST image where THIS instance is most visible (tl=top-left, tr=top-right,
+bl=bottom-left, br=bottom-right); use different quadrants for different objects
+where possible. ids are lowercase letters, digits and underscores; do not include
+walls, floors or fixed architecture.
 """
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
@@ -168,35 +169,54 @@ class SceneCoordinator:
                 source_root = self.scene_input / sub
                 break
         region = entry.get("region")
+
+        def crop_box(image_size: tuple[int, int]) -> tuple[int, int, int, int] | None:
+            if isinstance(region, str) and region in ("tl", "tr", "bl", "br", "full"):
+                width, height = image_size
+                half_w, half_h = width // 2, height // 2
+                x = 0 if region in ("tl", "bl", "full") else half_w
+                y = 0 if region in ("tl", "tr", "full") else half_h
+                w = width if region == "full" else half_w
+                h = height if region == "full" else half_h
+                pad_x, pad_y = width // 10, height // 10
+                return (max(0, x - pad_x), max(0, y - pad_y),
+                        min(width, x + w + pad_x), min(height, y + h + pad_y))
+            if isinstance(region, list) and len(region) == 4:
+                x, y, w, h = [int(v) for v in region]
+                return x, y, x + w, y + h
+            return None
+
         if source_root is not None:
             for path in sorted(source_root.glob("*.png")):
                 data = path.read_bytes()
-                if region and len(region) == 4:
-                    from io import BytesIO
+                box = crop_box((0, 0))
+                from io import BytesIO
 
-                    from PIL import Image
+                from PIL import Image
 
-                    x, y, w, h = [int(v) for v in region]
-                    with Image.open(BytesIO(data)) as image:
-                        image = image.convert("RGB")
-                        x, y = max(0, x), max(0, y)
-                        w = min(w, image.width - x)
-                        h = min(h, image.height - y)
+                with Image.open(BytesIO(data)) as image:
+                    image = image.convert("RGB")
+                    box = crop_box(image.size)
+                    if box is not None:
+                        x0, y0, x1, y1 = box
+                        x0, y0 = max(0, x0), max(0, y0)
+                        x1, y1 = min(image.width, x1), min(image.height, y1)
                         buf = BytesIO()
-                        image.crop((x, y, x + w, y + h)).save(buf, format="PNG")
+                        image.crop((x0, y0, x1, y1)).save(buf, format="PNG")
                         data = buf.getvalue()
                 (obs_dir / path.name).write_bytes(data)
         cameras = self.scene_input / "cameras.json"
         if cameras.exists():
             cameras_data = json.loads(cameras.read_text(encoding="utf-8"))
-            if region and len(region) == 4:
-                x, y = int(region[0]), int(region[1])
+            box = crop_box(tuple(cameras_data.get("resolution") or (0, 0)))
+            if box is not None:
+                x0, y0, x1, y1 = box
                 for view in cameras_data.get("views") or []:
                     k = view.get("K")
                     if k:
-                        k[0][2] -= x
-                        k[1][2] -= y
-                cameras_data["resolution"] = [int(region[2]), int(region[3])]
+                        k[0][2] -= x0
+                        k[1][2] -= y0
+                cameras_data["resolution"] = [x1 - x0, y1 - y0]
             (object_dir / "cameras.json").write_text(
                 json.dumps(cameras_data, indent=2) + "\n", encoding="utf-8")
         for sub in ("evidence", "masks", "depth"):
