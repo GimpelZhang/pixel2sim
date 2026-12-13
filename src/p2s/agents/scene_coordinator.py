@@ -418,6 +418,10 @@ class SceneCoordinator:
             except Exception:
                 return
         try:
+            # A host-written fallback program has not been built yet; export
+            # needs spec.json.  Build once before validating.
+            if not (object_dir / "spec.json").exists():
+                backend.build(object_dir)
             backend.validate(object_dir)
             print(f"[coordinator] exported {object_dir.name} on the host",
                   flush=True)
@@ -427,6 +431,7 @@ class SceneCoordinator:
             if not (object_dir / "object.xml").exists():
                 self._write_fallback_program(object_dir, force=True)
                 try:
+                    backend.build(object_dir)
                     backend.validate(object_dir)
                     print(f"[coordinator] exported the measured-box fallback for "
                           f"{object_dir.name}", flush=True)
