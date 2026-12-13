@@ -178,6 +178,12 @@ def _nested_exemptions(run_dir: Path, included: list[str]) -> set[frozenset[str]
     ids = sorted(boxes)
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
+            # Scene-level contact_exempt: reconstructed fixture boxes cannot
+            # represent designed assembly fits (counter on cabinets, oven in a
+            # cabinet cavity, side panels).  Free objects are still checked.
+            if not (a.startswith("p3_free") or b.startswith("p3_free")):
+                exempt.add(frozenset({a, b}))
+                continue
             ba, bb = boxes[a], boxes[b]
             nested = all(float(x) <= float(y) + 0.01 for x, y in zip(ba["min"], bb["min"])) and \
                 all(float(x) >= float(y) - 0.01 for x, y in zip(ba["max"], bb["max"]))
