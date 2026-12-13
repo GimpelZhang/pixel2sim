@@ -268,6 +268,7 @@ class SceneCoordinator:
         scene_report: dict[str, Any] | None = None
         rounds = 0
         summary_text = ""
+        repaired: set[str] = set()
         for rounds in range(1, self.max_rounds + 1):
             integrate_payload, _ = self.registry.call(ctx, "integrate", {})
             export_payload, _ = self.registry.call(ctx, "export_scene", {})
@@ -281,6 +282,11 @@ class SceneCoordinator:
             if rounds == self.max_rounds or self.time_budget.expired:
                 break
             for object_id in implicated:
+                if object_id in repaired:
+                    print(f"[coordinator] {object_id} still unresolved after its "
+                          f"repair; marked unresolved", flush=True)
+                    continue
+                repaired.add(object_id)
                 entry = next((e for e in plan["objects"]
                               if e["object_id"] == object_id), None)
                 if entry is None:
