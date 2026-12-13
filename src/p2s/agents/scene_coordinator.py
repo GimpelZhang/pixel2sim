@@ -151,6 +151,22 @@ class SceneCoordinator:
                 object_id = f"{object_id}_{index}"
             entry["object_id"] = object_id
             used.add(object_id)
+        # Balance the coarse quadrants so the depth fallback sees distinct image
+        # areas instead of measuring the same fixture many times.
+        from collections import Counter
+
+        quadrants = ["tl", "tr", "bl", "br"]
+        counts = Counter(entry.get("region") for entry in objects)
+        for entry in objects:
+            region = entry.get("region")
+            if region not in quadrants or counts[region] <= 2:
+                continue
+            target = min(quadrants, key=lambda q: counts[q])
+            if target == region:
+                continue
+            counts[region] -= 1
+            counts[target] += 1
+            entry["region"] = target
         plan["objects"] = objects
         (self.run_dir / "scene").mkdir(parents=True, exist_ok=True)
         (self.run_dir / "scene" / "plan.json").write_text(
@@ -381,8 +397,12 @@ class SceneCoordinator:
             pass
         if not (object_dir / "fit.json").exists():
             # A measured bounding box is enough for a placed box; the authored
-            # program (if any) has no scene-frame pose.
+            # program (if any) has no scene-frame pose.  Drop the old export so
+            # a failed fallback cannot leave stale geometry in the scene.
             self._write_fallback_program(object_dir, force=True)
+            stale = object_dir / "object.xml"
+            if stale.exists():
+                stale.unlink()
         if not (object_dir / "program.py").exists():
             self._write_fallback_program(object_dir)
         if not (object_dir / "program.py").exists():

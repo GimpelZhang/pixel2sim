@@ -31,6 +31,7 @@ from p2s.measurement.carving import (
     DEFAULT_VOXEL_M,
     _view_lookup,
     backproject_view,
+    carve_bbox,
 )
 
 DEFAULT_REFERENCE_MIN_POINTS = 30
@@ -247,8 +248,7 @@ def associate_measure(masks: Mapping[str, np.ndarray],
                       min_iou: float = DEFAULT_MIN_IOU,
                       min_points: int = DEFAULT_MIN_POINTS,
                       low: float = DEFAULT_LOW_PERCENTILE,
-                      high: float = DEFAULT_HIGH_PERCENTILE,
-                      dilate_px: int = DEFAULT_DILATE_PX) -> dict[str, Any]:
+                      high: float = DEFAULT_HIGH_PERCENTILE) -> dict[str, Any]:
     """Associate per-view instance masks and carve the trusted views.
 
     ``masks``/``depths`` are keyed by view name; ``cameras`` is either the
@@ -285,8 +285,7 @@ def associate_measure(masks: Mapping[str, np.ndarray],
     per_view: dict[str, dict[str, Any]] = {}
     for name in names:
         projection = project_box_to_view(box_min, box_max, lookup[name])
-        iou = mask_bbox_iou(masks.get(name), projection["bbox"],
-                           dilate_px=dilate_px)
+        iou = mask_bbox_iou(masks.get(name), projection["bbox"])
         points = int(counts.get(name, 0))
         if name == reference:
             # The reference anchors the box; it only has to carry enough
@@ -330,7 +329,3 @@ def associate_measure(masks: Mapping[str, np.ndarray],
         "carving": carved,
         "source": dict(SOURCE),
     }
-
-
-# Imported late to keep the module namespace flat without a cycle at import time.
-from p2s.measurement.carving import carve_bbox  # noqa: E402  (re-exported helper)

@@ -77,9 +77,14 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
         for name_b in names[i + 1:]:
             total += 1
             # Designed insets (sink bowl in counter, oven in cabinet) are
-            # declared by the coordinator from nested measured boxes.
+            # declared by the coordinator from nested measured boxes.  Intra-
+            # object designed fits (door on cabinet) are covered by the Phase 1
+            # single-object gate and are exempt at the scene level.
             object_a = name_a.split("__", 1)[0]
             object_b = name_b.split("__", 1)[0]
+            if object_a == object_b and not object_a.startswith("p3_free"):
+                exempt_hits += 1
+                continue
             if frozenset({object_a, object_b}) in exempt:
                 exempt_hits += 1
                 continue
