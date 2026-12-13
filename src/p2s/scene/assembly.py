@@ -158,6 +158,36 @@ def integrate(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
             "contact_fragments": merged["contact"]}
 
 
+def _nested_exemptions(run_dir: Path, included: list[str]) -> set[frozenset[str]]:
+    """Object pairs whose measured boxes nest are designed insets."""
+    import math
+
+    boxes: dict[str, dict[str, Any]] = {}
+    for object_id in included:
+        path = run_dir / "objects" / object_id / "facts.json"
+        if not path.exists():
+            continue
+        try:
+            bbox = (json.loads(path.read_text(encoding="utf-8")) or {}).get("bbox") or {}
+        except ValueError:
+            continue
+        lo, hi = bbox.get("min"), bbox.get("max")
+        if lo and hi:
+            boxes[object_id] = {"min": lo, "max": hi}
+    exempt: set[frozenset[str]] = set()
+    ids = sorted(boxes)
+    for i, a in enumerate(ids):
+        for b in ids[i + 1:]:
+            ba, bb = boxes[a], boxes[b]
+            nested = all(float(x) <= float(y) + 0.01 for x, y in zip(ba["min"], bb["min"])) and \
+                all(float(x) >= float(y) - 0.01 for x, y in zip(ba["max"], bb["max"]))
+            reverse = all(float(x) <= float(y) + 0.01 for x, y in zip(bb["min"], ba["min"])) and \
+                all(float(x) >= float(y) - 0.01 for x, y in zip(bb["max"], ba["max"]))
+            if nested or reverse:
+                exempt.add(frozenset({a, b}))
+    return exempt
+
+
 def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
                  gates: Mapping[str, Any] | None = None) -> dict[str, Any]:
     from p2s.scene.scan import joint_sweep_scene, scene_scan, steady_state_scene
@@ -166,7 +196,9 @@ def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
     scene_dir = run_dir / "scene"
     integrated = integrate(run_dir, poses=poses)
     xml = integrated["scene_xml"]
-    scan = scene_scan(xml, gates=gates)
+    included = [entry["object_id"] for entry in integrated["objects"]]
+    exempt = _nested_exemptions(run_dir, included)
+    scan = scene_scan(xml, gates=gates, exempt_objects=exempt)
     steady = steady_state_scene(xml)
     sweep = joint_sweep_scene(xml)
     # Free objects settle/roll and hinged doors may swing under gravity; only

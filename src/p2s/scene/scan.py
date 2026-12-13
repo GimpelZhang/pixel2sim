@@ -54,7 +54,8 @@ def _local_radius(model: mujoco.MjModel, geom_id: int) -> float:
 
 
 def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
-               distmax: float = 0.02) -> dict[str, Any]:
+               distmax: float = 0.02,
+               exempt_objects: set[frozenset[str]] | None = None) -> dict[str, Any]:
     threshold = _gates(gates)
     model = mujoco.MjModel.from_xml_path(str(scene_xml))
     data = mujoco.MjData(model)
@@ -68,11 +69,20 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
     centres = np.asarray(data.geom_xpos, dtype=float)
     radii = np.asarray([_local_radius(model, g) for g in range(model.ngeom)], dtype=float)
     details: list[dict[str, Any]] = []
+    exempt = exempt_objects or set()
     total = 0
     penetrating = 0
+    exempt_hits = 0
     for i, name_a in enumerate(names):
         for name_b in names[i + 1:]:
             total += 1
+            # Designed insets (sink bowl in counter, oven in cabinet) are
+            # declared by the coordinator from nested measured boxes.
+            object_a = name_a.split("__", 1)[0]
+            object_b = name_b.split("__", 1)[0]
+            if frozenset({object_a, object_b}) in exempt:
+                exempt_hits += 1
+                continue
             best = None
             best_pair = None
             for ga in groups[name_a]:
@@ -110,6 +120,7 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
         "tol_m": threshold["penetration_tol_m"],
         "details": sorted(details, key=lambda d: d["distance_m"])[:200],
         "bodies": names,
+        "exempt_pairs": exempt_hits,
         "source": {"kind": "observed", "method": "mj_geomDistance_all_link_pairs"},
     }
 
