@@ -286,9 +286,30 @@ class RealBackend:
             print(f"[measure] depth scale alignment skipped: "
                   f"{type(exc).__name__}: {exc}", flush=True)
         carved = carve_bbox(masks, depths, cameras)
+        association: dict[str, Any] | None = None
+        if need_segment:
+            # Freshly segmented views can disagree (the same text prompt may
+            # select different instances).  Only views consistent with the
+            # reference view's coarse box may contribute to the measurement.
+            from p2s.measurement.association import associate_measure
+
+            association = associate_measure(masks, depths, cameras)
+            if not association.get("trusted"):
+                raise BackendError(
+                    "multi-view instance association untrusted: "
+                    f"{association.get('reason')}")
+            carved = dict(association["carving"])
+            carved.update({
+                "association": {
+                    "reference_view": association["reference_view"],
+                    "trusted_views": association["trusted_views"],
+                    "untrusted_views": association["untrusted_views"],
+                },
+            })
         sources = {
             "kind": source_kind,
-            "method": "depth_carving_voxel_vote",
+            "method": ("multi_view_instance_association" if association is not None
+                       else "depth_carving_voxel_vote"),
             "mask": ("ground_truth" if source_kind == "ground_truth"
                      else ("perceived:sam3" if need_segment or how != "final" else "provided")),
             "depth": ("ground_truth" if source_kind == "ground_truth"
