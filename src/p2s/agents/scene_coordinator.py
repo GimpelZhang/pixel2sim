@@ -384,7 +384,7 @@ class SceneCoordinator:
                 import math
 
                 for accepted in self._accepted_centres:
-                    if math.dist(center, accepted) < 0.10:
+                    if math.dist(center, accepted) < 0.05:
                         print(f"[coordinator] {object_dir.name} is a same-type "
                               f"duplicate of an accepted object; compressed",
                               flush=True)
