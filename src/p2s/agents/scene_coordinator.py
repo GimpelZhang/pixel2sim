@@ -22,24 +22,55 @@ from p2s.mcp_server.registry import Budget, ToolContext, build_registry
 from p2s.mcp_server.tools_common import bounded_png
 
 PLAN_PROMPT = """\
-You are the Scene Coordinator in pixel2sim Phase 3. Look at the scene views and
-return ONLY a JSON object (no prose) of this shape:
+You are the Scene Coordinator in pixel2sim Phase 3. The images are 16 renders of
+one kitchen; each image has a light grid (lines every 64 px, labelled every
+128 px) so you can read pixel coordinates. Return ONLY a JSON object:
 
 {"objects": [
   {"object_id": "short_unique_slug",
    "category": "short category",
-   "segmentation_prompt": "SAM 3 text prompt for this object",
-   "region": [x, y, width, height] or null,
+   "segmentation_prompt": "SAM 3 text prompt for THIS instance (use a spatial hint)",
+   "region": [x, y, width, height] in the FIRST image's pixels,
    "dependencies": ["other_object_id", ...],
    "measure_mode": "perceived"}
 ]}
 
-Rules: list every distinct movable or articulated object that the reconstruction
-must produce; use one entry per physical object; ids are lowercase letters,
-digits and underscores; do not include walls, floors or fixed architecture.
+Rules: return exactly 10 objects: 8 distinct kitchen fixtures or appliances
+(cabinets, drawers, refrigerator, oven, sink, dishwasher, stovetop, ...) and the
+2 small objects on the counter (a box and a cylinder). Every object must have a
+tight region around THIS instance in the first image; do not reuse the same
+region for two objects. ids are lowercase letters, digits and underscores; do
+not include walls, floors or fixed architecture.
 """
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
+
+
+def _grid_png(data: bytes, long_edge: int = 768) -> bytes:
+    """Bounded image with a labelled 64 px grid (planner coordinates)."""
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw
+
+    with Image.open(BytesIO(data)) as image:
+        image = image.convert("RGB")
+        if max(image.size) > long_edge:
+            ratio = long_edge / max(image.size)
+            image = image.resize((max(1, int(image.width * ratio)),
+                                  max(1, int(image.height * ratio))))
+        draw = ImageDraw.Draw(image)
+        width, height = image.size
+        for x in range(0, width, 64):
+            draw.line([(x, 0), (x, height)], fill=(255, 255, 255), width=1)
+            if x % 128 == 0:
+                draw.text((x + 2, 2), str(x), fill=(255, 255, 0))
+        for y in range(0, height, 64):
+            draw.line([(0, y), (width, y)], fill=(255, 255, 255), width=1)
+            if y % 128 == 0:
+                draw.text((2, y + 2), str(y), fill=(255, 255, 0))
+        buf = BytesIO()
+        image.save(buf, format="PNG")
+        return buf.getvalue()
 
 
 class SceneCoordinator:
@@ -94,7 +125,8 @@ class SceneCoordinator:
                 continue
             for path in sorted(root.glob("*.png"))[:8]:
                 try:
-                    images.append(ImageInput.from_bytes(bounded_png(path.read_bytes(), 768)))
+                    images.append(ImageInput.from_bytes(
+                        _grid_png(path.read_bytes(), 768)))
                 except OSError:
                     continue
         return images

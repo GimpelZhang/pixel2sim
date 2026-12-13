@@ -28,6 +28,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-id", default=None)
     parser.add_argument("--only", default=None, help="comma-separated scene ids")
     parser.add_argument("--max-scenes", type=int, default=None)
+    parser.add_argument("--planner", action="store_true",
+                        help="let the model plan instance regions instead of plan.json")
     args = parser.parse_args(argv)
     return _run(args)
 
@@ -62,7 +64,7 @@ def _run(args) -> int:
         try:
             plan_override = None
             plan_path = scene_dir / "plan.json"
-            if plan_path.exists():
+            if not args.planner and plan_path.exists():
                 plan_override = json.loads(plan_path.read_text(encoding="utf-8"))
             coordinator = SceneCoordinator(
                 run_dir, scene_dir, client=LLMClient(role="scene_coordinator"),
