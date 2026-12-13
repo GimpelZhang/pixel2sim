@@ -15,7 +15,7 @@
 | C2 | 检索库：NeoWorld-10K；20 条查询 ≥15 命中；少样本注入 | **通过**：16/20 同类目 | `docs/phase3/retrieval_eval.md` |
 | C3 | 单物体闭环：5 开发物体程序可执行 5/5、≤24 调用、过物理门禁 | **通过**：5/5 可执行、5/5 物理、最大 20 调用 | `runs_p3/p8_c3_dev/` + `p8_c3_retry/` + `p8_c3_tvfix/`；Framed 0.603–0.855 |
 | C4 | 端到端（物体）：20 未见物体可执行率 ≥85%、记录 Framed IoU | **通过**：20/20（100%），Framed 均值 0.675，最大 22 调用 | `runs_p3/p8_perceived_20261212_055334/summary.json` |
-| C5 | 端到端（场景）：5 组 RoboCasa365，P-Pen < 3%，scene.xml 可加载并过交互测试 | **未通过**：1/5 场景通过（scene 1 P-Pen 0.0%、交互 True）；其余 4 组无可集成物体（覆盖率为 0） | `runs_p3/p8_scenes_final/summary.json`；机制见 §3 |
+| C5 | 端到端（场景）：5 组 RoboCasa365，P-Pen < 3%，scene.xml 可加载并过交互测试 | **未通过**：1/5 场景通过（scene 1 重建 7 个实体、P-Pen 0.0%、交互 True）；其余 4 组无可集成物体（覆盖率为 0） | `runs_p3/p8_scenes_improved/summary.json`；机制见 §3 |
 | C6 | 预算与超时：协调 ≤64/场景、物体 ≤24/物体、3h/30min；超时保护 | **通过**（就实际运行记录）：物体最大 22 调用；预算熔断真实触发；协调器/子任务分别记账 | `runs_p3/p5_budget_trigger/`、各 `summary.json` |
 | C7 | 可观测性：回执与结果存档；Phase 4 交接 | **通过**：逐调用回执、运行目录、交接文档 | `traces/tool_receipts.jsonl`、`docs/phase3/phase4_handoff.md` |
 | C8 | 诊断基线（只记录）：真值证据的可执行率与 Framed IoU | **部分完成**：14/20 尝试，8 个可执行 | `runs_p3/p8_gt_partial_lines.txt` |
@@ -33,9 +33,9 @@
 
 ## 3. C5 未通过的机制分析（「机制优先」）
 
-**现象**：5 组场景中只有 `layout02` 产出了可加载的 `scene.xml`（重建 1 个实例，
-P-Pen 0.0%、交互测试通过）；其余 4 组没有可集成的物体，`scene.xml` 不存在，
-P-Pen 无定义。计划的「10 实体/场景」中，大量实体成为未决（无测量）或同款压缩。
+**现象**：改进后 5 组场景中仍只有 `layout02` 产出可加载的 `scene.xml`（象限计划器
+把重建实体从 1 个提升到 7 个，P-Pen 0.0%、交互测试通过）；其余 4 组没有可集成
+的物体，`scene.xml` 不存在，P-Pen 无定义。计划的「10 实体/场景」中，大量实体成为未决（无测量）或同款压缩。
 
 **机制（按因果链）**：
 
