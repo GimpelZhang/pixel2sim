@@ -18,7 +18,7 @@
 | C5 | 端到端（场景）：5 组 RoboCasa365，P-Pen < 3%，scene.xml 可加载并过交互测试 | **通过（收紧口径）**：5/5 场景；每场景 6–9 实体、2 个自由件在场、P-Pen **0.00%**（checked 9–19 对）、最大穿透 **0.00 m**、交互 5/5。复核前的 5/5→1/5 暴露了自由件命名前缀缺陷；随后修复了注入/渲染可见性、颜色种子测量与 fixture 深度回退盒 | 各场景 `scene/scene_report.json`、`docs/phase3/c5_exemptions.md`；口径与证据见 §3 |
 | C6 | 预算与超时：协调 ≤64/场景、物体 ≤24/物体、3h/30min；超时保护 | **通过**（就实际运行记录）：物体最大 22 调用；预算熔断真实触发；协调器/子任务分别记账 | `runs_p3/p5_budget_trigger/`、各 `summary.json` |
 | C7 | 可观测性：回执与结果存档；Phase 4 交接 | **通过**：逐调用回执、运行目录、交接文档 | `traces/tool_receipts.jsonl`、`docs/phase3/phase4_handoff.md` |
-| C8 | 诊断基线（只记录）：真值证据的可执行率与 Framed IoU | **重跑中**：`p8_gt_fixed` 20/20，已完成 3/20，均可执行并可导出（Framed 0.55–0.80） | `runs_p3/p8_gt_fixed/`、`runs/watchdog/p8-gt-fixed/` |
+| C8 | 诊断基线（只记录）：真值证据的可执行率与 Framed IoU | **完成**：可执行+导出 **20/20（判定项 100%）**；Framed 均值 0.602、中位 0.588、范围 0.000–0.975（记录项，20/20 有值）；物理门禁 6/20；最大 24 调用、均值 22.95；墙钟 4.9 h | `runs_p3/p8_gt_fixed/summary.json`、`runs/watchdog/p8-gt-fixed/log.txt`；逐程序见 §4 |
 
 ## 2. 与计划的偏离
 
@@ -145,9 +145,48 @@ fixture–fixture 对（含物体内 fixture Link 对）因重建盒无法表达
 `contact_exempt`，自由件参与的所有对一律检查。分母仍是场景全部 Link 对；
 "检查对数 = 0" 的场景不算通过；另要求最大穿透 ≤5 cm。与论文数值不可直接比较。
 
-## 4. 未解决问题
+## 4. C8 诊断基线（真值证据，只记录）
 
-- C8：端点长上下文读超时；`p8_gt_fixed` 20/20 重跑进行中，完成后补记成功率。
+`p8_gt_fixed`：20/20 可执行且可导出（判定项 100%）；Framed IoU（记录项）均值
+0.602、中位 0.588、范围 0.000–0.975；物理门禁 6/20；单物体最大 24 调用、均值
+22.95；整轮墙钟 17,633 s（4.9 h）。
+
+解读（不改变任何判定）：
+
+1. 真值证据的 Framed 均值（0.602）反而低于感知证据（0.675）。两次运行使用同一套
+   Agent 与程序生成流程，差异说明当前 Framed 波动主要来自 Agent 运行的随机性，
+   而不是感知质量下降；不能据此推断真值证据的感知代价更高。
+2. `med_electric_breast_pump` 的 Framed 为 **0.000**：程序可执行、可导出，但轮廓
+   完全不相交，属于结构或位姿错误；作为记录项的极端值单独列出，不影响 C8 的
+   可执行率判定。
+
+| object_id | exec | export | framed | calls |
+|---|---|---|---|---:|
+| aud_adjustable_loudspeaker-ddf8e3b3c2--00008 | ✓ | ✓ | 0.800 | 24 |
+| bath_adjustable_grooming_mirror-4fa48b8a51--00005 | ✓ | ✓ | 0.546 | 23 |
+| carry_bolt_snap_connector-f9487411cf--00001 | ✓ | ✓ | 0.553 | 23 |
+| ce_adjustable_all_in_one_computer-b57530c9ae--00003 | ✓ | ✓ | 0.433 | 22 |
+| fur_adjustable_bed_base-8a8f280a44--00002 | ✓ | ✓ | 0.402 | 22 |
+| garden_folding_snow_shovel-0ebcd3c3a3--00001 | ✓ | ✓ | 0.621 | 24 |
+| hh_adjustable_cleaning_squeegee-03647922a7--00002 | ✓ | ✓ | 0.462 | 22 |
+| ind_portable_tire_inflator-5359af4b95--00003 | ✓ | ✓ | 0.677 | 22 |
+| kit_adjustable_charcoal_grill-e5de7fa67d--00003 | ✓ | ✓ | 0.422 | 22 |
+| lighting_articulated_portable_lantern-771667c390--00002 | ✓ | ✓ | 0.884 | 24 |
+| med_electric_breast_pump-c4f869c539--00004 | ✓ | ✓ | 0.000 | 24 |
+| ml_electronic_bathroom_scale-69cdc204a1--00001 | ✓ | ✓ | 0.549 | 23 |
+| outdoor_food_screen_dome-c6dfed247e--00003 | ✓ | ✓ | 0.556 | 24 |
+| lv_motorcycle_luggage_case-fac0d69df0--00001 | ✓ | ✓ | 0.874 | 24 |
+| oe_adhesive_transfer_applicator-34161dfae0--00002 | ✓ | ✓ | 0.483 | 22 |
+| opt_adjustable_digital_projector-de3d4b9cb7--00002 | ✓ | ✓ | 0.696 | 23 |
+| retail_capsule_vending_machine-bced84ce86--00001 | ✓ | ✓ | 0.838 | 22 |
+| safety_compact_security_safe-05e3dffd1c--00002 | ✓ | ✓ | 0.975 | 23 |
+| spr_abdominal_rollout_wheel-b89f15b555--00002 | ✓ | ✓ | 0.651 | 24 |
+| tpm_personal_shopping_pull_trolley-b42164a4b7--00002 | ✓ | ✓ | 0.620 | 22 |
+
+## 5. 未解决问题
+
+- C8 已完成：20/20 可执行可导出；Framed 是记录项，不与判定混淆。`med_electric_breast_pump`
+  的 Framed 为 0.000，是 20 个中唯一完全未对齐的案例，已保留在逐程序表中。
 - 场景重建的几何保真度有限：局部簇回退可能把 fixture 测成 5–30 cm 的小盒
   （例如 layout04 的 upper_cabinet、layout09 的 red_base_cabinet），P-Pen 通过
   不代表尺寸准确；C5 只判 P-Pen、可加载与交互，未判外观/结构 IoU。
