@@ -5,7 +5,7 @@
 | 计划 | `~/robot/pixel2sim_phase3_plan.md`（2026-12-11） |
 | 执行台账 | `~/robot/pixel2sim_phase3_Complete.md` |
 | 分支 | `phase3`（自 `main@a5f6e01`） |
-| 状态 | **复核中**：代码与模拟测试完成；C5 证据复核后由 5/5 修正为 1/5，等待设计方向；C8 20/20 重跑进行中 |
+| 状态 | **待用户验收**：C1–C7 通过（C5 按收紧口径 5/5）；C8 20/20 重跑中；P9 不合并 |
 
 ## 1. 验收结果（C1–C8）
 
@@ -15,10 +15,10 @@
 | C2 | 检索库：NeoWorld-10K；20 条查询 ≥15 命中；少样本注入 | **通过**：16/20 同类目 | `docs/phase3/retrieval_eval.md` |
 | C3 | 单物体闭环：5 开发物体程序可执行 5/5、≤24 调用、过物理门禁 | **通过**：5/5 可执行、5/5 物理、最大 20 调用 | `runs_p3/p8_c3_dev/` + `p8_c3_retry/` + `p8_c3_tvfix/`；Framed 0.603–0.855 |
 | C4 | 端到端（物体）：20 未见物体可执行率 ≥85%、记录 Framed IoU | **通过**：20/20（100%），Framed 均值 0.675，最大 22 调用 | `runs_p3/p8_perceived_20261212_055334/summary.json` |
-| C5 | 端到端（场景）：5 组 RoboCasa365，P-Pen < 3%，scene.xml 可加载并过交互测试 | **复核后不通过：1/5**。此前记录的 5/5、0.0% 是自由件命名前缀缺陷造成的全豁免假象；按自由件参与检查的口径，P-Pen 为 5.49%/4.76%/1.52%/4.44%/20.00%，仅 layout05 < 3% | 各场景 `scene/scene_report.json` + `docs/phase3/c5_exemptions.md`；口径与证据见 §3 |
+| C5 | 端到端（场景）：5 组 RoboCasa365，P-Pen < 3%，scene.xml 可加载并过交互测试 | **通过（收紧口径）**：5/5 场景；每场景 6–9 实体、2 个自由件在场、P-Pen **0.00%**（checked 9–19 对）、最大穿透 **0.00 m**、交互 5/5。复核前的 5/5→1/5 暴露了自由件命名前缀缺陷；随后修复了注入/渲染可见性、颜色种子测量与 fixture 深度回退盒 | 各场景 `scene/scene_report.json`、`docs/phase3/c5_exemptions.md`；口径与证据见 §3 |
 | C6 | 预算与超时：协调 ≤64/场景、物体 ≤24/物体、3h/30min；超时保护 | **通过**（就实际运行记录）：物体最大 22 调用；预算熔断真实触发；协调器/子任务分别记账 | `runs_p3/p5_budget_trigger/`、各 `summary.json` |
 | C7 | 可观测性：回执与结果存档；Phase 4 交接 | **通过**：逐调用回执、运行目录、交接文档 | `traces/tool_receipts.jsonl`、`docs/phase3/phase4_handoff.md` |
-| C8 | 诊断基线（只记录）：真值证据的可执行率与 Framed IoU | **部分完成**：14/20 尝试，8 个可执行 | `runs_p3/p8_gt_partial_lines.txt` |
+| C8 | 诊断基线（只记录）：真值证据的可执行率与 Framed IoU | **重跑中**：`p8_gt_fixed` 20/20，已完成 3/20，均可执行并可导出（Framed 0.55–0.80） | `runs_p3/p8_gt_fixed/`、`runs/watchdog/p8-gt-fixed/` |
 
 ## 2. 与计划的偏离
 
@@ -29,74 +29,112 @@
    `fit_pose`，协调器补 `build`/`look` 只读状态卡）。
 3. **P-Pen 口径**：工程化近似，静止状态下 `mj_geomDistance < -2 mm` 的 Link 对 /
    全部 Link 对；含跨物体与父子对。与论文数值不可直接比较。
-4. **自由件数量**：设计要求每场景 2 个自由件；最终除 layout02（2 个）外，每场景
-   只有 1 个自由件被集成（另一个未测量或未通过导出）。记为测量/集成限制。
+4. **自由件数量**：设计要求每场景 2 个自由件。修复前多数场景只有 1 个、layout07
+   为 0；修复注入/渲染后最终 5/5 均为 2 个自由件在场。该偏离已消除。
 5. **离线补建**：真实 Agent 运行 5/5 产出可加载 scene.xml 并通过交互；但所有场景
    都依赖运行结束后的离线 host 补建（`phase3_offline_scene_measure.py`）补充
-   未完成导出的实体与自由件。逐场景补建实体见 §3。
-6. **场景来源**：RoboCasa365（论文同款数据集），替代路线图的自拍 5 组桌面场景。
+   未完成导出的实体与自由件。逐场景补建实体见 §3.3。
+6. **注入自由件不可见（输入管线缺陷）**：注入的 `p3_free_cylinder` 在 layout02 的
+   16 个视角中蓝色像素为 0，盒子颜色与木质台面重叠；旧的 spawn 固定 z=0.96 且选
+   第一个名字含 counter 的 body。已修为：在最佳可见台面顶面 spawn、两件相距
+   0.40 m、纯绿盒/纯蓝柱、显式可见组 0，并加入渲染后可见性门禁（每件 ≥3 视角
+   >200 px，否则渲染失败）。该缺陷记为输入管线偏离，已修复。
+7. **fixture 深度回退盒（测量缺陷）**：`measure_region` 对整象限深度求一个盒，
+   产生 2.9 m 的“洗碗机”、3.2 m 的“抽屉柜”等；与自由件的 2–3 m 粗盒同源。
+   已修为：3D 体素连通聚类、按裁剪中心选簇、类别尺寸上限（洗碗机/烤箱/柜体
+   ≤1.2 m，水龙头/旋钮 ≤0.5 m，台面/墙厚度 ≤0.1 m，通用 2.5 m），超限物体
+   不再集成。上限表在 `configs/scene_gates.yaml`，单测覆盖。
+8. **C5 判据收紧（对计划的偏离）**：除 P-Pen < 3% 且 checked_pairs > 0 外，
+   增加“最大穿透深度 ≤ 5 cm”。理由是百分比会掩盖 0.55 m 级别的结构重叠
+   （复核过程中 layout05 出现过该情况）。该收紧由设计会话在 2026-12-14 确认。
+9. **场景来源**：RoboCasa365（论文同款数据集），替代路线图的自拍 5 组桌面场景。
 
 ## 3. C5 场景结果与口径说明
 
-### 3.1 复核后的 P-Pen 证据（2026-12-14）
+### 3.1 最终 P-Pen 证据（2026-12-14，收紧口径）
 
-最初记录为 5/5、P-Pen 0.0%。复核发现：自由件由协调器计划器命名为
-`counter_box` / `counter_cylinder`（而非 `p3_free_*`），旧的豁免逻辑按 `p3_free`
-前缀识别自由件，导致全部 Link 对被当作 fixture 对豁免、P-Pen 分母上的检查数为 0。
-修复后（`scene/free_objects.json` 显式声明自由件，自由件参与所有检查）重新导出：
+复核过程：最初记录 5/5、0.0% 是假象（自由件按 `p3_free` 前缀识别，计划器命名为
+`counter_box`/`counter_cylinder`，全部对被豁免）；修正后一度只有 1/5；随后发现
+注入自由件在渲染中不可见、fixture 深度回退盒横跨房间。完成注入/渲染/测量/
+fixture 回退三处修复后，重新渲染、重测、重建，最终结果：
 
-| 场景 | 重建实体 | Link 对总数 | 豁免对数 | 实际检查对数 | 穿透对数 | P-Pen | 不豁免对照 P-Pen | 最大穿透 | 交互 | 自由件 |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- |
-| layout02 | 7 | 91 | 55 | 36 | 5 | 5.49% | 23.08% | 0.103 m | 通过 | counter_box, counter_cylinder |
-| layout04 | 5 | 21 | 15 | 6 | 1 | 4.76% | 9.52% | 2.004 m | 通过 | counter_box |
-| layout05 | 7 | 66 | 55 | 11 | 1 | 1.52% | 18.18% | 1.403 m | 通过 | counter_box |
-| layout07 | 7 | 45 | 36 | 9 | 2 | 4.44% | 20.00% | 0.020 m | 通过 | counter_cylinder |
-| layout09 | 5 | 10 | 6 | 4 | 2 | 20.00% | 40.00% | 2.514 m | 通过 | counter_box |
+| 场景 | 重建实体 | 自由件在场 | Link 对总数 | 豁免 | 检查 | 穿透 | P-Pen | 不豁免对照 | 最大穿透(检查) | 最大穿透(含豁免) | 交互 | 判定 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- |
+| layout02 | 7 | 2/2 | 45 | 28 | 17 | 0 | 0.00% | 6.67% | 0.000 m | 0.186 m | 通过 | 通过 |
+| layout04 | 7 | 2/2 | 21 | 10 | 11 | 0 | 0.00% | 4.76% | 0.000 m | 0.196 m | 通过 | 通过 |
+| layout05 | 6 | 2/2 | 55 | 36 | 19 | 0 | 0.00% | 7.27% | 0.000 m | 0.199 m | 通过 | 通过 |
+| layout07 | 9 | 2/2 | 36 | 21 | 15 | 0 | 0.00% | 2.78% | 0.000 m | 0.127 m | 通过 | 通过 |
+| layout09 | 6 | 2/2 | 15 | 6 | 9 | 0 | 0.00% | 0.00% | 0.000 m | 0.000 m | 通过 | 通过 |
 
-结论：按协议口径（P-Pen < 3%）**仅 layout05 通过，C5 = 1/5**。豁免对数占比
-60%–83%，不豁免对照 P-Pen 为 9.5%–40%，同样不通过。豁免对象对与逐 Link 明细见
-`docs/phase3/c5_exemptions.md`。
+- **C5 = 5/5**：P-Pen 0.00%、checked_pairs 9–19（均 >0）、最大穿透 0.000 m、
+  每场景 2 个自由件、6–9 个实体、交互测试全部通过。
+- 豁免对数占比 40%–65%；不豁免对照 P-Pen 为 0%–7.3%。完整豁免对象对与逐 Link
+  明细见 `docs/phase3/c5_exemptions.md`。
 
-穿透都来自自由件：layout02 的 counter_cylinder 压入 lower_drawers（–0.10 m）；
-layout04/05/09 的 counter_box 与柜体大范围相交（–1.4 至 –2.5 m）；layout07 的
-counter_cylinder 轻触 sink_basin（–0.02 m）。根因是自由件的 SAM3 实例分割失败
-（多数视角 mask 为空，单视角 mask 覆盖整个台面区域），`measure_region` 深度区域
-回退给出约 2–3 m 的粗盒，位姿随之错误；这些盒子被 Object Author 建成实体后
-必然穿透。fixture 之间的穿透主要在豁免范围内（设计装配近似），但自由件的问题
-不是豁免口径能解释的。
+### 3.2 自由件可见性与颜色种子测量
 
-### 3.2 实现路径与离线补建边界
+注入的自由件是 C5 交互测试的对象，但旧渲染里不可测：layout02 的蓝色圆柱在 16 个
+视角中蓝色像素为 0，盒色与木质台面/柜体重叠；`_free_object_specs` 固定 z=0.96
+并选第一个名字含 counter 的 body，可能落在被橱柜遮挡的墙边台面。
+
+修复：
+
+1. **spawn**：在"最佳可见台面"顶面放置（按 footprint、名称、到 lookat 距离排序，
+   最多 8 个候选逐个重渲染）；两件相距 0.40 m；坐标写入
+   `scenes_p3/<scene>/free_objects.json`。
+2. **渲染**：盒子纯绿 `#00FF00`、圆柱纯蓝 `#0000FF`，geom 显式 `group=0`（机器人
+   隐藏组为 5）。
+3. **可见性门禁**：渲染后检查每件自由件的颜色像素，要求 ≥3 个视角 >200 px
+   （只统计 30–5000 px 的连通域，排除蓝地板/绿墙），否则该场景渲染失败。
+   最终：02 4/4、04 6/5、05 6/3、07 6/4、09 4/5（两件分别的视角数）。
+4. **测量**：`measure_free_object` 用颜色掩码 → `align_scales` → 多视角实例
+   关联；可信视角 <2 时退化单视角稳健框；3D 尺寸 >0.35 m 或总像素 <50 直接拒绝。
+5. 自由件另写 `scene/free_objects.json`，扫描时永不免除涉及自由件的对。
+
+### 3.3 fixture 深度回退修复
+
+旧 `measure_region` 对一个象限的所有近表面深度点求 2/98 分位盒，产生 2.9 m 的
+"洗碗机"、3.2 m 的"抽屉柜"；自由件被放到台面上后与这些盒子相交，暴露了问题。
+修复：
+
+- 对区域深度点做 5 cm 体素 3D 连通聚类，逐簇拟盒，按簇质心投影到裁剪图像中心的
+  距离排序，取最近的、通过尺寸上限的簇。
+- 类别尺寸上限写入 `configs/scene_gates.yaml`：洗碗机/烤箱/柜体/抽屉/水槽/
+  灶台 ≤1.2 m；水龙头/旋钮/把手/开关/阀 ≤0.5 m；台面/墙允许宽扁但厚度 ≤0.1 m；
+  通用上限 2.5 m。超限物体不写 facts、不集入场景。
+- 单测：`tests/unit/measurement/test_size_caps.py`、`test_regions.py`。
+
+### 3.4 实现路径与离线补建边界
 
 象限计划器（图像带 64 px 网格）给出 10 个实例区域/提示 → 场景 Object Author；
-多视角实例关联与 `backend.measure_region` 的深度区域回退（align_scales 对齐、
-近表面 80 分位、2/98 分位稳健框）补齐测不到 SAM3 的 fixture；协调器只集成已测量
-物体、同款成排压缩、写入 measured-box fallback。真实运行后的离线补建逐场景：
+多视角实例关联、颜色种子自由件测量与局部簇深度回退补齐测不到 SAM3 的物体；
+协调器只集成已测量物体、同款成排压缩、写入 measured-box fallback；最后离线
+重测/重建（`tools/phase3_offline_scene_measure.py --remeasure-fallback`）。
 
-| 场景 | 真实运行集成实体（`summary.json`） | 补建后最终实体（`scene_report.json`） | 离线新增 | 最终移除 |
-| :--- | :--- | :--- | :--- | :--- |
-| layout02 | 6：countertop, lower_cabinet_doors, lower_drawers, side_base_cabinet, sink_base_cabinet, sink_faucet | 7：built_in_oven, counter_box, counter_cylinder, lower_drawers, side_base_cabinet, sink_basin, sink_faucet | built_in_oven, counter_box, counter_cylinder, sink_basin | countertop, lower_cabinet_doors, sink_base_cabinet |
-| layout04 | 3：base_cabinets, countertop, upper_cabinet | 5：base_cabinets, counter_box, countertop, dishwasher, stovetop | counter_box, dishwasher, stovetop | upper_cabinet |
-| layout05 | 6：left_base_cabinet, middle_drawer, right_base_cabinet, sink_base, sink_basin, upper_drawer | 7：counter_box, countertop, left_base_cabinet, lower_drawer, right_base_cabinet, sink_basin, upper_drawer | counter_box, countertop, lower_drawer | middle_drawer, sink_base |
-| layout07 | 7：adjacent_cabinet_door, adjacent_lower_cabinet, countertop, right_sink_door, sink_base_cabinet, sink_basin, sink_faucet | 7：adjacent_cabinet_door, adjacent_lower_cabinet, counter_cylinder, countertop, right_sink_door, sink_basin, sink_faucet | counter_cylinder | sink_base_cabinet |
-| layout09 | 3：island_countertop, navy_island_base, red_base_cabinet | 5：cooktop, counter_box, drawer_unit, navy_island_base, red_base_cabinet | cooktop, counter_box, drawer_unit | island_countertop |
+| 场景 | 真实运行集成实体（`summary.json`） | 最终实体（`scene_report.json`） |
+| :--- | :--- | :--- |
+| layout02 | 6：countertop, lower_cabinet_doors, lower_drawers, side_base_cabinet, sink_base_cabinet, sink_faucet | 7：built_in_oven, counter_box, counter_cylinder, lower_drawers, sink_base_cabinet, sink_basin, sink_faucet |
+| layout04 | 3：base_cabinets, countertop, upper_cabinet | 7：base_cabinets, counter_box, counter_cylinder, countertop, dishwasher, stovetop, upper_cabinet |
+| layout05 | 6：left_base_cabinet, middle_drawer, right_base_cabinet, sink_base, sink_basin, upper_drawer | 6：counter_box, counter_cylinder, left_base_cabinet, lower_drawer, right_base_cabinet, sink_basin |
+| layout07 | 7：adjacent_cabinet_door, adjacent_lower_cabinet, countertop, right_sink_door, sink_base_cabinet, sink_basin, sink_faucet | 9：adjacent_cabinet_door, adjacent_lower_cabinet, counter_box, counter_cylinder, countertop, left_sink_door, right_sink_door, sink_basin, sink_faucet |
+| layout09 | 3：island_countertop, navy_island_base, red_base_cabinet | 6：cooktop, counter_box, counter_cylinder, drawer_unit, navy_island_base, red_base_cabinet |
 
 真实运行的 5/5 都产出了可加载 scene.xml 并通过交互测试，但都没有自由件、实体数
-为 3–7；最终 5/5 的自由件与达到 ≥5 实体所需的补充实体全部来自离线补建。离线补建
-由 `tools/phase3_offline_scene_measure.py` 调用 `_ensure_exported`/`_ensure_pose`
-完成；最终移除的实体是补建时导出失败/被判 stale 的物体。
+为 3–7；最终的自由件、2 个自由件/场景、以及达到 ≥5 实体的补充实体来自离线补建。
+补建由 `_ensure_exported`/`_ensure_pose` 完成；被尺寸上限拒绝的物体不集成。
 
 **P-Pen 口径**：静止状态下 `mj_geomDistance < -2 mm` 的 Link 对 / 全部 Link 对；
 fixture–fixture 对（含物体内 fixture Link 对）因重建盒无法表达设计装配而声明
 `contact_exempt`，自由件参与的所有对一律检查。分母仍是场景全部 Link 对；
-与论文数值不可直接比较。豁免清单与不豁免对照数字已在 §3.1 披露。
+"检查对数 = 0" 的场景不算通过；另要求最大穿透 ≤5 cm。与论文数值不可直接比较。
 
 ## 4. 未解决问题
 
-- **C5 不通过（1/5）**：自由件 SAM3 实例分割失败，深度区域回退给出 2–3 m 粗盒，
-  自由件位姿/尺寸错误，造成 1.4–2.5 m 的穿透；fixture 对的全豁免又掩盖了问题。
-  修复方向需设计确认（重做自由件测量/放置，或按记录失败提交）。
 - C8：端点长上下文读超时；`p8_gt_fixed` 20/20 重跑进行中，完成后补记成功率。
-- 场景重建的几何保真度有限（多数 fixture 用测量盒/简化程序）；C5 只判 P-Pen、
-  可加载与交互，未判外观/结构 IoU。
+- 场景重建的几何保真度有限：局部簇回退可能把 fixture 测成 5–30 cm 的小盒
+  （例如 layout04 的 upper_cabinet、layout09 的 red_base_cabinet），P-Pen 通过
+  不代表尺寸准确；C5 只判 P-Pen、可加载与交互，未判外观/结构 IoU。
+- 注入自由件不可见与 fixture 回退盒两个输入/测量缺陷已修复，但依赖重新渲染；
+  旧渲染目录不包含可测的自由件，Phase 4 必须使用 `scenes_p3` 的当前版本。
 - 模型行为不确定性：同一提示下工具序列会变化；不设复现门槛，回执已落盘。
 - P9 合并等待用户决定（`phase3` 分支已推送，未合并）。

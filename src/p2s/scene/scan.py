@@ -20,7 +20,8 @@ DEFAULT_PPEN_MAX_PERCENT = 3.0
 
 def _gates(gates: Mapping[str, Any] | None = None) -> dict[str, float]:
     values = {"penetration_tol_m": 0.002,
-              "ppen_max_percent": DEFAULT_PPEN_MAX_PERCENT}
+              "ppen_max_percent": DEFAULT_PPEN_MAX_PERCENT,
+              "max_penetration_m": 0.05}
     if gates:
         values.update({k: float(v) for k, v in gates.items()
                        if k in values})
@@ -162,6 +163,7 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
         "ppen_percent_checked": _percent(penetrating, checked),
         "ppen_percent_no_exempt": _percent(penetrating + exempt_penetrating, total),
         "ppen_max_percent": threshold["ppen_max_percent"],
+        "max_penetration_limit_m": threshold["max_penetration_m"],
         "penetrating_pairs": penetrating,
         "penetrating_pairs_no_exempt": penetrating + exempt_penetrating,
         "total_pairs": total,

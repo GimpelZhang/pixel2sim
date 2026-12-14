@@ -110,8 +110,10 @@ def _build_env(layout: int, style: int, seed: int,
                         "name": spec["name"] + "_geom", "type": spec["type"],
                         "size": size, "mass": "0.1",
                         "contype": "1", "conaffinity": "1",
-                        "rgba": "0.8 0.3 0.2 1" if spec["type"] == "box"
-                        else "0.2 0.5 0.8 1",
+                        # Explicit visible group 0: the robot is hidden with
+                        # group 5, and the free objects must never inherit it.
+                        "group": "0",
+                        "rgba": spec.get("rgba", "1 0 1 1"),
                     })
                 self._p3_objects_added = True
             return model
@@ -181,31 +183,168 @@ def _truth(env) -> dict:
     return {"bodies": bodies, "joints": joints}
 
 
-def _free_object_specs(env) -> list[dict]:
-    """Two simple free objects placed on a counter for the C5 interaction test."""
+def _body_geoms(model, body_id: int) -> list[int]:
+    """Geom ids belonging to ``body_id`` or any of its descendants."""
+    parents = model.body_parentid
+    bodies = set()
+    for other in range(model.nbody):
+        node = other
+        while node != 0 and node != body_id:
+            node = int(parents[node])
+        if node == body_id:
+            bodies.add(other)
+    return [g for g in range(model.ngeom) if int(model.geom_bodyid[g]) in bodies]
+
+
+def _geom_world_aabb(model, data, geom_id: int):
+    """World-frame AABB of one geom (8 transformed local AABB corners)."""
+    import numpy as np
+
+    aabb = np.asarray(model.geom_aabb[geom_id], dtype=float)
+    lo, hi = aabb[:3], aabb[3:]
+    corners = np.asarray([[x, y, z] for x in (lo[0], hi[0])
+                          for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    rotation = np.asarray(data.geom_xmat[geom_id], dtype=float).reshape(3, 3)
+    world = corners @ rotation.T + np.asarray(data.geom_xpos[geom_id], dtype=float)
+    return world.min(axis=0), world.max(axis=0)
+
+
+def _counter_top(env, lookat=None):
+    """Best flat top surface at counter height: (x, y, top_z, footprint).
+
+    Surfaces nearer the camera look-at point are preferred: a wall counter far
+    from the orbit centre is often occluded by cabinets, which makes the
+    injected free objects invisible.
+    """
+    import math
+
     import mujoco
     import numpy as np
 
     model = env.sim.model._model
     data = env.sim.data._data
     mujoco.mj_forward(model, data)
-    counter = None
-    for body_id in range(model.nbody):
+    best = None
+    for geom_id in range(model.ngeom):
+        body_id = int(model.geom_bodyid[geom_id])
         name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id) or ""
         if name.startswith(("robot", "mobilebase", "gripper", "manipulator")):
             continue
-        if "counter" in name or "island" in name:
-            counter = np.asarray(data.xpos[body_id], dtype=float)
-            break
-    if counter is None:
-        counter = np.asarray([0.0, 0.0, 0.0])
-    x, y, _ = counter
+        lo, hi = _geom_world_aabb(model, data, geom_id)
+        height = hi[2] - lo[2]
+        z_center = (hi[2] + lo[2]) / 2.0
+        # A counter top is a wide, flat surface around 0.5-1.5 m; this rejects
+        # hanging cabinets and tall bodies that merely have a matching name.
+        if not (0.5 <= z_center <= 1.5) or height > 0.30:
+            continue
+        footprint = (hi[0] - lo[0]) * (hi[1] - lo[1])
+        if footprint < 0.05:
+            continue
+        score = footprint * (1.5 if ("counter" in name or "island" in name) else 1.0)
+        if lookat is not None:
+            center = ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0)
+            distance = math.dist((float(center[0]), float(center[1])),
+                                 (float(lookat[0]), float(lookat[1])))
+            score = score / (1.0 + distance)
+        if best is None or score > best[0]:
+            best = (score, lo, hi, name)
+    if best is None:
+        return 0.0, 0.0, 0.96, (0.4, 0.4), None
+    _, lo, hi, name = best
+    center = (lo + hi) / 2.0
+    return (float(center[0]), float(center[1]), float(hi[2]),
+            (float(hi[0] - lo[0]), float(hi[1] - lo[1])), name)
+
+
+def _counter_candidates(env, lookat=None, limit: int = 8) -> list[tuple]:
+    """Ranked flat counter-height surfaces, best first."""
+    import math
+
+    import mujoco
+    import numpy as np
+
+    model = env.sim.model._model
+    data = env.sim.data._data
+    mujoco.mj_forward(model, data)
+    ranked = []
+    for geom_id in range(model.ngeom):
+        body_id = int(model.geom_bodyid[geom_id])
+        name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id) or ""
+        if name.startswith(("robot", "mobilebase", "gripper", "manipulator")):
+            continue
+        lo, hi = _geom_world_aabb(model, data, geom_id)
+        height = hi[2] - lo[2]
+        z_center = (hi[2] + lo[2]) / 2.0
+        if not (0.5 <= z_center <= 1.5) or height > 0.30:
+            continue
+        footprint = (hi[0] - lo[0]) * (hi[1] - lo[1])
+        if footprint < 0.05:
+            continue
+        score = footprint * (1.5 if ("counter" in name or "island" in name) else 1.0)
+        center = ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0)
+        if lookat is not None:
+            distance = math.dist((float(center[0]), float(center[1])),
+                                 (float(lookat[0]), float(lookat[1])))
+            score = score / (1.0 + distance)
+        ranked.append((score, float(center[0]), float(center[1]), float(hi[2]),
+                       float(hi[0] - lo[0]), float(hi[1] - lo[1]), name))
+    ranked.sort(reverse=True)
+    return ranked[:limit]
+
+
+def _free_object_specs_on(candidate) -> list[dict]:
+    _, x, y, top, width, depth, _ = candidate
+    # 0.4 m apart along the counter's longer horizontal axis, clamped inward.
+    if width >= depth:
+        half = min(0.20, max(0.10, width / 2.0 - 0.08))
+        first = [x - half, y]
+        second = [x + half, y]
+    else:
+        half = min(0.20, max(0.10, depth / 2.0 - 0.08))
+        first = [x, y - half]
+        second = [x, y + half]
     return [
         {"name": "p3_free_box", "type": "box", "size": [0.04, 0.04, 0.06],
-         "pos": [float(x + 0.20), float(y), 0.96]},
+         "pos": [first[0], first[1], top + 0.06 + 0.002],
+         "rgba": "0 1 0 1", "color": "green"},
         {"name": "p3_free_cylinder", "type": "cylinder", "size": [0.035, 0.075],
-         "pos": [float(x - 0.20), float(y), 0.98]},
+         "pos": [second[0], second[1], top + 0.075 + 0.002],
+         "rgba": "0 0 1 1", "color": "blue"},
     ]
+
+
+def _free_object_specs(env, lookat=None) -> list[dict]:
+    """Two high-contrast free objects resting on the best counter top."""
+    candidates = _counter_candidates(env, lookat)
+    if not candidates:
+        return _free_object_specs_on((0, 0.0, 0.0, 0.96, 0.4, 0.4, None))
+    return _free_object_specs_on(candidates[0])
+
+
+def _color_pixels(image, color: str) -> int:
+    """Pixels of small components in the pure green/blue free-object colour.
+
+    Large same-colour regions (blue floor tiles, green walls) are scenery, not
+    the injected object; the gate counts only components up to 5000 px.
+    """
+    import numpy as np
+    from scipy import ndimage
+
+    rgb = np.asarray(image, dtype=np.float32)
+    if rgb.max() > 1.5:
+        rgb = rgb / 255.0
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    if color == "green":
+        mask = (g > 0.20) & (g > 1.4 * r) & (g > 1.4 * b)
+    else:
+        mask = (b > 0.20) & (b > 1.4 * r) & (b > 1.4 * g)
+    labels, count = ndimage.label(mask)
+    total = 0
+    for label in range(1, count + 1):
+        area = int((labels == label).sum())
+        if 30 <= area <= 5000:
+            total += area
+    return total
 
 
 def _scene_bounds(env) -> tuple[list[float], float]:
@@ -247,32 +386,85 @@ def render_scene(layout: int, style: int, out_root: Path, seed: int = 0) -> dict
     probe = _build_env(layout, style, seed, camera_specs=[],
                        render_camera="robot0_agentview_center")
     lookat, room_radius = _scene_bounds(probe)
-    free_specs = _free_object_specs(probe)
     print(f"[scenes] layout {layout} lookat={lookat} room_radius={room_radius:.2f}",
           flush=True)
-    env = _build_env(layout, style, seed,
-                     camera_specs=_camera_specs(lookat, room_radius),
-                     free_specs=free_specs)
-    model = env.sim.model._model
-    data = env.sim.data._data
     scene_id = f"robocasa_layout{layout:02d}_style{style:02d}"
     scene_dir = out_root / scene_id
     rgb_dir = scene_dir / "rgb"
     rgb_dir.mkdir(parents=True, exist_ok=True)
+    camera_specs = _camera_specs(lookat, room_radius)
+    candidates = _counter_candidates(probe, lookat)
+    if not candidates:
+        raise RuntimeError(f"no counter-height surface found for {scene_id}")
 
-    # The default offscreen framebuffer is 640x480; enlarge it for 512x512.
-    model.vis.global_.offwidth = max(int(model.vis.global_.offwidth), RESOLUTION)
-    model.vis.global_.offheight = max(int(model.vis.global_.offheight), RESOLUTION)
-    renderer = mujoco.Renderer(model, height=RESOLUTION, width=RESOLUTION)
-    views = []
-    for spec in _camera_specs(lookat, room_radius):
-        renderer.update_scene(data, camera=spec["name"])
-        image = renderer.render()
-        # mujoco.Renderer returns a top-left origin image in current versions.
-        Image.fromarray(np.asarray(image, dtype=np.uint8)).save(
-            rgb_dir / f"{spec['name']}.png")
-        views.append(_camera_matrices(model, spec))
-    renderer.close()
+    # Try counter surfaces best-first until the visibility gate passes.  A wall
+    # counter occluded by cabinets cannot provide a measurable free object.
+    last_error = None
+    env = None
+    free_specs: list[dict] = []
+    views: list[dict] = []
+    free_report: list[dict] = []
+    for candidate in candidates:
+        free_specs = _free_object_specs_on(candidate)
+        surface = candidate[6]
+        env = _build_env(layout, style, seed, camera_specs=camera_specs,
+                         free_specs=free_specs)
+        model = env.sim.model._model
+        data = env.sim.data._data
+        model.vis.global_.offwidth = max(int(model.vis.global_.offwidth), RESOLUTION)
+        model.vis.global_.offheight = max(int(model.vis.global_.offheight), RESOLUTION)
+        renderer = mujoco.Renderer(model, height=RESOLUTION, width=RESOLUTION)
+        views = []
+        for spec in camera_specs:
+            renderer.update_scene(data, camera=spec["name"])
+            image = renderer.render()
+            # mujoco.Renderer returns a top-left origin image in current versions.
+            Image.fromarray(np.asarray(image, dtype=np.uint8)).save(
+                rgb_dir / f"{spec['name']}.png")
+            views.append(_camera_matrices(model, spec))
+        renderer.close()
+
+        # Visibility gate: a free object that is not rendered is not
+        # measurable.  Every injected object must show its colour in at least
+        # 3 views with more than 200 pixels.
+        free_report = []
+        visible_ok = True
+        for spec in free_specs:
+            counts = {}
+            for view in views:
+                path = rgb_dir / f"{view['name']}.png"
+                with Image.open(path) as image:
+                    counts[view["name"]] = _color_pixels(image, spec["color"])
+            visible = sum(1 for value in counts.values() if value > 200)
+            free_report.append({"name": spec["name"], "type": spec["type"],
+                                "pos": spec["pos"], "size": spec["size"],
+                                "color": spec["color"], "rgba": spec["rgba"],
+                                "surface": surface,
+                                "views_over_200px": visible, "pixels": counts})
+            if visible < 3:
+                visible_ok = False
+                last_error = (f"free object {spec['name']} is not visible on "
+                              f"{surface}: colour {spec['color']} exceeds "
+                              f"200 px in only {visible} views "
+                              f"(counts={sorted(counts.items())})")
+                break
+        if visible_ok:
+            print(f"[scenes] {scene_id} free objects on {surface}", flush=True)
+            break
+        print(f"[scenes] {scene_id} candidate {surface} rejected: "
+              f"{last_error}", flush=True)
+    else:
+        raise RuntimeError(last_error or "no counter candidate passed")
+
+    import math
+
+    separation = float(math.dist(free_specs[0]["pos"], free_specs[1]["pos"]))
+    if abs(separation - 0.40) > 0.02:
+        raise RuntimeError(f"free objects are {separation:.3f} m apart, not 0.40 m")
+    (scene_dir / "free_objects.json").write_text(
+        json.dumps({"scene_id": scene_id, "separation_m": separation,
+                    "free_objects": free_report}, indent=2) + "\n",
+        encoding="utf-8")
 
     cameras = {"resolution": [RESOLUTION, RESOLUTION], "views": views}
     (scene_dir / "cameras.json").write_text(

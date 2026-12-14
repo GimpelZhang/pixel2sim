@@ -37,6 +37,20 @@ def _json_read(path: Path) -> dict[str, Any]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+def _object_category(object_dir: Path) -> str | None:
+    """Planner category for size caps; falls back to the object id."""
+    path = Path(object_dir) / "object.json"
+    if path.exists():
+        try:
+            data = _json_read(path)
+        except ValueError:
+            data = {}
+        category = data.get("category_name") or data.get("category")
+        if category:
+            return str(category)
+    return Path(object_dir).name
+
+
 class RealBackend:
     """Deterministic Phase 1/2 pipeline behind the Agent tool surface."""
 
@@ -462,16 +476,125 @@ class RealBackend:
         if not points:
             raise BackendError("no usable depth points for the region measurement")
         all_points = np.concatenate(points, axis=0)
-        lo = np.percentile(all_points, 2, axis=0)
-        hi = np.percentile(all_points, 98, axis=0)
-        bbox = {"min": lo.tolist(), "max": hi.tolist(),
-                "size": (hi - lo).tolist(), "center": ((lo + hi) / 2.0).tolist()}
+        from p2s.measurement.regions import (cluster_box,
+                                             cluster_region_points,
+                                             order_clusters)
+        from p2s.measurement.size_caps import check_size
+
+        clusters = cluster_region_points(all_points)
+        if not clusters:
+            raise BackendError("no 3D component in the region depth points")
+        ordered = order_clusters(clusters, cameras, cameras.get("resolution"))
+        category = _object_category(object_dir)
+        bbox = None
+        cap_reason = None
+        for cluster in ordered:
+            candidate = cluster_box(cluster)
+            check = check_size(category, candidate["size"])
+            if check["ok"]:
+                bbox = candidate
+                break
+            cap_reason = check["reason"]
+        if bbox is None:
+            raise BackendError(
+                f"depth-region box rejected by size cap: {cap_reason}")
         facts = make_facts(str(object_dir.name), bbox=bbox,
                            source={"kind": source_kind,
-                                   "method": "depth_region_box"},
+                                   "method": "depth_region_cluster"},
                            views=views_used,
                            notes=["fixture fallback: no reliable SAM3 instance mask",
-                                  "near-surface percentile 80, box percentile 2/98"])
+                                  "near-surface percentile 80",
+                                  f"3D components={len(clusters)}, "
+                                  "chosen by crop-centre distance",
+                                  "box percentile 2/98 within the component",
+                                  f"category={category!r}"])
+        write_facts(object_dir / "facts.json", facts)
+        return facts
+
+    def measure_free_object(self, object_dir: str | Path,
+                            evidence_dir: str | Path, *,
+                            color: tuple[float, float, float],
+                            source_kind: str = "inferred") -> dict[str, Any]:
+        """Colour-seeded measurement for the two synthetic free objects.
+
+        SAM 3 returns no usable instance mask for the small counter objects.
+        Their render colour is a fixed prior; colour masks restricted to small
+        components are associated across views and carved on the normal path.
+        A single-view fallback is used when fewer than two views agree.
+        """
+        from p2s.measurement.carving import _view_lookup, carve_bbox
+        from p2s.measurement.color_seed import (MAX_FREE_EXTENT_M,
+                                                color_seed_masks,
+                                                load_view_images)
+
+        object_dir = Path(object_dir)
+        evidence_dir = Path(evidence_dir)
+        cameras_path = object_dir / "cameras.json"
+        if not cameras_path.exists():
+            cameras_path = evidence_dir / "cameras.json"
+        if not cameras_path.exists():
+            raise BackendError("cameras.json missing; cannot measure the free object")
+        cameras = _json_read(cameras_path)
+        depth_dir = evidence_dir / "depth"
+        if not any(depth_dir.glob("*.npy")):
+            self._depth(object_dir, evidence_dir, cameras)
+        depths = {p.stem: np.load(p).astype(np.float32)
+                  for p in sorted(depth_dir.glob("*.npy"))}
+        if not depths:
+            raise BackendError("no depth available for the free-object measurement")
+        valid = {name: np.isfinite(depth) & (depth > 0.1)
+                 for name, depth in depths.items()}
+        try:
+            from p2s.perception.align import align_scales
+
+            alignment = align_scales(depths, cameras["views"], valid)
+            scales = alignment.get("scales") or {}
+            depths = {name: (depth * float(scales.get(name, 1.0))).astype(np.float32)
+                      for name, depth in depths.items()}
+        except Exception as exc:
+            print(f"[measure_free_object] scale alignment skipped: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
+        images = load_view_images(object_dir, set(depths))
+        lookup = _view_lookup(cameras)
+        masks = color_seed_masks(images, depths, lookup, color)
+        if not masks or sum(int(mask.sum()) for mask in masks.values()) < 50:
+            raise BackendError("colour seed produced too few pixels")
+        from p2s.measurement.association import associate_measure
+
+        association = associate_measure(masks, depths, cameras)
+        method = "color_seed_association"
+        if association.get("trusted"):
+            carved = dict(association["carving"])
+            carved["association"] = {
+                "reference_view": association["reference_view"],
+                "trusted_views": association["trusted_views"],
+                "untrusted_views": association["untrusted_views"],
+            }
+        else:
+            # Deterministic single-view fallback: the colour component with the
+            # most support in the view that sees the object best.
+            name = max(masks, key=lambda key: int(masks[key].sum()))
+            carved = carve_bbox({name: masks[name]}, depths, cameras)
+            carved["association"] = {
+                "reference_view": name,
+                "trusted_views": [name],
+                "untrusted_views": sorted(set(depths) - {name}),
+                "fallback": "single_view",
+            }
+            method = "color_seed_single_view"
+        bbox = carved["bbox"]
+        extent = max(float(v) for v in bbox["size"])
+        if not (0.005 <= extent <= MAX_FREE_EXTENT_M):
+            raise BackendError(
+                f"colour-seeded free-object box implausible: extent={extent:.3f} m")
+        facts = make_facts(
+            str(object_dir.name), bbox=bbox,
+            source={"kind": source_kind, "method": method},
+            views=carved.get("views_used") or sorted(masks),
+            notes=[f"colour seed RGB={tuple(round(float(v), 3) for v in color)}",
+                   f"views with colour mask={len(masks)}",
+                   f"association={carved['association']}"],
+            extra={"carving": carved})
         write_facts(object_dir / "facts.json", facts)
         return facts
 

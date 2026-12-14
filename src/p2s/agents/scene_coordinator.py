@@ -358,17 +358,55 @@ class SceneCoordinator:
         If the author produced no program at all, a measured box is written so
         the scene inventory stays complete.
         """
+        backend = self.backend
+        if backend is None or not hasattr(backend, "measure_region"):
+            try:
+                from p2s.mcp_server.backend import RealBackend
+
+                backend = RealBackend()
+            except Exception:
+                backend = None
+        free_entry = self._free_plan_entry(object_dir.name)
+        if free_entry is not None and backend is not None:
+            # The two synthetic free objects have no usable SAM 3 mask.  Their
+            # render colour is a fixed prior; measure with the colour-seeded
+            # fallback and rebuild the primitive at the measured centre.
+            measured = not self._needs_free_remeasure(object_dir)
+            if not measured:
+                try:
+                    from p2s.measurement.color_seed import free_object_color
+
+                    color = free_object_color(free_entry.get("category"),
+                                              object_dir.name)
+                    if color is not None and hasattr(backend,
+                                                     "measure_free_object"):
+                        backend.measure_free_object(
+                            object_dir, object_dir / "evidence", color=color)
+                        measured = not self._needs_free_remeasure(object_dir)
+                        print(f"[coordinator] colour-seeded free object "
+                              f"{object_dir.name}", flush=True)
+                except Exception as exc:
+                    print(f"[coordinator] colour-seeded free-object measurement "
+                          f"failed for {object_dir.name}: "
+                          f"{type(exc).__name__}: {exc}", flush=True)
+            if measured and not self._free_object_rebuilt(object_dir):
+                # Facts were measured on a previous pass; rebuild the primitive
+                # and pose so the scene does not keep stale giant geometry.
+                self._rebuild_free_object(object_dir, free_entry.get("category"))
+                print(f"[coordinator] rebuilt free object {object_dir.name} "
+                      f"from its measured box", flush=True)
+            if not measured:
+                # A coarse depth-region box for a free object is not a usable
+                # measurement; leave it out rather than integrate a huge box.
+                print(f"[coordinator] free object {object_dir.name} has no "
+                      f"reliable measurement; left out of the scene", flush=True)
+                object_xml = object_dir / "object.xml"
+                if object_xml.exists():
+                    object_xml.rename(object_dir / "object.xml.unresolved")
+                return
         if not (object_dir / "facts.json").exists():
             # Fixture-specific fallback: measure a metric box from depth in the
             # cropped views (plan region) when SAM 3 did not produce facts.
-            backend = self.backend
-            if backend is None or not hasattr(backend, "measure_region"):
-                try:
-                    from p2s.mcp_server.backend import RealBackend
-
-                    backend = RealBackend()
-                except Exception:
-                    backend = None
             if backend is not None:
                 try:
                     backend.measure_region(object_dir, object_dir / "evidence",
@@ -483,6 +521,100 @@ class SceneCoordinator:
         except Exception as exc:
             print(f"[coordinator] host fit_pose failed for {object_dir.name}: "
                   f"{type(exc).__name__}: {exc}", flush=True)
+
+    def _free_plan_entry(self, object_id: str) -> dict[str, Any] | None:
+        """Return the plan entry when ``object_id`` is a free-standing object."""
+        plan_path = self.run_dir / "scene" / "plan.json"
+        if not plan_path.exists():
+            return None
+        try:
+            plan = json.loads(plan_path.read_text(encoding="utf-8")) or {}
+        except ValueError:
+            return None
+        declared: set[str] = set()
+        meta_path = self.run_dir / "scene" / "free_objects.json"
+        if meta_path.exists():
+            try:
+                declared = set((json.loads(meta_path.read_text(encoding="utf-8"))
+                                or {}).get("free_objects") or [])
+            except ValueError:
+                declared = set()
+        for entry in plan.get("objects") or []:
+            object_id_in_plan = str(entry.get("object_id") or "")
+            if object_id_in_plan != object_id:
+                continue
+            if (entry.get("free") or object_id.startswith("p3_free")
+                    or object_id in declared):
+                return entry
+            return None
+        return None
+
+    @staticmethod
+    def _free_object_rebuilt(object_dir: Path) -> bool:
+        fit_path = object_dir / "fit.json"
+        if not fit_path.exists():
+            return False
+        try:
+            fit = json.loads(fit_path.read_text(encoding="utf-8")) or {}
+        except ValueError:
+            return False
+        return fit.get("source") == "colour_seed_bbox_centre"
+
+    @staticmethod
+    def _needs_free_remeasure(object_dir: Path) -> bool:
+        """True when a free object only has the coarse depth-region fallback."""
+        facts_path = object_dir / "facts.json"
+        if not facts_path.exists():
+            return True
+        try:
+            facts = json.loads(facts_path.read_text(encoding="utf-8")) or {}
+        except ValueError:
+            return True
+        method = (facts.get("source") or {}).get("method")
+        return method in (None, "depth_region_box")
+
+    def _rebuild_free_object(self, object_dir: Path,
+                             category: str | None) -> None:
+        """Replace a free object's program with a local-frame measured primitive."""
+        facts = json.loads((object_dir / "facts.json").read_text(encoding="utf-8"))
+        bbox = facts.get("bbox") or {}
+        size = bbox.get("size")
+        center = bbox.get("center")
+        if not size or not center:
+            lo, hi = bbox.get("min"), bbox.get("max")
+            if not lo or not hi:
+                return
+            size = [float(b) - float(a) for a, b in zip(lo, hi)]
+            center = [(float(a) + float(b)) / 2.0 for a, b in zip(lo, hi)]
+        sx, sy, sz = (max(0.005, float(v)) for v in size)
+        cx, cy, cz = (float(v) for v in center)
+        text = f"{category or ''} {object_dir.name}".lower()
+        if any(word in text for word in ("cylinder", "pot", "cup", "can")):
+            radius = max(sx, sy) / 2.0
+            source = (
+                'from p2s.dsl import Program\n\n'
+                f'p = Program("{object_dir.name}")\n'
+                f'p.link("body").cylinder(radius={radius:.6g}, height={sz:.6g}, '
+                f'center=(0, 0, {sz / 2.0:.6g}))\n'
+                'p.build()\n')
+        else:
+            source = (
+                'from p2s.dsl import Program\n\n'
+                f'p = Program("{object_dir.name}")\n'
+                f'p.link("body").box(size=({sx:.6g}, {sy:.6g}, {sz:.6g}), '
+                f'center=(0, 0, {sz / 2.0:.6g}))\n'
+                'p.build()\n')
+        (object_dir / "program.py").write_text(source, encoding="utf-8")
+        # The measured bbox centre is the object centre; the local primitive is
+        # centred at (0, 0, sz/2), so the pose carries the base offset.
+        pose = {"xyz": [cx, cy, cz - sz / 2.0], "rpy": [0.0, 0.0, 0.0]}
+        (object_dir / "fit.json").write_text(
+            json.dumps({"pose": pose, "source": "colour_seed_bbox_centre"},
+                       indent=2) + "\n", encoding="utf-8")
+        for stale in ("object.xml", "spec.json", "report.json"):
+            path = object_dir / stale
+            if path.exists():
+                path.unlink()
 
     @staticmethod
     def _write_fallback_program(object_dir: Path, force: bool = False) -> None:

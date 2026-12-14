@@ -24,12 +24,33 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-dir", required=True)
     parser.add_argument("--scene-dir", required=True)
+    parser.add_argument("--remeasure-fallback", action="store_true",
+                        help="drop stale depth-region facts so they are "
+                             "re-measured with the local-cluster fallback")
     args = parser.parse_args(argv)
 
     from p2s.agents.scene_coordinator import SceneCoordinator
     from p2s.scene.assembly import export_scene
 
     run_dir = Path(args.run_dir)
+    if args.remeasure_fallback:
+        stale = ("facts.json", "fit.json", "program.py", "spec.json",
+                 "object.xml", "report.json")
+        for obj in sorted((run_dir / "objects").iterdir()):
+            facts_path = obj / "facts.json"
+            if not obj.is_dir() or not facts_path.exists():
+                continue
+            try:
+                facts = json.loads(facts_path.read_text(encoding="utf-8")) or {}
+            except ValueError:
+                continue
+            if (facts.get("source") or {}).get("method") != "depth_region_box":
+                continue
+            print(f"[offline] re-measuring stale fallback {obj.name}", flush=True)
+            for name in stale:
+                path = obj / name
+                if path.exists():
+                    path.unlink()
     coordinator = SceneCoordinator(run_dir, Path(args.scene_dir),
                                    client=_Dummy(), max_rounds=1)
     for obj in sorted((run_dir / "objects").iterdir()):
