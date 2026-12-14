@@ -55,13 +55,16 @@ summary.json                    # 协调器汇总（调用数、轮次、场景�
    分层条件「刚体 ≥3」不可满足，已记录为数据集限制。
 5. **场景是 fixture 为主**：RoboCasa 默认 Kitchen 无自由小件；本阶段显式生成了
    2 个（box/cylinder）用于交互测试。其余静态结构按论文 A.2.1 的测量方式压缩。
-6. **C5 覆盖率（Phase 4 首要项）**：5 组场景最终 1/5 通过（layout02 重建 7 个
-   实体、P-Pen 0.0%、交互 True）；layout04/05/07/09 无可集成物体。象限计划器
-   （图像带网格、每物体一个象限 + 实例级提示）在 layout02 有效，但跨风格场景的
-   提示/区域未测得 masks/facts。下一步：多视角实例关联、计划器区域在全部 16 视角
-   的投影、或 fixture 专用解析器。
-6. **模型行为不确定性**：同一提示下工具序列会变化；回执落盘但不设复现门槛。
-7. **RoboCasa 环境**：独立 venv（`/mnt/E/venvs/robocasa`，mujoco 3.3.1），
+6. **C5 最终状态**：5/5 通过（收紧口径：P-Pen <3% 且 checked>0 且最大穿透
+   ≤5 cm；每场景 6–9 实体、2 个自由件、交互全过）。最终 scene.xml 在
+   `runs_p3/p8_scene_relax`（layout02）、`p8_scenes_relax4`（04/05）、
+   `p8_scenes_relax79`（07/09）；证据与豁免见 `docs/phase3/c5_exemptions.md`。
+   已知限制：fixture 局部簇回退可能测成 5–30 cm 的小盒，尺寸保真度有限。
+7. **家具未锚定**：所有实体以 free body 集成，交互测试的 5 N 推力覆盖全部实体；
+   建议 Phase 4 评估 anchored 导出（固定家具用 static/weld/equality），把推拉
+   测试限定到可动件并补测锚定后的稳态。
+8. **模型行为不确定性**：同一提示下工具序列会变化；回执落盘但不设复现门槛。
+9. **RoboCasa 环境**：独立 venv（`/mnt/E/venvs/robocasa`，mujoco 3.3.1），
    与 p2s 容器环境（mujoco 4.1）隔离；场景渲染脚本在 `tools/phase3_render_scenes.py`。
 
 ## 5. 候选改进（Phase 4）
@@ -71,6 +74,8 @@ summary.json                    # 协调器汇总（调用数、轮次、场景�
   自动问题归因。
 - 场景侧：实现论文 A.2.1 的「同款成排」共享程序与台面/盒体的批量测量，
   降低每场景实体数。
+- 场景侧：anchored 导出与锚定后稳态评估；fixture 局部簇回退加尺寸下限/形状先验，
+  避免把柜体测成 5–30 cm 小盒。
 - 感知：SAM-HQ 精修（Phase 2 可选路线）与细长件掩码改进。
 - 拟合：按程序类型选择配置（conv2）、多候选 CEM + Adam（Phase 2 交接）。
 
