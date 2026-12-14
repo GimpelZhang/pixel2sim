@@ -94,7 +94,7 @@ def build_plan(scene_id: str, census: dict, truth: dict) -> dict:
         objects.append({"object_id": object_id, "category": category,
                         "segmentation_prompt": prompt, "region": None,
                         "dependencies": [], "measure_mode": "perceived",
-                        "expected_joints": 0})
+                        "free": True, "expected_joints": 0})
     return {"scene_id": scene_id, "source": "p2s_design_10_entity_protocol",
             "objects": objects}
 

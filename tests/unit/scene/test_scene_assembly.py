@@ -88,6 +88,45 @@ def test_scene_scan_tolerance_excludes_millimetre_overlap(tmp_path):
     assert scan["penetrating_pairs"] == 0
 
 
+def test_scene_scan_checks_free_object_pairs(tmp_path):
+    _object(tmp_path, "alpha", x=0.0)
+    _object(tmp_path, "beta", x=0.05)  # 5 cm overlap
+    result = integrate(tmp_path)
+    scan = scene_scan(result["scene_xml"], exempt_objects={
+        frozenset({"alpha", "beta"})}, free_objects={"beta"})
+    assert scan["total_pairs"] == 1
+    assert scan["exempt_pairs"] == 0
+    assert scan["checked_pairs"] == 1
+    assert scan["penetrating_pairs"] == 1
+    assert scan["ppen_percent"] == 100.0
+
+
+def test_export_scene_never_exempts_free_object_pairs(tmp_path):
+    _object(tmp_path, "alpha", x=0.0)
+    _object(tmp_path, "beta", x=0.05)  # 5 cm overlap
+    (tmp_path / "scene").mkdir()
+    (tmp_path / "scene" / "free_objects.json").write_text(
+        json.dumps({"free_objects": ["beta"]}), encoding="utf-8")
+    report = export_scene(tmp_path)
+    assert report["scan"]["exempt_pairs"] == 0
+    assert report["scan"]["penetrating_pairs"] == 1
+
+
+def test_export_scene_exempts_fixture_pairs(tmp_path):
+    _object(tmp_path, "alpha", x=0.0)
+    _object(tmp_path, "beta", x=0.05)  # 5 cm overlap
+    (tmp_path / "scene").mkdir()
+    (tmp_path / "scene" / "free_objects.json").write_text(
+        json.dumps({"free_objects": []}), encoding="utf-8")
+    report = export_scene(tmp_path)
+    assert report["scan"]["exempt_pairs"] == 1
+    assert report["scan"]["penetrating_pairs"] == 0
+    assert report["scan"]["exempt_by_reason"] == {
+        "cross_object_fixture_contact_exempt": 1}
+    assert report["scan"]["ppen_percent_no_exempt"] == 100.0
+    assert report["scan"]["max_penetration_all_m"] < 0.0
+
+
 def test_export_scene_writes_report(tmp_path):
     _object(tmp_path, "alpha", x=0.0, freejoint=False)
     _object(tmp_path, "beta", x=0.2, freejoint=False)

@@ -55,7 +55,8 @@ def _local_radius(model: mujoco.MjModel, geom_id: int) -> float:
 
 def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
                distmax: float = 0.02,
-               exempt_objects: set[frozenset[str]] | None = None) -> dict[str, Any]:
+               exempt_objects: set[frozenset[str]] | None = None,
+               free_objects: set[str] | None = None) -> dict[str, Any]:
     threshold = _gates(gates)
     model = mujoco.MjModel.from_xml_path(str(scene_xml))
     data = mujoco.MjData(model)
@@ -63,16 +64,33 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
     groups = _collision_geoms_by_body(model)
     names = sorted(groups)
     if len(names) < 2:
-        return {"ppen_percent": 0.0, "penetrating_pairs": 0, "total_pairs": 0,
+        return {"ppen_percent": 0.0, "ppen_percent_checked": 0.0,
+                "ppen_percent_no_exempt": 0.0, "penetrating_pairs": 0,
+                "penetrating_pairs_no_exempt": 0, "total_pairs": 0,
+                "checked_pairs": 0, "exempt_pairs": 0,
+                "exempt_by_reason": {}, "exempt_list": [],
+                "max_penetration_m": 0.0, "max_penetration_all_m": 0.0,
+                "tol_m": threshold["penetration_tol_m"],
                 "details": [], "gates": threshold, "bodies": names}
 
     centres = np.asarray(data.geom_xpos, dtype=float)
     radii = np.asarray([_local_radius(model, g) for g in range(model.ngeom)], dtype=float)
     details: list[dict[str, Any]] = []
+    exempt_list: list[dict[str, Any]] = []
+    exempt_by_reason: dict[str, int] = {}
     exempt = exempt_objects or set()
+    if free_objects is None:
+        free = {name.split("__", 1)[0] for name in names
+                if name.startswith("p3_free")}
+    else:
+        free = set(free_objects)
+    tol = threshold["penetration_tol_m"]
     total = 0
     penetrating = 0
     exempt_hits = 0
+    exempt_penetrating = 0
+    max_penetration = 0.0
+    max_penetration_all = 0.0
     for i, name_a in enumerate(names):
         for name_b in names[i + 1:]:
             total += 1
@@ -82,12 +100,12 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
             # single-object gate and are exempt at the scene level.
             object_a = name_a.split("__", 1)[0]
             object_b = name_b.split("__", 1)[0]
-            if object_a == object_b and not object_a.startswith("p3_free"):
-                exempt_hits += 1
-                continue
-            if frozenset({object_a, object_b}) in exempt:
-                exempt_hits += 1
-                continue
+            reason = None
+            if object_a == object_b and object_a not in free:
+                reason = "intra_object_designed_fit"
+            elif (frozenset({object_a, object_b}) in exempt
+                  and object_a not in free and object_b not in free):
+                reason = "cross_object_fixture_contact_exempt"
             best = None
             best_pair = None
             for ga in groups[name_a]:
@@ -109,23 +127,55 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
                     if best is None or distance < best:
                         best = distance
                         best_pair = (ga, gb)
-            if best is not None and best < -threshold["penetration_tol_m"]:
+            # Exempt pairs are still measured so the report can carry a no-
+            # exemption P-Pen as a control number; they never count as checked.
+            if reason is not None:
+                exempt_hits += 1
+                exempt_by_reason[reason] = exempt_by_reason.get(reason, 0) + 1
+                penetrating_exempt = best is not None and best < -tol
+                if penetrating_exempt:
+                    exempt_penetrating += 1
+                    max_penetration_all = min(max_penetration_all, best)
+                exempt_list.append({
+                    "body_a": name_a, "body_b": name_b,
+                    "objects": [object_a, object_b],
+                    "distance_m": round(best, 6) if best is not None else None,
+                    "penetrating": penetrating_exempt,
+                    "reason": reason,
+                })
+                continue
+            if best is not None and best < -tol:
                 penetrating += 1
+                max_penetration = min(max_penetration, best)
+                max_penetration_all = min(max_penetration_all, best)
                 details.append({
                     "body_a": name_a, "body_b": name_b,
                     "distance_m": round(best, 6),
                     "geom_a": best_pair[0], "geom_b": best_pair[1],
                 })
-    percent = (100.0 * penetrating / total) if total else 0.0
+    checked = total - exempt_hits
+    def _percent(numerator: int, denominator: int) -> float:
+        return round(100.0 * numerator / denominator, 4) if denominator else 0.0
+
     return {
-        "ppen_percent": round(percent, 4),
+        "ppen_percent": _percent(penetrating, total),
+        "ppen_percent_checked": _percent(penetrating, checked),
+        "ppen_percent_no_exempt": _percent(penetrating + exempt_penetrating, total),
         "ppen_max_percent": threshold["ppen_max_percent"],
         "penetrating_pairs": penetrating,
+        "penetrating_pairs_no_exempt": penetrating + exempt_penetrating,
         "total_pairs": total,
-        "tol_m": threshold["penetration_tol_m"],
+        "checked_pairs": checked,
+        "exempt_pairs": exempt_hits,
+        "exempt_by_reason": dict(sorted(exempt_by_reason.items())),
+        "exempt_list": sorted(exempt_list,
+                              key=lambda d: (d["reason"], d["objects"],
+                                             d["body_a"], d["body_b"]))[:400],
+        "max_penetration_m": round(max_penetration, 6),
+        "max_penetration_all_m": round(max_penetration_all, 6),
+        "tol_m": tol,
         "details": sorted(details, key=lambda d: d["distance_m"])[:200],
         "bodies": names,
-        "exempt_pairs": exempt_hits,
         "source": {"kind": "observed", "method": "mj_geomDistance_all_link_pairs"},
     }
 

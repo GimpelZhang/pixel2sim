@@ -158,44 +158,42 @@ def integrate(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
             "contact_fragments": merged["contact"]}
 
 
-def _nested_exemptions(run_dir: Path, included: list[str]) -> set[frozenset[str]]:
-    """Object pairs whose measured boxes nest are designed insets."""
-    import math
+def _fixture_exemptions(included: list[str],
+                        free_objects: set[str]) -> set[frozenset[str]]:
+    """Fixture-fixture pairs whose contact_exempt covers designed assembly.
 
-    boxes: dict[str, dict[str, Any]] = {}
-    for object_id in included:
-        path = run_dir / "objects" / object_id / "facts.json"
-        if not path.exists():
-            continue
-        try:
-            bbox = (json.loads(path.read_text(encoding="utf-8")) or {}).get("bbox") or {}
-        except ValueError:
-            continue
-        lo, hi = bbox.get("min"), bbox.get("max")
-        if lo and hi:
-            boxes[object_id] = {"min": lo, "max": hi}
+    Reconstructed fixture boxes cannot represent designed assembly fits
+    (counter on cabinets, oven in a cabinet cavity, side panels).  Pairs that
+    involve a free-standing object are never exempt: those are exactly the
+    contacts the scene-level P-Pen has to measure.
+    """
     exempt: set[frozenset[str]] = set()
-    ids = sorted(boxes)
+    ids = sorted(set(included))
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
-            # Scene-level contact_exempt: reconstructed fixture boxes cannot
-            # represent designed assembly fits (counter on cabinets, oven in a
-            # cabinet cavity, side panels).  Free objects are still checked.
-            if not (a.startswith("p3_free") or b.startswith("p3_free")):
-                exempt.add(frozenset({a, b}))
+            if a in free_objects or b in free_objects:
                 continue
-            ba, bb = boxes[a], boxes[b]
-            nested = all(float(x) <= float(y) + 0.01 for x, y in zip(ba["min"], bb["min"])) and \
-                all(float(x) >= float(y) - 0.01 for x, y in zip(ba["max"], bb["max"]))
-            reverse = all(float(x) <= float(y) + 0.01 for x, y in zip(bb["min"], ba["min"])) and \
-                all(float(x) >= float(y) - 0.01 for x, y in zip(bb["max"], ba["max"]))
-            if nested or reverse:
-                exempt.add(frozenset({a, b}))
+            exempt.add(frozenset({a, b}))
     return exempt
 
 
+def _load_free_objects(run_dir: Path, included: list[str]) -> set[str]:
+    path = run_dir / "scene" / "free_objects.json"
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8")) or {}
+        except ValueError:
+            data = {}
+        declared = data.get("free_objects")
+        if isinstance(declared, list):
+            return {str(oid) for oid in declared}
+    # Legacy runs only encoded free-standing objects in the id prefix.
+    return {oid for oid in included if oid.startswith("p3_free")}
+
+
 def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
-                 gates: Mapping[str, Any] | None = None) -> dict[str, Any]:
+                 gates: Mapping[str, Any] | None = None,
+                 free_objects: set[str] | None = None) -> dict[str, Any]:
     from p2s.scene.scan import joint_sweep_scene, scene_scan, steady_state_scene
 
     run_dir = Path(run_dir)
@@ -203,8 +201,11 @@ def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
     integrated = integrate(run_dir, poses=poses)
     xml = integrated["scene_xml"]
     included = [entry["object_id"] for entry in integrated["objects"]]
-    exempt = _nested_exemptions(run_dir, included)
-    scan = scene_scan(xml, gates=gates, exempt_objects=exempt)
+    free = set(free_objects) if free_objects is not None \
+        else _load_free_objects(run_dir, included)
+    exempt = _fixture_exemptions(included, free)
+    scan = scene_scan(xml, gates=gates, exempt_objects=exempt,
+                      free_objects=free)
     steady = steady_state_scene(xml)
     sweep = joint_sweep_scene(xml)
     # Free objects settle/roll and hinged doors may swing under gravity; only

@@ -32,12 +32,15 @@ one kitchen; each image has a light grid (lines every 64 px, labelled every
    "segmentation_prompt": "SAM 3 text prompt for THIS instance (use a spatial hint)",
    "region": "tl|tr|bl|br",
    "dependencies": ["other_object_id", ...],
+   "free": false,
    "measure_mode": "perceived"}
 ]}
 
 Rules: return exactly 10 objects: 8 distinct kitchen fixtures or appliances
 (cabinets, drawers, refrigerator, oven, sink, dishwasher, stovetop, ...) and the
-2 small objects on the counter (a box and a cylinder). `region` is the quadrant
+2 small objects on the counter (a box and a cylinder). Set `free` to true for
+exactly those 2 movable counter objects and false for every fixture/appliance.
+`region` is the quadrant
 of the FIRST image where THIS instance is most visible (tl=top-left, tr=top-right,
 bl=bottom-left, br=bottom-right); use different quadrants for different objects
 where possible. ids are lowercase letters, digits and underscores; do not include
@@ -150,6 +153,8 @@ class SceneCoordinator:
             while object_id in used:
                 object_id = f"{object_id}_{index}"
             entry["object_id"] = object_id
+            entry["free"] = bool(entry.get("free")
+                                 or object_id.startswith("p3_free"))
             used.add(object_id)
         # Balance the coarse quadrants so the depth fallback sees distinct image
         # areas instead of measuring the same fixture many times.
@@ -266,6 +271,15 @@ class SceneCoordinator:
                 encoding="utf-8")
         else:
             plan = self._plan()
+        # Free-standing objects must be checked against all neighbours; the
+        # fixtures' designed assembly fits are exempt by the scene scan.
+        free_objects = sorted(
+            entry["object_id"] for entry in plan["objects"]
+            if entry.get("free") or entry["object_id"].startswith("p3_free"))
+        (self.run_dir / "scene").mkdir(parents=True, exist_ok=True)
+        (self.run_dir / "scene" / "free_objects.json").write_text(
+            json.dumps({"free_objects": free_objects}, indent=2) + "\n",
+            encoding="utf-8")
         author_summaries: list[dict[str, Any]] = []
         for entry in plan["objects"]:
             self._prepare_object(entry)
