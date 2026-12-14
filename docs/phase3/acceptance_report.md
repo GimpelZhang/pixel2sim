@@ -123,6 +123,23 @@ fixture 回退三处修复后，重新渲染、重测、重建，最终结果：
 为 3–7；最终的自由件、2 个自由件/场景、以及达到 ≥5 实体的补充实体来自离线补建。
 补建由 `_ensure_exported`/`_ensure_pose` 完成；被尺寸上限拒绝的物体不集成。
 
+### 3.5 交付文件与复核
+
+最终 5 个组合 `scene.xml`（不是早期的 `p8_scenes_final`，该目录只有 layout02 的旧版）：
+
+| 场景 | scene.xml |
+| :--- | :--- |
+| layout02 | `runs_p3/p8_scene_relax/robocasa_layout02_style01/scene/scene.xml` |
+| layout04 | `runs_p3/p8_scenes_relax4/robocasa_layout04_style03/scene/scene.xml` |
+| layout05 | `runs_p3/p8_scenes_relax4/robocasa_layout05_style05/scene/scene.xml` |
+| layout07 | `runs_p3/p8_scenes_relax79/robocasa_layout07_style07/scene/scene.xml` |
+| layout09 | `runs_p3/p8_scenes_relax79/robocasa_layout09_style09/scene/scene.xml` |
+
+`tools/phase3_c5_verify.py` 直接加载上述文件，统计 body/joint/free 并从文件重算
+P-Pen，结果与 `scene_report.json` 完全一致（`matches_report=true`）；交互测试
+逐场景写入 `scene/interaction_report.json`，含每个 hinge/slide 关节的双限位结果与
+每个自由件的 5 N 推出结果。
+
 **P-Pen 口径**：静止状态下 `mj_geomDistance < -2 mm` 的 Link 对 / 全部 Link 对；
 fixture–fixture 对（含物体内 fixture Link 对）因重建盒无法表达设计装配而声明
 `contact_exempt`，自由件参与的所有对一律检查。分母仍是场景全部 Link 对；

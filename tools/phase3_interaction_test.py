@@ -29,6 +29,7 @@ def run(scene_xml: str | Path) -> dict:
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
     failures: list[dict] = []
+    joint_checks: list[dict] = []
     joints_checked = 0
 
     for joint_id in range(model.njnt):
@@ -37,15 +38,21 @@ def run(scene_xml: str | Path) -> dict:
                          int(mujoco.mjtJoint.mjJNT_SLIDE)):
             continue
         joints_checked += 1
+        name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, joint_id) or str(joint_id)
         adr = int(model.jnt_qposadr[joint_id])
         low, high = (model.jnt_range[joint_id]
                      if model.jnt_limited[joint_id] else (-0.5, 0.5))
+        ok = True
         for label, value in (("lower", float(low)), ("upper", float(high))):
             data.qpos[adr] = value
             mujoco.mj_forward(model, data)
             if not (np.all(np.isfinite(data.qpos)) and np.all(np.isfinite(data.qvel))):
                 failures.append({"check": "joint_sweep", "joint": joint_id,
                                  "limit": label, "error": "non-finite state"})
+                ok = False
+        joint_checks.append({"joint": name, "type": ("hinge" if jtype == int(
+            mujoco.mjtJoint.mjJNT_HINGE) else "slide"),
+            "limits": [float(low), float(high)], "ok": ok})
         data.qpos[adr] = 0.0
     mujoco.mj_forward(model, data)
 
@@ -55,7 +62,10 @@ def run(scene_xml: str | Path) -> dict:
     steps = max(1, int(PUSH_SECONDS / timeline))
     pushed = 0
     motion: list[dict] = []
+    free_checks: list[dict] = []
     for body_id in free_bodies:
+        body_name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY,
+                                      body_id) or str(body_id)
         start = np.asarray(data.xpos[body_id], dtype=float).copy()
         data.xfrc_applied[:] = 0.0
         data.xfrc_applied[body_id, :3] = [PUSH_FORCE_N, 0.0, 0.0]
@@ -77,10 +87,13 @@ def run(scene_xml: str | Path) -> dict:
             motion.append({"body": body_id, "max_speed": float(speeds.max()),
                            "displacement_m": displacement})
         data.xfrc_applied[:] = 0.0
+        free_checks.append({"body": body_name, "ok": not bad,
+                            "displacement_m": displacement})
         pushed += 1
 
     return {"ok": not failures, "scene_xml": str(scene_xml),
             "joints_checked": joints_checked, "free_bodies_pushed": pushed,
+            "joint_checks": joint_checks, "free_body_checks": free_checks,
             "failures": failures, "push_motion_report": motion}
 
 
