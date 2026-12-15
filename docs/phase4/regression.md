@@ -70,3 +70,10 @@ tools/run.sh python tests/regression/run_all.py compare RUN_A RUN_B --out compar
   在 CoACD 中耗时数十分钟；超时退回整件凸包并记录 `collider_fallback`（只报告，不影响门禁）。
 - 基线两次采集之间若新增了测试，unit 计数会增长；比较时要求两侧 0 失败，记录计数变化。
   确定性基线的 `det1`/`det2` 运行于同一套 408 个单测。
+
+## 定稿回归（P10）
+
+全部机制上线后以默认配置（`configs/optimizer.regression.yaml` + `configs/quality.yaml`）
+运行两次：`/mnt/E/pixel2sim/regression_p4/final/run1` 与 `run2`，比较结果
+`final/comparison.json` **`ok=true`**（unit 408 passed/30 skipped、benchmark 30/30、
+scenes 5/5、objects 20/20，physics 10/20；两侧逐项一致）。

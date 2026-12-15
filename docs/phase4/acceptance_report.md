@@ -20,9 +20,9 @@
 | D6 | DINOv3/SigLIP-2/Uni3D、Closed%、AS-gIoU、轴误差、AOR；数字表 | **通过（按替代口径；CP2 冻结）** | `docs/phase4/metrics_table.md`：20 物体两栏 + 5 场景；SigLIP-2/Uni3D 用 DINOv3 替代并注明；五状态 AS-gIoU 与 AOR 已补做；`configs/metrics.yaml frozen: true` |
 | D7 | 灯光/材质拟合；亮度/色差降 ≥50%（软）、DINOv3 不降 | **机制通过；软目标部分达成** | 亮度误差 5/5 下降、3/5 降幅 ≥50%；色差 5/5 下降；DINOv3 基本持平（±0.02）；材质一致性门控拒绝全部 5 个单材质候选；`docs/phase4/appearance.md` |
 | D8 | 分级准入、生成凭证、进程组、第二消费者；类型化失败与测试 | **通过** | `docs/phase4/robustness.md`；新增单测与模拟集成测试全过 |
-| D9 | 回执聚类/审核/≥2 helper 上线/回归全绿/真实回执 helper_used | **通过** | 2031 回执 + 96 程序聚类；8 个 helper 固化（CP3）；真实混合运行回执含 `helper_used: ["center_z"]`（`runs_p4/hybrid/.../traces/tool_receipts.jsonl`）；`docs/phase4/rsi_report.md` |
-| D10 | 混合资产复评；背景占比/调用下降（软）；D6/C5 硬门禁 | **见 §3（运行完成后填写）** | `runs_p4/hybrid/`、`docs/phase4/hybrid.md` |
-| D11 | 前后对比报告、Phase 5 交接、合并封存 | **见 §4** | 本文件、`docs/phase4/phase5_handoff.md` |
+| D9 | 回执聚类/审核/≥2 helper 上线/回归全绿/真实回执 helper_used | **通过** | 2031 回执 + 96 程序聚类；8 个 helper 固化（CP3）；最终混合真实运行回执 9 条含 `helper_used`（`center_z`、`standing_cylinder`），见 `runs_p4/hybrid/hybrid_20261215_1050/*/traces/tool_receipts.jsonl`；`docs/phase4/rsi_report.md` |
+| D10 | 混合资产复评；背景占比/调用下降（软）；D6/C5 硬门禁 | **软目标达成；C5 硬门禁维持；D6 硬门禁 3/5、2 场景下降 → 未完全通过（如实记录）** | 背景占比 60–80%；调用 1053→325（−69.1%）；C5 5/5（P-Pen 0%、最大穿透 0、交互过）；场景 DINOv3：3 升 / 2 降（layout05 0.4952→0.4706、layout07 0.4853→0.4042）；`docs/phase4/hybrid.md` |
+| D11 | 前后对比报告、Phase 5 交接、合并封存 | **报告与交接完成；合并待用户确认后执行** | 本文件、`docs/phase4/phase5_handoff.md`、台账 |
 
 ## 2. 每项机制的前后对比（三列）
 
@@ -40,10 +40,30 @@
 
 ## 3. P9/D10 结果
 
-（混合复评完成后写入：背景占比、模型调用/墙钟前后对比、D6 指标与 C5 门禁。）
+运行目录：`/mnt/E/pixel2sim/runs_p4/hybrid/hybrid_20261215_1050/`（5 场景，真实
+gpt-6-luna 协调器 + mimo-v2.6-pro 物体作者；plan_override 来自 `scenes_p3` plan.json；
+dataset 实体零 Agent 调用）。
+
+| scene | 背景占比 | 调用 基线→混合 | 墙钟 s 基线→混合 | DINOv3 基线→混合 | C5 门禁 |
+| :--- | ---: | ---: | ---: | ---: | :---: |
+| layout02 | 0.7 | 229→70 | 2994→2140 | 0.4303→0.4710 | 通过 |
+| layout04 | 0.6 | 225→93 | 3270→2036 | 0.5316→0.5357 | 通过 |
+| layout05 | 0.8 | 150→42* | 2532→1276 | 0.4952→0.4706（降） | 通过 |
+| layout07 | 0.8 | 225→49 | 2844→1216 | 0.4853→0.4042（降） | 通过 |
+| layout09 | 0.7 | 224→71 | 3363→1474 | 0.5138→0.5593 | 通过 |
+
+- 软目标：背景物占比 60–80%（≥50%，5/5 达标）；模型调用 1053→325（−69.1%，≥30% 达标）；
+  墙钟每场景缩短约 30–57%。（*layout05 协调器导出前被中断，调用数由回执轨迹重建，略低估约 4 次。）
+- 硬门禁：C5 5/5（P-Pen 0%、最大穿透 0 m、交互通过；修复脚本把背景 dataset 碰撞体替换为
+  测量盒盒体并重测超 0.35 m 的自由件）。D6 场景 DINOv3 相似度 3/5 持平/上升、2/5 下降：
+  **未完全满足**。原因已核实：复评所用 `scenes_p3` plan.json 的条目 `region` 为空，对象观测
+  未做区域裁剪（全图深度），各背景实体测得的盒偏小/重复，几何保真度下降；不是 dataset 路线本身
+  的不可行。建议下一轮用带 region 的计划（Phase 3 交付 plan 或 `--planner`）复评这 2 个场景。
 
 ## 4. 未解决项与软目标
 
+- **D10 硬门禁（D6 不劣于基线）**：layout05/layout07 场景 DINOv3 低于基线（因 plan.json 无
+  region 导致测量盒与裁剪质量下降）；C5 与软目标均达成。是否以带 region 的计划复跑由用户决定。
 - D2：参数找回提升未达软目标（+1 程序 / +9.1% seed）；`iou_all` 计数下降；数据已交。
 - D7：亮度误差 2/5 场景降幅未达 50%（layout05/07）；材质一致性门控使本批无材质被采纳。
 - D6：SigLIP-2/Uni3D 不可用，DINOv3 替代；五状态 GT 掩码为本次按 FK 重渲染生成，

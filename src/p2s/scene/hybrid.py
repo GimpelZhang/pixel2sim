@@ -48,6 +48,39 @@ DEFAULT_RULES = {
     "always_rebuild_ids": ["counter_box", "counter_cylinder"],
 }
 
+# Plausible maximum extents (m) for background insertion; a depth fallback box
+# can span a whole wall/counter region and would otherwise swallow free objects.
+SIZE_CAPS = {
+    "refrigerator": (0.95, 0.85, 2.05),
+    "dishwasher": (0.90, 0.70, 0.95),
+    "oven": (0.80, 0.70, 0.95),
+    "microwave": (0.65, 0.55, 0.50),
+    "toaster": (0.40, 0.30, 0.30),
+    "hamper": (0.75, 0.65, 0.90),
+    "rack": (0.80, 0.60, 0.60),
+    "cabinet": (1.20, 0.75, 2.20),
+    "drawer": (1.20, 0.75, 1.10),
+    "organizer": (0.80, 0.70, 0.90),
+    "storage": (1.20, 0.75, 2.20),
+}
+
+
+def cap_measured_box(category: str | None, size: list[float],
+                     center: list[float]
+                     ) -> tuple[list[float], list[float]]:
+    """Clamp a measured box to plausible extents while keeping its placement."""
+    text = str(category or "").lower()
+    cap = (1.0, 0.8, 1.2)
+    for keyword, values in SIZE_CAPS.items():
+        if keyword in text:
+            cap = values
+            break
+    capped = [max(0.05, min(float(size[i]), float(cap[i]))) for i in range(3)]
+    bottom = float(center[2]) - 0.5 * float(size[2])
+    bottom = max(-0.02, bottom)
+    z_center = bottom + 0.5 * capped[2]
+    return capped, [float(center[0]), float(center[1]), z_center]
+
 
 def _asset_available(root: Path, object_id: str) -> bool:
     base = root / "objects" / object_id
@@ -218,6 +251,42 @@ def scale_object_xml(xml_in: str | Path, xml_out: str | Path,
     tree.write(str(xml_out), encoding="utf-8", xml_declaration=False)
 
 
+def _replace_colliders_with_box(xml_path: Path, box_center: list[float],
+                                box_size: list[float]) -> None:
+    """Replace dataset collision meshes with one box of the measured extents.
+
+    Dataset hulls follow the asset's own proportions, which can protrude outside
+    the measured box when uniform scaling is used.  A single box collider keeps
+    background contact consistent with the measured placement box.
+    """
+    tree = ET.parse(str(xml_path))
+    root = tree.getroot()
+    worldbody = root.find("worldbody")
+    if worldbody is None:
+        return
+    bodies = list(worldbody.iter("body"))
+    if not bodies:
+        return
+    root_body = bodies[0]
+    root_pos = [float(v) for v in (root_body.get("pos") or "0 0 0").split()]
+    for body in bodies:
+        for geom in list(body.findall("geom")):
+            contype = geom.get("contype")
+            conaffinity = geom.get("conaffinity")
+            collision = not (contype == "0" and conaffinity == "0")
+            if collision:
+                body.remove(geom)
+    half = [max(0.01, 0.5 * float(dim)) for dim in box_size]
+    pos = [float(box_center[i]) - root_pos[i] for i in range(3)]
+    ET.SubElement(root_body, "geom", {
+        "name": "hybrid_box", "type": "box",
+        "size": " ".join(f"{v:.9g}" for v in half),
+        "pos": " ".join(f"{v:.9g}" for v in pos),
+        "group": "3", "friction": "0.5 0.005 0.0001",
+    })
+    tree.write(str(xml_path), encoding="utf-8", xml_declaration=False)
+
+
 def build_dataset_object(object_dir: str | Path, dataset_object_id: str, *,
                          measured_size: list[float], measured_center: list[float],
                          dataset_root: str | Path = DATASET_ROOT,
@@ -252,6 +321,8 @@ def build_dataset_object(object_dir: str | Path, dataset_object_id: str, *,
     scale_object_xml(source_xml, object_dir / "object.xml", factor)
     lo_scaled, hi_scaled = _xml_aabb(object_dir / "object.xml")
     center_scaled = [(lo_scaled[i] + hi_scaled[i]) / 2.0 for i in range(3)]
+    _replace_colliders_with_box(object_dir / "object.xml", center_scaled,
+                                [float(v) for v in measured_size])
     pose_xyz = [float(measured_center[i]) - center_scaled[i] for i in range(3)]
     (object_dir / "fit.json").write_text(json.dumps({
         "pose": {"xyz": pose_xyz, "rpy": [0.0, 0.0, 0.0]},

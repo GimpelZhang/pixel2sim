@@ -527,12 +527,15 @@ class SceneCoordinator:
                           for a, b in zip(bbox["min"], bbox["max"])]
             if not size or not center:
                 raise ValueError("measured box missing")
-            from p2s.scene.hybrid import build_dataset_object
+            from p2s.scene.hybrid import build_dataset_object, cap_measured_box
 
+            capped_size, capped_center = cap_measured_box(
+                entry.get("category"), [float(v) for v in size],
+                [float(v) for v in center])
             info = build_dataset_object(
                 object_dir, entry["dataset_object_id"],
-                measured_size=[float(v) for v in size],
-                measured_center=[float(v) for v in center])
+                measured_size=capped_size,
+                measured_center=capped_center)
             print(f"[coordinator] hybrid dataset asset "
                   f"{entry['dataset_object_id']} -> {object_dir.name} "
                   f"(scale={info['scale']:.3f}, 0 model calls)", flush=True)

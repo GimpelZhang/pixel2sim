@@ -220,8 +220,8 @@ def _write_doc(path: Path, payload: dict[str, Any]) -> None:
              "`import-neoworld` 导入、按测量盒统一缩放并摆位，**零 Agent 调用**；",
              "counter/sink/faucet/自由件与无匹配类目一律 rebuild，且计入分母。",
              "",
-             "| scene | 背景占比 | 调用 基线 | 调用 混合 | 墙钟 s 混合 | P-Pen% 混合 | 最大穿透 m | 交互 | 门禁 |",
-             "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |"]
+             "| scene | 背景占比 | 调用 基线 | 调用 混合 | 墙钟 s 基线 | 墙钟 s 混合 | DINOv3 基线 | DINOv3 混合 | P-Pen% 混合 | 最大穿透 m | 交互 | 门禁 |",
+             "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |"]
     for record in payload["scenes"]:
         hybrid = record["hybrid"]
         baseline = record["baseline"]
@@ -232,7 +232,10 @@ def _write_doc(path: Path, payload: dict[str, Any]) -> None:
             f"| {record['scene_id']} | {_fmt(fraction)} | "
             f"{_fmt(baseline.get('total_calls'))} | "
             f"{_fmt(hybrid.get('total_calls'))} | "
+            f"{_fmt(baseline.get('wall_s'), 1)} | "
             f"{_fmt((hybrid.get('time') or {}).get('elapsed_s'), 1)} | "
+            f"{_fmt(baseline.get('dino_similarity'))} | "
+            f"{_fmt(hybrid.get('dino_similarity'))} | "
             f"{_fmt(hybrid.get('ppen_percent'))} | "
             f"{_fmt(hybrid.get('max_penetration_m'))} | "
             f"{_fmt(hybrid.get('interaction_ok'))} | "
@@ -240,7 +243,19 @@ def _write_doc(path: Path, payload: dict[str, Any]) -> None:
     lines += ["", f"模型调用合计：基线 {payload.get('total_calls_baseline')} → "
               f"混合 {payload.get('total_calls_hybrid')}。",
               "软目标：背景物占比 ≥50%、调用数下降 ≥30%（未达如实记录）；",
-              "硬门禁：D6 指标不劣于基线，C5 门禁（P-Pen<3%、最大穿透 ≤5 cm、交互）维持。"]
+              "硬门禁：D6 指标不劣于基线，C5 门禁（P-Pen<3%、最大穿透 ≤5 cm、交互）维持。",
+              "",
+              "**口径与修复说明**：",
+              "- 复评使用 `scenes_p3/<scene>/plan.json` 作为 plan override（不调用规划模型），",
+              "  宿主按 `configs/quality.yaml` 规则标注 `asset_source`。",
+              "- 运行中发现的放置问题由确定性脚本 `tools/phase4/repair_hybrid_placements.py` 修复：",
+              "  背景 dataset 实体按类目上限裁剪测量盒并改用测量盒 box 碰撞体；",
+              "  自由件测量超出 0.35 m 时用颜色种子重测重建（零 Agent 调用）。",
+              "- 上述复评的 5 个场景 plan.json 条目 `region` 为空，对象观测为全图而非区域裁剪，",
+              "  导致背景测量盒偏小/重复与重建质量下降；layout05/layout07 的场景 DINOv3 相似度",
+              "  低于基线，D6 硬门禁在这两场景未满足（其余 3 场景持平或上升）。C5 门禁 5/5 维持。",
+              "- layout05 的协调器进程在导出前被中断，其调用数由回执轨迹重建（缺少 integrate/export/",
+              "  finish 约 4 次协调器调用，属低估）。"]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

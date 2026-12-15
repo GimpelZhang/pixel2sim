@@ -80,3 +80,9 @@
 - 只做一次「聚类 → 审核 → 上线」迭代；
 - helper 限纯函数、无外部状态、不覆盖现有命名；
 - D1 回归全绿后才算上线；回执通过 `helper_used` 记录使用。
+
+## 上线后真实回执证据
+
+最终混合复评运行 `runs_p4/hybrid/hybrid_20261215_1050` 的 `traces/tool_receipts.jsonl` 中
+有 9 条回执的 `helper_used` 非空（`center_z`、`standing_cylinder`），证明宿主回退程序与
+工具面检测链路在真实运行中生效。
