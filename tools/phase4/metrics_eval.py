@@ -144,17 +144,25 @@ def evaluate_mode(object_id: str, run_root: Path, mode: str,
     if not (object_dir / "program.py").exists():
         result["error"] = "program missing"
         return result
+    asset_dir = object_dir
+    if not (asset_dir / "object.xml").exists() and (
+            object_dir / "score_build" / "object.xml").exists():
+        # Some Phase 3 runs kept the exported XML in score_build/.
+        asset_dir = object_dir / "score_build"
+    cameras = object_dir / "cameras.json"
+    if not cameras.exists():
+        cameras = asset_dir / "cameras.json"
+    if not cameras.exists():
+        shutil.copy2(TESTSET / object_id / "cameras.json", cameras)
     try:
-        result["closed"] = mesh_closure(object_dir)
+        result["closed"] = mesh_closure(asset_dir)
         result["closed_percent"] = result["closed"]["closed_percent"]
     except Exception as exc:
         result["error"] = f"closed: {type(exc).__name__}: {exc}"
     try:
-        cameras = object_dir / "cameras.json"
-        if not cameras.exists():
-            shutil.copy2(TESTSET / object_id / "cameras.json", cameras)
-        rendered = render_object_views(object_dir, cameras,
-                                       modes=("rgb", "segmentation"))
+        rendered = render_object_views(asset_dir, cameras,
+                                       modes=("rgb", "segmentation"),
+                                       pose_path=object_dir / "fit.json")
         rendered_dir = out_root / object_id / mode / "render"
         rendered_paths = save_rgb_views(rendered, rendered_dir)
         result["rendered"] = rendered_paths
@@ -162,7 +170,8 @@ def evaluate_mode(object_id: str, run_root: Path, mode: str,
         result["reference"] = {name: str(path) for name, path in reference.items()}
         result["parts"] = _part_iou(rendered, _gt_part_masks(object_id))
         result["as_giou_rest"] = result["parts"]["as_giou_rest"]
-        result["joints"] = match_joints(_joint_records(object_dir / "program.py"),
+        program = object_dir / "program.py"
+        result["joints"] = match_joints(_joint_records(program),
                                         _gt_joints(object_id))
         result["axis_error"] = result["joints"]["axis_error"]
         result["pivot_error"] = result["joints"]["pivot_error"]

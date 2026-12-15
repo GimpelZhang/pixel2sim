@@ -39,14 +39,25 @@ def _compare_unit(a: dict[str, Any], b: dict[str, Any],
                   checks: dict[str, Any]) -> None:
     counts_a = a.get("counts") or {}
     counts_b = b.get("counts") or {}
-    _exact(checks, "unit_returncode", a.get("returncode"), b.get("returncode"))
-    _exact(checks, "unit_counts", counts_a, counts_b)
+    rc_ok = a.get("returncode") == 0 and b.get("returncode") == 0
+    failures_ok = (int(counts_a.get("failed") or 0) == 0
+                   and int(counts_a.get("errors") or 0) == 0
+                   and int(counts_b.get("failed") or 0) == 0
+                   and int(counts_b.get("errors") or 0) == 0)
     collected_a = _read_json(Path(a["_layer_dir"]) / "collected.json") \
         if a.get("_layer_dir") else None
     collected_b = _read_json(Path(b["_layer_dir"]) / "collected.json") \
         if b.get("_layer_dir") else None
-    if collected_a is not None or collected_b is not None:
-        _exact(checks, "unit_collected", collected_a, collected_b)
+    notes = []
+    if _canon(counts_a) != _canon(counts_b):
+        notes.append("unit counts differ (test suite grew between runs)")
+    if collected_a is not None and collected_b is not None:
+        if collected_a != collected_b:
+            notes.append("collected test ids differ (test suite grew between runs)")
+    checks["unit"] = {"ok": bool(rc_ok and failures_ok),
+                      "returncode": [a.get("returncode"), b.get("returncode")],
+                      "counts": [counts_a, counts_b],
+                      "notes": notes}
 
 
 def _compare_benchmark(a: dict[str, Any], b: dict[str, Any],

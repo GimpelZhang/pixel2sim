@@ -1,0 +1,46 @@
+# Deterministic replay profile for the D1 regression suite.
+#
+# Same search settings as configs/optimizer.yaml, but Adam refinement is off:
+# nvdiffrast's backward accumulation is non-deterministic (documented Phase 2
+# B8 residual: identical seeds drift far beyond tolerance on flat loss
+# landscapes).  The forward CEM + identifiability + admission + parsimony path
+# is bitwise deterministic, so build/fit/validate replay is exactly comparable
+# across two runs.  The B6 fit-recovery protocol keeps the full config.
+
+loss:
+  silhouette_weight: 1.0
+  depth_weight: 0.5
+  part_boundary_weight: 0.3
+  depth_huber_delta: 0.02
+  eps: 1.0e-06
+raster:
+  search_resolution: 256
+  score_resolution: 512
+identifiability:
+  min_changed_pixels: 20
+  step_fraction: 0.1
+  min_mean_iou_change: 0.01
+  min_depth_loss_change: 0.01
+bounds:
+  relative_half_width: 0.25
+  absolute_half_width_m: 0.025
+initial_search:
+  population: 64
+  generations: 3
+  keep: 16
+  pose_rotation_deg: 20.0
+  pose_translation_m: 0.2
+gradient:
+  pose_steps: 0
+  steps: 0
+  learning_rate: 0.02
+  line_search: false
+  cosine: false
+admission:
+  min_mean_iou_gain: 0.002
+  max_worst_view_drop: 0.02
+  max_any_view_drop: 0.05
+  max_edge_growth_ratio: 2.0
+  max_rotation_deg: 20.0
+  max_translation_m: 0.2
+time_budget_s: 30.0

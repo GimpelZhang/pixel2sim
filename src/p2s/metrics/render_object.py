@@ -16,7 +16,8 @@ def _ensure_egl() -> None:
 
 
 def prepare_object_xml(object_dir: str | Path, cameras_path: str | Path,
-                       out_path: str | Path | None = None
+                       out_path: str | Path | None = None,
+                       pose_path: str | Path | None = None
                        ) -> tuple[Path, int, int]:
     from p2s.scene.assembly import _apply_pose
     from p2s.scene_loop.render import camera_element
@@ -38,7 +39,9 @@ def prepare_object_xml(object_dir: str | Path, cameras_path: str | Path,
     worldbody = root.find("worldbody")
     if worldbody is None:
         raise ValueError("object.xml has no worldbody")
-    fit_path = object_dir / "fit.json"
+    fit_path = Path(pose_path) if pose_path else object_dir / "fit.json"
+    if not fit_path.exists() and (object_dir.parent / "fit.json").exists():
+        fit_path = object_dir.parent / "fit.json"
     pose = None
     if fit_path.exists():
         try:
@@ -81,14 +84,16 @@ def _link_masks(model: Any, segmentation: Any) -> dict[str, Any]:
 
 def render_object_views(object_dir: str | Path, cameras_path: str | Path,
                         views: Iterable[str] | None = None,
-                        modes: Iterable[str] = ("rgb", "depth", "segmentation")
+                        modes: Iterable[str] = ("rgb", "depth", "segmentation"),
+                        pose_path: str | Path | None = None
                         ) -> dict[str, Any]:
     _ensure_egl()
     import mujoco
     import numpy as np
 
     object_dir = Path(object_dir)
-    xml_path, width, height = prepare_object_xml(object_dir, cameras_path)
+    xml_path, width, height = prepare_object_xml(object_dir, cameras_path,
+                                                 pose_path=pose_path)
     try:
         model = mujoco.MjModel.from_xml_path(str(xml_path))
         data = mujoco.MjData(model)

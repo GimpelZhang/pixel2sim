@@ -197,6 +197,9 @@ def scale_object_xml(xml_in: str | Path, xml_out: str | Path,
             values = [float(v) * factor for v in body.get("pos").split()]
             body.set("pos", " ".join(f"{v:.9g}" for v in values))
     for geom in root.iter("geom"):
+        if geom.get("pos"):
+            values = [float(v) * factor for v in geom.get("pos").split()]
+            geom.set("pos", " ".join(f"{v:.9g}" for v in values))
         size = geom.get("size")
         kind = geom.get("type") or "sphere"
         if size:

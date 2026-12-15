@@ -197,7 +197,10 @@ def _gt_state_masks(gt_root: Path) -> list[dict[str, dict[str, Any]]]:
     return states
 
 
-def _recon_state_masks(object_dir: Path, *, fractions: list[float]
+def _recon_state_masks(object_dir: Path, *, fractions: list[float],
+                       asset_dir: Path | None = None,
+                       cameras_path: Path | None = None,
+                       pose_path: Path | None = None
                        ) -> list[dict[str, dict[str, Any]]]:
     """Render reconstructed part masks at the given joint fractions (MuJoCo)."""
     os.environ.setdefault("MUJOCO_GL", "egl")
@@ -206,7 +209,10 @@ def _recon_state_masks(object_dir: Path, *, fractions: list[float]
     from p2s.metrics.render_object import _link_masks, prepare_object_xml
     from p2s.dsl.twin.scene import run_program
 
+    asset_dir = asset_dir or object_dir
     program = object_dir / "program.py"
+    if not program.exists():
+        program = asset_dir / "program.py"
     spec = run_program(program, None)
     joint_info = {}
     for joint in spec.joints:
@@ -219,12 +225,13 @@ def _recon_state_masks(object_dir: Path, *, fractions: list[float]
         q0 = float(joint.q0)
         target = high if abs(high - q0) >= abs(q0 - low) else low
         joint_info[name] = (q0, target)
-    cameras_path = object_dir / "cameras.json"
+    cameras_path = cameras_path or (object_dir / "cameras.json")
     cameras = json.loads(cameras_path.read_text(encoding="utf-8"))
     width = int((cameras.get("resolution") or [768, 768])[0])
     height = int((cameras.get("resolution") or [768, 768])[1])
-    xml_path, _, _ = prepare_object_xml(object_dir, cameras_path,
-                                        out_path=object_dir / "_art_render.xml")
+    xml_path, _, _ = prepare_object_xml(asset_dir, cameras_path,
+                                        out_path=asset_dir / "_art_render.xml",
+                                        pose_path=pose_path)
     try:
         model = mujoco.MjModel.from_xml_path(str(xml_path))
         data = mujoco.MjData(model)
@@ -263,7 +270,23 @@ def _recon_state_masks(object_dir: Path, *, fractions: list[float]
             pass
 
 
+_MESH_CACHE: dict[str, np.ndarray] = {}
+
+
+def _load_mesh_vertices(path: Path) -> np.ndarray:
+    import trimesh
+
+    key = str(path)
+    if key not in _MESH_CACHE:
+        loaded = trimesh.load(path, force="mesh", process=False)
+        _MESH_CACHE[key] = np.asarray(loaded.vertices, dtype=float)
+    return _MESH_CACHE[key]
+
+
 def _pca_frame(vertices: np.ndarray) -> np.ndarray:
+    if len(vertices) > 20000:
+        step = max(1, len(vertices) // 20000)
+        vertices = vertices[::step]
     centered = vertices - vertices.mean(axis=0)
     covariance = centered.T @ centered
     _, eigenvectors = np.linalg.eigh(covariance)
@@ -301,7 +324,6 @@ def evaluate_object(object_id: str, run_root: Path, *,
     from p2s.metrics.articulation import aor, match_parts
     from p2s.metrics.render_object import _link_masks
     from p2s.metrics.similarity import hungarian_match
-    import trimesh
 
     object_dir = run_root / "objects" / object_id
     result: dict[str, Any] = {"object_id": object_id,
@@ -310,8 +332,16 @@ def evaluate_object(object_id: str, run_root: Path, *,
     if not (object_dir / "program.py").exists():
         result["error"] = "program missing"
         return result
+    asset_dir = object_dir
+    if not (asset_dir / "object.xml").exists() and (
+            object_dir / "score_build" / "object.xml").exists():
+        asset_dir = object_dir / "score_build"
+    cameras_path = object_dir / "cameras.json"
+    pose_path = object_dir / "fit.json"
     try:
-        recon_states = _recon_state_masks(object_dir, fractions=FRACTIONS)
+        recon_states = _recon_state_masks(
+            object_dir, fractions=FRACTIONS, asset_dir=asset_dir,
+            cameras_path=cameras_path, pose_path=pose_path)
         # AS-gIoU over the five states.
         state_ious = []
         for index in range(STATES):
@@ -343,15 +373,15 @@ def evaluate_object(object_id: str, run_root: Path, *,
                 continue
             path = DATASET / "objects" / object_id / mesh
             if path.exists():
-                loaded = trimesh.load(path, force="mesh", process=False)
-                gt_meshes[link["name"]] = np.asarray(loaded.vertices, dtype=float)
+                gt_meshes[link["name"]] = _load_mesh_vertices(path)
         recon_meshes = {}
-        for path in sorted((object_dir / "meshes" / "visual").glob("*.obj")):
-            loaded = trimesh.load(path, force="mesh", process=False)
-            recon_meshes[path.stem] = np.asarray(loaded.vertices, dtype=float)
+        for path in sorted((asset_dir / "meshes" / "visual").glob("*.obj")):
+            recon_meshes[path.stem] = _load_mesh_vertices(path)
         # Match part names at the rest state using masks.
         rest_gt = gt_masks[0].get(VIEW_ORDER[0]) if gt_masks else None
-        rest_recon = _recon_state_masks(object_dir, fractions=[0.0])[0].get(VIEW_ORDER[0])
+        rest_recon = _recon_state_masks(
+            object_dir, fractions=[0.0], asset_dir=asset_dir,
+            cameras_path=cameras_path, pose_path=pose_path)[0].get(VIEW_ORDER[0])
         pairs = []
         if rest_gt and rest_recon:
             pairs = [(recon, gt) for recon, gt, _iou in
@@ -368,8 +398,9 @@ def evaluate_object(object_id: str, run_root: Path, *,
                     continue
                 world = vertices @ matrix[:3, :3].T + matrix[:3, 3]
                 gt_frames[name] = _pca_frame(world)
-            recon_frames = _recon_frames_for_fraction(object_dir, fraction,
-                                                      recon_meshes)
+            recon_frames = _recon_frames_for_fraction(
+                object_dir, fraction, recon_meshes, asset_dir=asset_dir,
+                cameras_path=cameras_path, pose_path=pose_path)
             state_values = []
             for recon_name, gt_name in pairs:
                 if recon_name not in recon_frames or gt_name not in gt_frames:
@@ -386,7 +417,10 @@ def evaluate_object(object_id: str, run_root: Path, *,
 
 
 def _recon_frames_for_fraction(object_dir: Path, fraction: float,
-                               meshes: dict[str, np.ndarray]
+                               meshes: dict[str, np.ndarray], *,
+                               asset_dir: Path | None = None,
+                               cameras_path: Path | None = None,
+                               pose_path: Path | None = None
                                ) -> dict[str, np.ndarray]:
     """PCA frame of each reconstructed link mesh at one joint fraction."""
     os.environ.setdefault("MUJOCO_GL", "egl")
@@ -395,7 +429,10 @@ def _recon_frames_for_fraction(object_dir: Path, fraction: float,
     from p2s.dsl.twin.scene import run_program
     from p2s.metrics.render_object import prepare_object_xml
 
+    asset_dir = asset_dir or object_dir
     program = object_dir / "program.py"
+    if not program.exists():
+        program = asset_dir / "program.py"
     spec = run_program(program, None)
     joint_info = {}
     for joint in spec.joints:
@@ -404,9 +441,10 @@ def _recon_frames_for_fraction(object_dir: Path, fraction: float,
         q0 = float(joint.q0)
         target = high if abs(high - q0) >= abs(q0 - low) else low
         joint_info[joint.name] = (q0, target)
-    cameras_path = object_dir / "cameras.json"
-    xml_path, _, _ = prepare_object_xml(object_dir, cameras_path,
-                                        out_path=object_dir / "_art_frames.xml")
+    cameras_path = cameras_path or (object_dir / "cameras.json")
+    xml_path, _, _ = prepare_object_xml(asset_dir, cameras_path,
+                                        out_path=asset_dir / "_art_frames.xml",
+                                        pose_path=pose_path)
     try:
         model = mujoco.MjModel.from_xml_path(str(xml_path))
         data = mujoco.MjData(model)

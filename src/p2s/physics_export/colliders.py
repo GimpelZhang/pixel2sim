@@ -307,37 +307,29 @@ def build_colliders(spec, meshes: dict[str, trimesh.Trimesh],
                      {**DEFAULT_PARAMS, **(params or {})}))
 
     if jobs:
-        if regenerate_imported:
-            # Dataset meshes can trigger a CoACD C++ assert/segfault; isolate
-            # every link and fall back to its convex hull on failure.  Links of
-            # one asset are decomposed in parallel.
-            from concurrent.futures import ThreadPoolExecutor
+        # Every link is decomposed in an isolated child process with a wall-clock
+        # budget: a pathological thin/degenerate solid can otherwise keep CoACD
+        # spinning for tens of minutes (seen on the Phase 4 regression replay).
+        # A timeout falls back to the whole-link convex hull, deterministically.
+        from concurrent.futures import ThreadPoolExecutor
 
-            def run_job(job):
-                name, vertices, faces, params_job = job
-                mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
-                hulls, fallback = _decompose_isolated(mesh, params_job)
-                check = check_decomposition(mesh, hulls)
-                check.update({"threshold_used": params_job["threshold"],
-                              "retried": False, "hulls": len(hulls)})
-                return (name, [(h.vertices, h.faces) for h in hulls], check,
-                        fallback)
+        def run_job(job):
+            name, vertices, faces, params_job = job
+            mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+            hulls, fallback = _decompose_isolated(
+                mesh, params_job, timeout=60.0 if not regenerate_imported else 20.0)
+            check = check_decomposition(mesh, hulls)
+            check.update({"threshold_used": params_job["threshold"],
+                          "retried": False, "hulls": len(hulls)})
+            return (name, [(h.vertices, h.faces) for h in hulls], check,
+                    fallback)
 
-            with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as pool:
-                outputs = list(pool.map(run_job, jobs))
-            for name, _hulls, _check, fallback in outputs:
-                if fallback:
-                    findings.append({"category": "collider_fallback",
-                                     "link": name, "reason": fallback})
-        elif workers == 1 or len(jobs) == 1:
-            outputs = [_worker(job) for job in jobs]
-        else:
-            # spawn avoids deadlocking after the parent imported CoACD and
-            # created its OpenMP thread pool (fork + OpenMP is unsafe).
-            ctx = multiprocessing.get_context("spawn")
-            with ProcessPoolExecutor(max_workers=min(workers, len(jobs)),
-                                     mp_context=ctx) as pool:
-                outputs = list(pool.map(_worker, jobs))
+        with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as pool:
+            outputs = list(pool.map(run_job, jobs))
+        for name, _hulls, _check, fallback in outputs:
+            if fallback:
+                findings.append({"category": "collider_fallback",
+                                 "link": name, "reason": fallback})
         for name, hull_arrays, check, *_rest in outputs:
             results[name] = [Collider("mesh", {}, Pose(),
                                       mesh=trimesh.Trimesh(vertices=v, faces=f, process=False))
