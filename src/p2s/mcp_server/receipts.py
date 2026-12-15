@@ -10,9 +10,11 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Mapping
 
-RECEIPT_FIELDS = (
+# Phase 3 core fields (required for every receipt, including old ones).
+CORE_FIELDS = (
     "ordinal",
     "verb",
     "args_digest",
@@ -23,6 +25,14 @@ RECEIPT_FIELDS = (
     "budget_left",
     "role",
 )
+# Phase 4 additions (P0): optional when reading old receipts, always emitted
+# by new ones.  See docs/phase4/receipts.md.
+EXTENDED_FIELDS = (
+    "artifact_digest",
+    "helper_used",
+    "context_tokens",
+)
+RECEIPT_FIELDS = CORE_FIELDS + EXTENDED_FIELDS
 ROLES = ("coordinator", "object_author")
 
 
@@ -34,6 +44,22 @@ def digest_args(args: Mapping[str, Any] | Any) -> str:
     else:
         payload = str(args).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()[:16]
+
+
+def file_digest(path: str | Path) -> str | None:
+    """SHA-256 of a produced artifact file; ``None`` when the file is absent.
+
+    Used to fill ``artifact_digest`` on receipts so downstream analysis can tie
+    a receipt to the exact artifact bytes it produced.
+    """
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
 
 
 class ReceiptError(ValueError):
@@ -51,6 +77,10 @@ class Receipt:
     error: dict[str, Any] | None = None
     budget_left: int = 0
     role: str = "object_author"
+    # Phase 4 trace extensions (optional so Phase 3 receipts stay readable).
+    artifact_digest: str | None = None
+    helper_used: tuple[str, ...] = ()
+    context_tokens: int | None = None
     extra: dict[str, Any] = field(default_factory=dict, compare=False)
 
     def __post_init__(self) -> None:
@@ -73,6 +103,17 @@ class Receipt:
         if self.error is not None:
             if not isinstance(self.error, dict) or "kind" not in self.error:
                 raise ReceiptError("error must be null or a dict with a 'kind'")
+        if self.artifact_digest is not None:
+            if (not isinstance(self.artifact_digest, str)
+                    or len(self.artifact_digest) != 64
+                    or any(c not in "0123456789abcdef" for c in self.artifact_digest)):
+                raise ReceiptError("artifact_digest must be a 64-char lowercase sha256 hex")
+        if not isinstance(self.helper_used, tuple) or any(
+                not isinstance(name, str) or not name for name in self.helper_used):
+            raise ReceiptError("helper_used must be a tuple of non-empty strings")
+        if self.context_tokens is not None:
+            if not isinstance(self.context_tokens, int) or self.context_tokens < 0:
+                raise ReceiptError("context_tokens must be null or a non-negative int")
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -85,6 +126,9 @@ class Receipt:
             "error": self.error,
             "budget_left": self.budget_left,
             "role": self.role,
+            "artifact_digest": self.artifact_digest,
+            "helper_used": list(self.helper_used),
+            "context_tokens": self.context_tokens,
         }
         for key, value in self.extra.items():
             if key not in out:
@@ -98,12 +142,15 @@ class Receipt:
     def from_dict(cls, data: Mapping[str, Any], *, strict: bool = True) -> "Receipt":
         if not isinstance(data, Mapping):
             raise ReceiptError("receipt must be a mapping")
-        missing = [k for k in RECEIPT_FIELDS if k not in data]
+        missing = [k for k in CORE_FIELDS if k not in data]
         if missing:
             raise ReceiptError(f"missing receipt fields: {', '.join(missing)}")
         extras = {k: v for k, v in data.items() if k not in RECEIPT_FIELDS}
         if strict and extras:
             raise ReceiptError(f"unknown receipt fields: {', '.join(sorted(extras))}")
+        helper_used = data.get("helper_used") or []
+        if isinstance(helper_used, list):
+            helper_used = tuple(helper_used)
         return cls(
             ordinal=int(data["ordinal"]),
             verb=str(data["verb"]),
@@ -114,6 +161,9 @@ class Receipt:
             error=data["error"] if data["error"] is None else dict(data["error"]),
             budget_left=int(data["budget_left"]),
             role=str(data["role"]),
+            artifact_digest=data.get("artifact_digest"),
+            helper_used=helper_used,
+            context_tokens=data.get("context_tokens"),
             extra=extras,
         )
 

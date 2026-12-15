@@ -10,7 +10,8 @@ from p2s.mcp_server.registry import (
     ToolResult,
     ToolSpec,
 )
-from p2s.mcp_server.tools_common import backend, object_dir
+from p2s.mcp_server.receipts import file_digest
+from p2s.mcp_server.tools_common import backend, object_dir, program_helpers
 
 
 class ValidatePhysicsInput(StrictModel):
@@ -24,7 +25,9 @@ def _validate_physics(ctx: ToolContext, args: ValidatePhysicsInput) -> ToolResul
     except BackendError as exc:
         raise ToolFailure("execution_error", str(exc)) from exc
     return ToolResult(data={"physics": report,
-                            "path": str(obj_dir / "report.json")})
+                            "path": str(obj_dir / "report.json")},
+                      artifact_digest=file_digest(obj_dir / "report.json"),
+                      helper_used=program_helpers(obj_dir))
 
 
 SPECS = [

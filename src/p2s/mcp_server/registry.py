@@ -32,6 +32,7 @@ ROLE_VERBS: dict[str, frozenset[str]] = {
     "object_author": frozenset({
         "read_observation", "read_facts", "measure",
         "read_program", "write_program", "inspect_program",
+        "update_program", "hoist_constant",
         "build", "fit", "look", "validate_physics", "finish",
     }),
     "coordinator": frozenset({
@@ -61,6 +62,20 @@ ERROR_KINDS = (
     "not_found",
     "ast_violation",
     "execution_error",
+    # Phase 4 P1 anchor editing (paper C.2).
+    "anchor_stale",
+    "anchor_not_found",
+    "anchor_not_numeric",
+    "hoist_equivalence_failed",
+    "name_conflict",
+    # Phase 4 P7 graded admission / lifecycle / credential / record cap.
+    "syntax_error",
+    "compile_error",
+    "record_too_large",
+    "generation_mismatch",
+    "credential_missing",
+    "process_identity_mismatch",
+    "schema_mismatch",
 )
 
 
@@ -99,6 +114,13 @@ class ImageOutput:
 class ToolResult:
     data: dict[str, Any] = field(default_factory=dict)
     images: list[ImageOutput] = field(default_factory=list)
+    # Phase 4 trace extensions (P0): the artifact this call produced / rewrote,
+    # the dsl helpers the program used, and the model context size that issued
+    # the call.  Handlers set them where meaningful; the registry copies them
+    # onto the receipt.
+    artifact_digest: str | None = None
+    helper_used: tuple[str, ...] = ()
+    context_tokens: int | None = None
 
 
 class StrictModel(BaseModel):
@@ -150,6 +172,14 @@ class ToolContext:
     backend: Any = None
     trace_path: Path | None = None
     finished: bool = False
+    # Set by the agent loop from the most recent model turn's usage; copied
+    # onto every receipt issued while it is current.
+    context_tokens: int | None = None
+    # P7 generation credential: the model must echo it in `finish`.
+    generation_id: str | None = None
+    require_generation: bool = False
+    # P7 receipt size cap (paper C.2: an oversized record is refused).
+    max_record_bytes: int = 2_000_000
 
     def __post_init__(self) -> None:
         self.run_dir = Path(self.run_dir)
@@ -286,6 +316,12 @@ class ToolRegistry:
         data = dict(result.data)
         record_bytes = len(json.dumps(data, ensure_ascii=False,
                                       sort_keys=True, default=str).encode("utf-8"))
+        if error is None and record_bytes > int(ctx.max_record_bytes):
+            error = {"kind": "record_too_large",
+                     "message": (f"result record is {record_bytes} bytes "
+                                 f"(limit {ctx.max_record_bytes})"),
+                     "detail": {"record_bytes": record_bytes,
+                                "limit": ctx.max_record_bytes}}
         receipt = Receipt(
             ordinal=ordinal,
             verb=verb,
@@ -296,6 +332,10 @@ class ToolRegistry:
             error=error,
             budget_left=ctx.budget.remaining,
             role=ctx.role,
+            artifact_digest=result.artifact_digest,
+            helper_used=tuple(result.helper_used),
+            context_tokens=(result.context_tokens if result.context_tokens is not None
+                            else ctx.context_tokens),
         )
         ctx.append_trace(receipt)
         payload: dict[str, Any] = {

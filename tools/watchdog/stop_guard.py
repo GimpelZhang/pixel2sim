@@ -28,7 +28,25 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_JOBS_DIR = REPO_ROOT / "runs" / "watchdog"
 DEFAULT_STATE_FILE = REPO_ROOT / ".omc" / "p2s" / "session_state.json"
-DEFAULT_LEDGER = Path.home() / "robot" / "pixel2sim_phase3_Complete.md"
+
+
+def discover_ledger() -> Path:
+    """The active phase ledger: ``$P2S_LEDGER`` or the highest-phase ledger."""
+    override = os.environ.get("P2S_LEDGER")
+    if override:
+        return Path(override).expanduser()
+    root = Path.home() / "robot"
+    best: tuple[int, Path] | None = None
+    try:
+        for path in root.glob("pixel2sim_phase*_Complete.md"):
+            match = re.search(r"pixel2sim_phase(\d+)_Complete\.md$", path.name)
+            if match:
+                phase = int(match.group(1))
+                if best is None or phase > best[0]:
+                    best = (phase, path)
+    except OSError:
+        best = None
+    return best[1] if best else root / "pixel2sim_phase4_Complete.md"
 
 TASK_RE = re.compile(r"^\s*-\s*\[(?P<mark>[ xX])\]\s*(?P<id>(?:P|T|W)\d+)\b(?P<rest>.*)$")
 
@@ -106,7 +124,7 @@ def main() -> int:
     if payload.get("stop_hook_active"):
         return 0
 
-    ledger = Path(os.environ.get("P2S_LEDGER", str(DEFAULT_LEDGER))).expanduser()
+    ledger = discover_ledger()
     jobs_dir = Path(os.environ.get("P2S_JOBS_DIR", str(DEFAULT_JOBS_DIR))).expanduser()
     state_file = Path(os.environ.get("P2S_STATE_FILE", str(DEFAULT_STATE_FILE))).expanduser()
 

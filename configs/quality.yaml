@@ -1,0 +1,52 @@
+# Phase 4 quality knobs (P1/P2).
+#
+# fit_program merges this file over configs/optimizer.yaml when it exists.
+# Frozen values used for the Phase 4 before/after comparisons live here so a
+# mechanism can be turned off (`enabled: false`) without editing the optimizer.
+
+identifiability:
+  # Paper A.3.3: a direction is searched when any single view changes at
+  # least `min_changed_pixels` of visible surface.
+  direction_mode: per_view
+  min_changed_pixels: 20
+  step_fraction: 0.1
+
+parsimony:
+  # Paper A.3.3: revert a changed constant when removing it costs less than
+  # this mean-IoU drop.
+  enabled: true
+  max_mean_iou_loss: 0.002
+
+# Filled in by P2 (measurement / depth alignment).
+depth_alignment:
+  truncation_start_m: 0.30
+  truncation_end_m: 0.02
+  iterations: 6
+  consistent_rounds: 3
+  samples_per_pair: 3000
+  min_valid_pixels: 200
+  max_depth_gradient_m: 0.05
+
+carving:
+  occlusion_abstain: true
+  min_slice_survival: 0.35
+  untrusted_loss_fraction: 0.40
+
+# P9 hybrid asset acceleration: only NeoWorld-10K categories that actually exist
+# are eligible background entities; counters/sinks/faucets/free objects stay on
+# the full authored pipeline and remain in the denominator.
+hybrid:
+  category_keywords:
+    cabinet: [fur_sliding_door_cabinet, fur_filing_cabinet]
+    drawer: [fur_drawer_storage_unit]
+    organizer: [fur_storage_ottoman]
+    storage: [fur_sliding_door_cabinet]
+    refrigerator: [kit_drawer_refrigerator]
+    oven: [kit_microwave_oven]
+    microwave: [kit_microwave_oven]
+    dishwasher: [kit_dishwasher]
+    toaster: [kit_popup_toaster]
+    rack: [kit_folding_dish_rack]
+    hamper: [hh_folding_laundry_hamper]
+  always_rebuild_keywords: [counter, sink, faucet, stovetop, cooktop, free]
+  always_rebuild_ids: [counter_box, counter_cylinder]

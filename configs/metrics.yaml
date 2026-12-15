@@ -1,0 +1,33 @@
+# Phase 4 metrics protocol (P5).  Frozen at CP2.
+
+encoders:
+  dinov3:
+    model: vit_base_patch16_dinov3.lvd1689m
+    source: timm
+    required: true
+  siglip2:
+    model: google/siglip2-base-patch16-224
+    source: transformers
+    required: false
+    substitute: dinov3_multiview_mean
+  uni3d:
+    source: external
+    required: false
+    substitute: dinov3_multiview_mean
+
+views: [front, isometric, side, top_front_30]
+matching: hungarian
+similarity: cosine
+
+articulation:
+  part_matching: hungarian_iou
+  joint_matching: axis_angle_plus_pivot_distance
+  motion_states: 5
+  state_offsets_q0_fraction: [0.0, 0.25, 0.5, 0.75, 1.0]
+
+scene:
+  ppen_max_percent: 3.0
+  max_penetration_m: 0.05
+  interaction_push_n: 5.0
+
+frozen: false   # CP2 sets this to true and pins the table format

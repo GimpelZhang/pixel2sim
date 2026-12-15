@@ -13,7 +13,13 @@ from p2s.mcp_server.registry import (
     ToolResult,
     ToolSpec,
 )
-from p2s.mcp_server.tools_common import backend, evidence_dir, object_dir
+from p2s.mcp_server.receipts import file_digest
+from p2s.mcp_server.tools_common import (
+    backend,
+    evidence_dir,
+    object_dir,
+    program_helpers,
+)
 
 
 class FitInput(StrictModel):
@@ -35,7 +41,9 @@ def _fit(ctx: ToolContext, args: FitInput) -> ToolResult:
                                    seed=args.seed)
     except BackendError as exc:
         raise ToolFailure("execution_error", str(exc)) from exc
-    return ToolResult(data={"fit": summary, "path": str(obj_dir / "fit.json")})
+    return ToolResult(data={"fit": summary, "path": str(obj_dir / "fit.json")},
+                      artifact_digest=file_digest(obj_dir / "fit.json"),
+                      helper_used=program_helpers(obj_dir))
 
 
 def _look(ctx: ToolContext, args: LookInput) -> ToolResult:

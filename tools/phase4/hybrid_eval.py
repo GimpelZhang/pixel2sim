@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Phase 4 P9/D10: hybrid asset re-evaluation on the five scenes.
+
+Runs the real Scene Coordinator + Object Authors (gpt-6-luna / mimo-v2.6-pro)
+with ``hybrid=True``: background entities eligible by category are inserted
+from NeoWorld-10K with zero Agent calls; counters/sinks/faucets/free objects run
+the full authored pipeline.  Compares model calls, wall clock, scene metrics,
+P-Pen and interaction against the Phase 3 baseline.
+
+    P2S_RUN_NETWORK=host tools/run.sh python tools/phase4/hybrid_eval.py \
+        --run-id hybrid_<timestamp> --workers 3 --out /mnt/E/pixel2sim/runs_p4/hybrid
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import datetime as _dt
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA_ROOT = Path(os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim"))
+SCENE_ROOT = DATA_ROOT / "scenes_p3"
+BASELINE_RUNS = {
+    "robocasa_layout02_style01": DATA_ROOT / "runs_p3" / "p8_scene_relax"
+    / "robocasa_layout02_style01",
+    "robocasa_layout04_style03": DATA_ROOT / "runs_p3" / "p8_scenes_relax4"
+    / "robocasa_layout04_style03",
+    "robocasa_layout05_style05": DATA_ROOT / "runs_p3" / "p8_scenes_relax4"
+    / "robocasa_layout05_style05",
+    "robocasa_layout07_style07": DATA_ROOT / "runs_p3" / "p8_scenes_relax79"
+    / "robocasa_layout07_style07",
+    "robocasa_layout09_style09": DATA_ROOT / "runs_p3" / "p8_scenes_relax79"
+    / "robocasa_layout09_style09",
+}
+
+
+def _write_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8")
+
+
+def _interaction_module():
+    path = ROOT / "tools" / "phase3_interaction_test.py"
+    spec = importlib.util.spec_from_file_location("interaction", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def run_single(scene: str, run_root: Path, planner: bool = False) -> int:
+    from p2s.agents.llm_client import LLMClient
+    from p2s.agents.scene_coordinator import SceneCoordinator
+
+    scene_dir = SCENE_ROOT / scene
+    run_dir = run_root / scene
+    if run_dir.exists():
+        raise SystemExit(f"run directory exists: {run_dir}")
+    plan_path = scene_dir / "plan.json"
+    plan_override = None if planner else json.loads(
+        plan_path.read_text(encoding="utf-8"))
+    coordinator = SceneCoordinator(
+        run_dir, scene_dir, client=LLMClient(role="scene_coordinator"),
+        plan_override=plan_override, hybrid=True)
+    summary = coordinator.run()
+    xml = run_dir / "scene" / "scene.xml"
+    interaction_mod = _interaction_module()
+    interaction = interaction_mod.run(xml) if xml.exists() else {
+        "ok": False, "failures": ["no scene.xml"]}
+    _write_json(run_dir / "scene" / "interaction_report.json", interaction)
+    report = summary.get("scene_report") or {}
+    # Re-run scene scan so the interaction report and scan agree after any
+    # rollback performed inside the loop.
+    result = {
+        "scene_id": scene,
+        "run_dir": str(run_dir),
+        "total_calls": summary.get("total_calls"),
+        "coordinator_calls": (summary.get("budget") or {}).get("calls_used"),
+        "author_calls": [entry.get("budget", {}).get("calls_used")
+                         for entry in summary.get("authors") or []],
+        "rounds": summary.get("rounds"),
+        "plan_asset_summary": (summary.get("plan") or {}).get("asset_source_summary"),
+        "entries": [{key: entry.get(key) for key in (
+            "object_id", "category", "asset_source", "asset_source_reason",
+            "dataset_object_id")} for entry in (summary.get("plan") or {}).get("objects") or []],
+        "scene_passed": report.get("passed"),
+        "ppen_percent": (report.get("scan") or {}).get("ppen_percent"),
+        "max_penetration_m": (report.get("scan") or {}).get("max_penetration_m"),
+        "n_objects": report.get("n_objects"),
+        "interaction_ok": interaction.get("ok"),
+        "interaction_failures": interaction.get("failures"),
+        "time": summary.get("time"),
+        "scene_loop": summary.get("scene_loop"),
+        "scene_report_path": str(run_dir / "scene" / "scene_report.json"),
+    }
+    _write_json(run_dir / "hybrid_summary.json", result)
+    print(json.dumps({"scene": scene, "total_calls": result["total_calls"],
+                      "asset_summary": result["plan_asset_summary"],
+                      "passed": result["scene_passed"],
+                      "interaction": result["interaction_ok"]},
+                     ensure_ascii=False), flush=True)
+    return 0
+
+
+def _spawn(scene: str, run_root: Path, planner: bool) -> dict[str, Any]:
+    cmd = [sys.executable, str(Path(__file__).resolve()),
+           "--single", scene, "--out", str(run_root)]
+    if planner:
+        cmd.append("--planner")
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    return {"scene": scene, "returncode": proc.returncode,
+            "tail": (proc.stdout or "")[-2000:] + (proc.stderr or "")[-2000:]}
+
+
+def _baseline_record(scene: str) -> dict[str, Any]:
+    run_dir = BASELINE_RUNS[scene]
+    report_path = run_dir / "scene" / "scene_report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8")) \
+        if report_path.exists() else {}
+    summary_path = run_dir / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8")) \
+        if summary_path.exists() else {}
+    interaction_path = run_dir / "scene" / "interaction_report.json"
+    interaction = json.loads(interaction_path.read_text(encoding="utf-8")) \
+        if interaction_path.exists() else {}
+    return {
+        "run_dir": str(run_dir),
+        "total_calls": summary.get("total_calls"),
+        "wall_s": (summary.get("time") or {}).get("elapsed_s"),
+        "ppen_percent": (report.get("scan") or {}).get("ppen_percent"),
+        "max_penetration_m": (report.get("scan") or {}).get("max_penetration_m"),
+        "interaction_ok": interaction.get("ok"),
+        "n_objects": report.get("n_objects"),
+    }
+
+
+def _scene_similarity(run_dir: Path, scene: str) -> float | None:
+    from p2s.metrics.render_object import save_rgb_views
+    from p2s.metrics.similarity import encode_images, mean_matched_similarity
+    from p2s.scene_loop.render import render_scene
+
+    views = ["orbit00", "orbit04", "orbit08", "orbit12"]
+    cameras = SCENE_ROOT / scene / "cameras.json"
+    rendered = render_scene(run_dir, cameras, views=views, modes=("rgb",))
+    paths = save_rgb_views(rendered, run_dir / "hybrid_render")
+    reference = [str(SCENE_ROOT / scene / "rgb" / f"{view}.png") for view in views
+                 if (SCENE_ROOT / scene / "rgb" / f"{view}.png").exists()]
+    rendered_paths = [paths[view] for view in views if view in paths]
+    if not reference or len(reference) != len(rendered_paths):
+        return None
+    embedding = encode_images(rendered_paths, encoder="dinov3")
+    ref = encode_images(reference, encoder="dinov3")
+    return mean_matched_similarity(embedding, ref)["mean"]
+
+
+def aggregate(run_root: Path, doc_path: Path) -> int:
+    scenes = sorted(path for path in run_root.iterdir() if path.is_dir()
+                    and (path / "hybrid_summary.json").exists())
+    records = []
+    total_calls = 0
+    total_calls_baseline = 0
+    for scene_dir in scenes:
+        hybrid = json.loads((scene_dir / "hybrid_summary.json").read_text(encoding="utf-8"))
+        scene = hybrid["scene_id"]
+        baseline = _baseline_record(scene)
+        try:
+            hybrid["dino_similarity"] = _scene_similarity(scene_dir, scene)
+        except Exception as exc:
+            hybrid["dino_similarity_note"] = f"{type(exc).__name__}: {exc}"
+        try:
+            baseline["dino_similarity"] = _scene_similarity(
+                BASELINE_RUNS[scene], scene)
+        except Exception as exc:
+            baseline["dino_similarity_note"] = f"{type(exc).__name__}: {exc}"
+        entry = {
+            "scene_id": scene,
+            "hybrid": hybrid,
+            "baseline": baseline,
+        }
+        records.append(entry)
+        if hybrid.get("total_calls") is not None:
+            total_calls += int(hybrid["total_calls"])
+        if baseline.get("total_calls") is not None:
+            total_calls_baseline += int(baseline["total_calls"])
+    payload = {"schema_version": 1, "run_root": str(run_root),
+               "total_calls_hybrid": total_calls,
+               "total_calls_baseline": total_calls_baseline,
+               "scenes": records}
+    _write_json(run_root / "hybrid_report.json", payload)
+    _write_doc(doc_path, payload)
+    print(json.dumps({"scenes": len(records),
+                      "total_calls_hybrid": total_calls,
+                      "total_calls_baseline": total_calls_baseline}, indent=2))
+    return 0
+
+
+def _fmt(value: Any, digits: int = 4) -> str:
+    if value is None:
+        return "—"
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    if isinstance(value, float):
+        return f"{value:.{digits}f}"
+    return str(value)
+
+
+def _write_doc(path: Path, payload: dict[str, Any]) -> None:
+    lines = ["# Phase 4 P9 · 混合资产加速（D10）", "",
+             "混合模式：计划器实体由宿主按 `configs/quality.yaml` 的 `hybrid` 规则标注",
+             "`asset_source=dataset|rebuild`；dataset 实体经 NeoWorld-10K 检索（类目匹配）、",
+             "`import-neoworld` 导入、按测量盒统一缩放并摆位，**零 Agent 调用**；",
+             "counter/sink/faucet/自由件与无匹配类目一律 rebuild，且计入分母。",
+             "",
+             "| scene | 背景占比 | 调用 基线 | 调用 混合 | 墙钟 s 混合 | P-Pen% 混合 | 最大穿透 m | 交互 | 门禁 |",
+             "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |"]
+    for record in payload["scenes"]:
+        hybrid = record["hybrid"]
+        baseline = record["baseline"]
+        summary = hybrid.get("plan_asset_summary") or {}
+        fraction = summary.get("dataset_fraction")
+        passed = bool(hybrid.get("scene_passed")) and bool(hybrid.get("interaction_ok"))
+        lines.append(
+            f"| {record['scene_id']} | {_fmt(fraction)} | "
+            f"{_fmt(baseline.get('total_calls'))} | "
+            f"{_fmt(hybrid.get('total_calls'))} | "
+            f"{_fmt((hybrid.get('time') or {}).get('elapsed_s'), 1)} | "
+            f"{_fmt(hybrid.get('ppen_percent'))} | "
+            f"{_fmt(hybrid.get('max_penetration_m'))} | "
+            f"{_fmt(hybrid.get('interaction_ok'))} | "
+            f"{'通过' if passed else '失败'} |")
+    lines += ["", f"模型调用合计：基线 {payload.get('total_calls_baseline')} → "
+              f"混合 {payload.get('total_calls_hybrid')}。",
+              "软目标：背景物占比 ≥50%、调用数下降 ≥30%（未达如实记录）；",
+              "硬门禁：D6 指标不劣于基线，C5 门禁（P-Pen<3%、最大穿透 ≤5 cm、交互）维持。"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--single", default=None, help="run one scene")
+    parser.add_argument("--out", default=str(DATA_ROOT / "runs_p4" / "hybrid"))
+    parser.add_argument("--run-id", default=None)
+    parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--scenes", default=None, help="comma-separated subset")
+    parser.add_argument("--planner", action="store_true")
+    parser.add_argument("--aggregate-only", action="store_true")
+    parser.add_argument("--aggregate", default=None,
+                        help="aggregate an existing run-id")
+    parser.add_argument("--doc", default=str(ROOT / "docs" / "phase4" / "hybrid.md"))
+    args = parser.parse_args(argv)
+    if args.single:
+        return run_single(args.single, Path(args.out), args.planner)
+    if args.aggregate_only or args.aggregate:
+        run_id = args.aggregate or args.run_id
+        if not run_id:
+            parser.error("--aggregate requires --aggregate <run-id>")
+        return aggregate(Path(args.out) / run_id, Path(args.doc))
+    run_id = args.run_id or ("hybrid_" + _dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
+    run_root = Path(args.out) / run_id
+    run_root.mkdir(parents=True, exist_ok=True)
+    scene_names = list(BASELINE_RUNS)
+    if args.scenes:
+        keep = set(args.scenes.split(","))
+        scene_names = [name for name in scene_names if name in keep]
+    print(f"[hybrid] run_id={run_id} scenes={len(scene_names)} "
+          f"workers={args.workers}", flush=True)
+    with concurrent.futures.ThreadPoolExecutor(
+            max_workers=max(1, args.workers)) as pool:
+        futures = [pool.submit(_spawn, name, run_root, args.planner)
+                   for name in scene_names]
+        for future in concurrent.futures.as_completed(futures):
+            result = future.result()
+            print(f"[hybrid] worker {result['scene']} rc={result['returncode']} "
+                  f"{result['tail'][-300:]}", flush=True)
+    return aggregate(run_root, Path(args.doc))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

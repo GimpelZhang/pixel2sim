@@ -63,6 +63,7 @@ def test_full_surface_registers_every_plan_verb():
     expected = {
         "read_observation", "read_facts", "measure", "scene_planes",
         "read_program", "write_program", "inspect_program", "build",
+        "update_program", "hoist_constant",
         "fit", "look", "validate_physics", "fit_pose", "integrate",
         "export_scene", "finish",
     }
@@ -76,8 +77,8 @@ def test_cp1_role_surfaces():
     coord = {s.name for s in registry.specs("coordinator")}
     assert obj == {
         "read_observation", "read_facts", "measure", "read_program",
-        "write_program", "inspect_program", "build", "fit", "look",
-        "validate_physics", "finish",
+        "write_program", "inspect_program", "update_program", "hoist_constant",
+        "build", "fit", "look", "validate_physics", "finish",
     }
     assert coord == {
         "read_observation", "read_facts", "measure", "scene_planes",
@@ -107,7 +108,7 @@ def test_verbs_outside_role_surface_are_typed_failures(tmp_path):
 
 def test_describe_has_schema_for_every_verb():
     described = build_registry().describe()
-    assert len(described) == 15
+    assert len(described) == 17
     for entry in described:
         assert entry["input_schema"]["type"] == "object"
 

@@ -22,7 +22,8 @@ def _run_worker(module: str, request: dict[str, Any], timeout: float) -> dict[st
         request_path.write_text(json.dumps(request, indent=2), encoding="utf-8")
         proc = subprocess.run(
             [sys.executable, "-m", module, "--request", str(request_path)],
-            capture_output=True, text=True, timeout=timeout)
+            capture_output=True, text=True, timeout=timeout,
+            start_new_session=True)
     if proc.returncode != 0:
         tail = ((proc.stdout or "") + (proc.stderr or ""))[-4000:]
         raise PerceptionError(f"{module} failed (exit {proc.returncode}):\n{tail}")

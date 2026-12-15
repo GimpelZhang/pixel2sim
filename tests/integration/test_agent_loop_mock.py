@@ -132,7 +132,7 @@ def test_mock_agent_loop_records_and_replays_every_call(tmp_path):
     assert payloads[1]["ok"] and payloads[1]["data"]["written"]
     assert payloads[2]["data"]["inspect"]["params"][0]["name"] == "W"
     assert all(p["ok"] for p in payloads[:8])
-    assert payloads[8]["error"]["kind"] == "ast_violation"
+    assert payloads[8]["error"]["kind"] == "syntax_error"
     assert payloads[9]["error"]["kind"] == "schema_violation"
     assert payloads[10]["error"]["kind"] == "budget_exhausted"
     assert payloads[11]["error"]["kind"] == "unknown_verb"
@@ -146,7 +146,7 @@ def test_mock_agent_loop_records_and_replays_every_call(tmp_path):
     assert all(r.role == "object_author" for r in receipts)
     assert all(a.budget_left >= b.budget_left for a, b in zip(receipts, receipts[1:]))
     assert receipts[10].budget_left == 0
-    expected_errors = [None] * 8 + ["ast_violation", "schema_violation",
+    expected_errors = [None] * 8 + ["syntax_error", "schema_violation",
                                     "budget_exhausted", "unknown_verb"]
     assert [r.verb for r in receipts] == [verb for verb, _args in script]
     assert [(r.error or {}).get("kind") for r in receipts] == expected_errors

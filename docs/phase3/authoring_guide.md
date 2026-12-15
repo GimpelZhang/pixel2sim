@@ -100,3 +100,29 @@ p.joint("cover_slide", parent="housing", child="cover", ...,
 - 空心物体策略与 P-Pen 定义见 CP2（`docs/phase3/collider_strategy.md` 记录实验与用户确认）。
 - 场景级 P-Pen：静止状态下 `mj_geomDistance` 小于 `-penetration_tol_m`（2 mm）的 Link
   对数量 / 全部 Link 对数量；含跨物体对与父子对，遵守 `contact_exempt`。
+
+## 7. 常用 helper（Phase 4 P8 沉淀）
+
+以下纯函数已固化在 `p2s.dsl.helpers`。**当出现对应的手写片段时，优先调用 helper**，
+回执会记录 `helper_used`，后续聚类与回归都依赖这些记录。
+
+```python
+from p2s.dsl.helpers import (
+    arc_points, center_z, inner_from_wall, inset_dim,
+    ratio_dim, row_offsets, stack_top, standing_cylinder,
+)
+```
+
+- `stack_top(bottom, height)`：叠放段的顶面（`bottom + height`）。
+- `inset_dim(dim, margin)`：尺寸内缩（`dim - margin`，下限 0）。
+- `center_z(height, base=0.0, offset=0.0)`：半高居中（`base + height/2 - offset`）。
+- `ratio_dim(dim, ratio)`：按比例缩放尺寸。
+- `inner_from_wall(outer, thickness)`：空心壁内径（`outer - thickness`）。
+- `standing_cylinder(radius, height, at_z=0.0)`：立在基面的圆柱关键字参数，
+  用法 `link.cylinder(**standing_cylinder(r, h, at_z))`。
+- `arc_points(radius, start_deg, end_deg, count, center=(0,0), plane="xy")`：
+  圆弧/轮廓点列表，替代手写 `sin/cos/radians/append`。
+- `row_offsets(count, spacing_m, origin=(0,0,0), facing_deg=0.0)`：
+  程序内同款成排的坐标（不是场景摆位搜索；P4 的拷贝摆位另有实现）。
+
+这些 helper 不改变 DSL API，也不覆盖现有命名；只用纯函数、无外部状态。

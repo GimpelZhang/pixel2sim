@@ -101,7 +101,7 @@ def build(program_path: str | Path, out_dir: str | Path,
                "--request", str(request_path)]
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True,
-                                  timeout=timeout)
+                                  timeout=timeout, start_new_session=True)
         except subprocess.TimeoutExpired as exc:
             raise BlenderError(f"Blender timed out after {timeout:g}s",
                                _tail(str(exc))) from exc
@@ -128,7 +128,7 @@ def build(program_path: str | Path, out_dir: str | Path,
         ]
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True,
-                                  timeout=timeout)
+                                  timeout=timeout, start_new_session=True)
         except subprocess.TimeoutExpired as exc:
             subprocess.run([docker, "rm", "-f", container_name],
                            capture_output=True, text=True)

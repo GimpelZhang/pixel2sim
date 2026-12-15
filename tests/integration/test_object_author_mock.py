@@ -73,12 +73,20 @@ class ScriptedClient:
     def __init__(self, turns: list[list[tuple[str, dict]]]) -> None:
         self.turns = list(turns)
         self.calls = 0
+        self.generation_id: str | None = None
 
     def run_turn(self, messages, *, tools=None, system=None, max_tokens=4096,
                  temperature=None):
         assert tools and all("input_schema" in tool for tool in tools)
         blocks = self.turns[self.calls] if self.calls < len(self.turns) else []
         self.calls += 1
+        # P7: the mocked model echoes the generation credential in finish.
+        adjusted = []
+        for name, args in blocks:
+            if name == "finish":
+                args = {**args, "generation_id": self.generation_id}
+            adjusted.append((name, args))
+        blocks = adjusted
         uses = [ToolUse(id=f"call-{self.calls}-{i}", name=name, input=args)
                 for i, (name, args) in enumerate(blocks)]
         content = [{"type": "tool_use", "id": use.id, "name": use.name,
@@ -99,6 +107,7 @@ def _author(tmp_path, turns, *, budget=None, time_budget=None):
         budget=budget or Budget(max_calls=12, finish_reserve_calls=2),
         time_budget=time_budget or TimeBudget(wall_seconds=600),
     )
+    client.generation_id = author.generation_id
     return author, object_dir
 
 

@@ -37,6 +37,22 @@ def _json_read(path: Path) -> dict[str, Any]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+def _confidence_from_carving(carved: Mapping[str, Any]) -> dict[str, Any]:
+    """P2/D3: measurement provenance goes into facts as a confidence block."""
+    untrusted = bool(carved.get("untrusted", False))
+    loss = float(carved.get("measurement_loss_fraction") or 0.0)
+    kind = "untrusted" if untrusted else ("high" if loss < 0.15 else "medium")
+    return {
+        "kind": kind,
+        "untrusted": untrusted,
+        "loss_fraction": loss,
+        "removed_fraction": float(carved.get("removed_fraction") or 0.0),
+        "views_contributing": len(carved.get("views_contributing") or []),
+        "n_views": int(carved.get("n_views") or 0),
+        "method": (carved.get("source") or {}).get("method"),
+    }
+
+
 def _object_category(object_dir: Path) -> str | None:
     """Planner category for size caps; falls back to the object id."""
     path = Path(object_dir) / "object.json"
@@ -287,17 +303,16 @@ class RealBackend:
                   for p in sorted(depth_dir.glob("*.npy"))}
         if not masks or not depths:
             raise BackendError("measure: no masks or no depth after perception")
-        # Metric-depth alignment (Phase 2 A.5): MoGe's raw depth has a per-view
-        # scale bias; without this the carved boxes all collapse near the origin.
+        # Metric-depth alignment (Phase 2 A.5; Phase 4 adds per-view offsets and
+        # annealed truncation).  Without alignment the carved boxes collapse.
         try:
-            from p2s.perception.align import align_scales
+            from p2s.perception.align import (align_scales_offsets,
+                                              apply_depth_alignment)
 
-            alignment = align_scales(depths, cameras["views"], masks)
-            scales = alignment.get("scales") or {}
-            depths = {name: (depth * float(scales.get(name, 1.0))).astype(np.float32)
-                      for name, depth in depths.items()}
+            alignment = align_scales_offsets(depths, cameras["views"], masks)
+            depths = apply_depth_alignment(depths, alignment)
         except Exception as exc:
-            print(f"[measure] depth scale alignment skipped: "
+            print(f"[measure] depth alignment skipped: "
                   f"{type(exc).__name__}: {exc}", flush=True)
         carved = carve_bbox(masks, depths, cameras)
         association: dict[str, Any] | None = None
@@ -332,7 +347,9 @@ class RealBackend:
         facts = make_facts(str(object_dir.name), bbox=carved["bbox"], source=sources,
                            views=carved["views_used"],
                            notes=[f"voxel={carved['voxel_m']}m",
-                                  f"support>={carved['min_support']}"],
+                                  f"support>={carved['min_support']}",
+                                  f"untrusted={carved.get('untrusted')}"],
+                           confidence=_confidence_from_carving(carved),
                            extra={"carving": carved})
         write_facts(object_dir / "facts.json", facts)
         return facts
@@ -507,7 +524,10 @@ class RealBackend:
                                   f"3D components={len(clusters)}, "
                                   "chosen by crop-centre distance",
                                   "box percentile 2/98 within the component",
-                                  f"category={category!r}"])
+                                  f"category={category!r}"],
+                           confidence={"kind": "low", "untrusted": False,
+                                       "method": "depth_region_cluster",
+                                       "reason": "no instance mask; depth region fallback"})
         write_facts(object_dir / "facts.json", facts)
         return facts
 
@@ -594,6 +614,7 @@ class RealBackend:
             notes=[f"colour seed RGB={tuple(round(float(v), 3) for v in color)}",
                    f"views with colour mask={len(masks)}",
                    f"association={carved['association']}"],
+            confidence=_confidence_from_carving(carved),
             extra={"carving": carved})
         write_facts(object_dir / "facts.json", facts)
         return facts

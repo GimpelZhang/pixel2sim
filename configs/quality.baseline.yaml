@@ -1,0 +1,12 @@
+# Phase 4 baseline quality profile: reproduces the Phase 2/3 fit behaviour.
+# Use with tests/regression/run_all.py --quality configs/quality.baseline.yaml
+# when capturing the pre-mechanism regression snapshot.
+
+identifiability:
+  direction_mode: summed
+  min_changed_pixels: 20
+  step_fraction: 0.1
+
+parsimony:
+  enabled: false
+  max_mean_iou_loss: 0.002

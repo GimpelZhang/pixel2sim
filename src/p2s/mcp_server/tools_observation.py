@@ -18,11 +18,13 @@ from p2s.mcp_server.registry import (
     ToolResult,
     ToolSpec,
 )
+from p2s.mcp_server.receipts import file_digest
 from p2s.mcp_server.tools_common import (
     backend,
     bounded_png,
     evidence_dir,
     object_dir,
+    program_helpers,
     read_json,
     scene_dir,
 )
@@ -141,7 +143,9 @@ def _measure(ctx: ToolContext, args: MeasureInput) -> ToolResult:
                                      source_kind=source_kind)
     except BackendError as exc:
         raise ToolFailure("execution_error", str(exc)) from exc
-    return ToolResult(data={"facts": facts, "path": str(obj_dir / "facts.json")})
+    return ToolResult(data={"facts": facts, "path": str(obj_dir / "facts.json")},
+                      artifact_digest=file_digest(obj_dir / "facts.json"),
+                      helper_used=program_helpers(obj_dir))
 
 
 def _scene_planes(ctx: ToolContext, _args: ScenePlanesInput) -> ToolResult:

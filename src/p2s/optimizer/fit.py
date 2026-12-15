@@ -43,6 +43,28 @@ def _load_config(path: str | Path) -> dict[str, Any]:
     return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
 
 
+def _load_quality(path: str | Path | None) -> dict[str, Any]:
+    """Load configs/quality.yaml (P1/P2 knobs); absent file means defaults."""
+    candidates = [Path(path)] if path is not None else [Path("configs/quality.yaml")]
+    for candidate in candidates:
+        if candidate.exists():
+            import yaml
+            return yaml.safe_load(candidate.read_text(encoding="utf-8")) or {}
+    return {}
+
+
+def _merge_quality(config: dict[str, Any], quality: dict[str, Any]) -> None:
+    """Apply quality.yaml overrides to the fit configuration in place."""
+    for section in ("identifiability", "parsimony"):
+        if section in quality and isinstance(quality[section], dict):
+            merged = dict(config.get(section) or {})
+            merged.update(quality[section])
+            config[section] = merged
+    config.setdefault("parsimony", {})
+    config["parsimony"].setdefault("enabled", True)
+    config["parsimony"].setdefault("max_mean_iou_loss", 0.002)
+
+
 def _unit_initial(bounds: dict[str, ParamBounds],
                   values: Mapping[str, float] | None = None) -> torch.Tensor:
     out = []
@@ -88,6 +110,35 @@ def _count_changed(a: torch.Tensor, b: torch.Tensor) -> int:
     return int(((a > 0.5) != (b > 0.5)).sum())
 
 
+def _changed_per_view(a: torch.Tensor, b: torch.Tensor) -> list[int]:
+    """Pixels whose visible surface differs, counted per view (paper A.3.3)."""
+    diff = ((a > 0.5) != (b > 0.5))
+    views = int(diff.shape[0])
+    return [int(v) for v in diff.reshape(views, -1).sum(dim=1).tolist()]
+
+
+def direction_active(changed_per_view: list[int], min_pixels: int,
+                     total: int | None = None, mode: str = "per_view") -> bool:
+    """Whether one step direction may be searched.
+
+    Paper A.3.3: a direction is searched when *any* view changes at least
+    ``min_pixels`` of visible surface.  ``mode="summed"`` preserves the Phase 2/3
+    cross-view total for comparison runs.
+    """
+    if not changed_per_view and not total:
+        return False
+    if mode == "summed":
+        value = total if total is not None else sum(changed_per_view)
+        return value >= min_pixels
+    return max(changed_per_view or [0]) >= min_pixels
+
+
+def select_parsimony_reverts(losses: dict[str, float],
+                             max_mean_iou_loss: float) -> list[str]:
+    """Constants whose removal costs less than the threshold return to priors."""
+    return [name for name, loss in losses.items() if loss < max_mean_iou_loss]
+
+
 def _mean_iou(output, target_batch) -> float:
     pred = output.alpha[0, :, :, :, 0] > 0.5
     tgt = target_batch["object_mask"][0] > 0.5
@@ -98,12 +149,18 @@ def _mean_iou(output, target_batch) -> float:
 
 def _identifiability(program, bounds, initial_unit, pose_unit, cameras,
                      targets, resolution, config, min_pixels, step_fraction,
-                     min_iou_change, min_depth_change, device):
+                     min_iou_change, min_depth_change, device,
+                     direction_mode: str = "per_view"):
     """A constant is identifiable when a `step_fraction` change moves the
     mean IoU by at least `min_iou_change` or the depth loss by at least
     `min_depth_change` (user-approved CP2 rule, 2026-12-08).  The pixel count
     still narrows the search interval to the direction that changes the
     silhouette.
+
+    Phase 4 (paper A.3.3): the pixel gate is per view -- a direction is searched
+    when *any* view changes at least ``min_pixels`` of visible surface.  The
+    Phase 2/3 "sum across views" rule remains available as
+    ``direction_mode="summed"`` for comparison.
     """
     target_batch = resize_targets(targets, resolution, resolution, batch=1,
                                   device=device)
@@ -120,6 +177,8 @@ def _identifiability(program, bounds, initial_unit, pose_unit, cameras,
         step = max(step_fraction * abs(b.initial), 1e-6)
         unit_step = step / b.width if b.width > 1e-12 else 0.0
         changed = {}
+        changed_views = {}
+        active = {}
         delta_iou = {}
         delta_depth = {}
         for sign, label in ((1.0, "plus"), (-1.0, "minus")):
@@ -128,6 +187,8 @@ def _identifiability(program, bounds, initial_unit, pose_unit, cameras,
             valid = 0.0 <= float(unit[i]) <= 1.0
             if not valid or unit_step == 0:
                 changed[label] = 0
+                changed_views[label] = []
+                active[label] = False
                 delta_iou[label] = 0.0
                 delta_depth[label] = 0.0
                 continue
@@ -136,25 +197,34 @@ def _identifiability(program, bounds, initial_unit, pose_unit, cameras,
                                     device=device)
             except (ValueError, RuntimeError):
                 changed[label] = 0
+                changed_views[label] = []
+                active[label] = False
                 delta_iou[label] = 0.0
                 delta_depth[label] = 0.0
                 continue
             out = rasterize([scene], cameras, resolution, device=device)
-            changed[label] = _count_changed(base_alpha, out.alpha[0])
+            per_view = _changed_per_view(base_alpha, out.alpha[0])
+            changed_views[label] = per_view
+            changed[label] = sum(per_view)
+            active[label] = direction_active(per_view, min_pixels,
+                                             total=changed[label],
+                                             mode=direction_mode)
             delta_iou[label] = abs(_mean_iou(out, target_batch) - base_iou)
             delta_depth[label] = abs(float(compute_losses(
                 out, target_batch, config)["depth"].mean()) - base_depth)
         sensitive = (max(delta_iou.values()) >= min_iou_change
                      or max(delta_depth.values()) >= min_depth_change)
         info = {"identifiable": sensitive, "changed": changed,
+                "changed_per_view": changed_views,
+                "direction_active": active,
                 "delta_mean_iou": delta_iou, "delta_depth_loss": delta_depth}
         if not sensitive:
             result[name] = info
             continue
         lo, hi = b.lo, b.hi
-        if changed["plus"] < min_pixels:
+        if not active["plus"]:
             hi = b.initial
-        if changed["minus"] < min_pixels:
+        if not active["minus"]:
             lo = b.initial
         if hi - lo <= 1e-12:
             info["identifiable"] = False
@@ -466,14 +536,70 @@ def _admit(before, after, raw_edge, normalized_edge, values, bounds, rpy, xyz,
                                         "edge_normalized": normalized_edge}
 
 
+def _parsimony(program, bounds, best_unit, initial_unit, pose_unit, cameras,
+               score_targets, score_res, config, device, search_names,
+               base_mean_iou):
+    """Paper A.3.3 parsimony: revert constants that cost little silhouette.
+
+    Each changed identifiable constant is reverted to its pre-fit value on its
+    own; when the mean IoU drops by less than ``max_mean_iou_loss``, the revert
+    is kept.  Evaluated at score resolution for a stable final decision.
+    """
+    cfg = dict(config.get("parsimony") or {})
+    enabled = bool(cfg.get("enabled", True))
+    threshold = float(cfg.get("max_mean_iou_loss", 0.002))
+    payload: dict[str, Any] = {
+        "enabled": enabled,
+        "max_mean_iou_loss": threshold,
+        "evaluated": 0,
+        "reverted": 0,
+        "losses": {},
+        "reverted_constants": [],
+    }
+    if not enabled or not search_names:
+        return payload, best_unit
+    index = {name: i for i, name in enumerate(bounds)}
+    losses: dict[str, float] = {}
+    fitted_values: dict[str, float] = {}
+    for name in search_names:
+        idx = index[name]
+        if abs(float(best_unit[idx]) - float(initial_unit[idx])) <= 1e-12:
+            continue
+        unit = best_unit.clone()
+        unit[idx] = initial_unit[idx]
+        try:
+            scene = _make_scene(program, bounds, unit, pose_unit, device=device)
+            out = rasterize([scene], cameras, score_res, device=device)
+            candidate_iou = _mean_iou(out, score_targets)
+        except (ValueError, RuntimeError):
+            continue
+        losses[name] = float(base_mean_iou - candidate_iou)
+        fitted_values[name] = float(bounds[name].lo
+                                    + bounds[name].width * float(best_unit[idx]))
+    payload["evaluated"] = len(losses)
+    payload["losses"] = losses
+    reverted = select_parsimony_reverts(losses, threshold)
+    for name in reverted:
+        best_unit[index[name]] = initial_unit[index[name]]
+    payload["reverted"] = len(reverted)
+    payload["reverted_constants"] = [
+        {"name": name, "fitted": fitted_values[name],
+         "reverted_to": float(bounds[name].initial),
+         "mean_iou_loss": losses[name]} for name in reverted
+    ]
+    return payload, best_unit
+
+
 def fit_program(program_path: str | Path, evidence_dir: str | Path,
                 out_path: str | Path, max_seconds: float = 30.0,
                 seed: int = 0, config_path: str | Path = "configs/optimizer.yaml",
                 device: str = "cuda", cameras_path: str | Path | None = None,
                 initial_values: Mapping[str, float] | None = None,
-                initial_pose: Mapping[str, Any] | None = None
+                initial_pose: Mapping[str, Any] | None = None,
+                quality_path: str | Path | None = None
                 ) -> dict[str, Any]:
     config = _load_config(config_path)
+    _merge_quality(config, _load_quality(quality_path))
     program = TwinProgram(program_path)
     from p2s.dsl.twin.scene import run_program
     spec = run_program(program_path, None)
@@ -520,7 +646,8 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         search_res, config, int(ident_cfg["min_changed_pixels"]),
         float(ident_cfg["step_fraction"]),
         float(ident_cfg.get("min_mean_iou_change", 0.01)),
-        float(ident_cfg.get("min_depth_loss_change", 0.01)), device)
+        float(ident_cfg.get("min_depth_loss_change", 0.01)), device,
+        direction_mode=str(ident_cfg.get("direction_mode", "per_view")))
     search_names = [name for name, info in identifiability.items()
                     if info["identifiable"]]
     timings["identifiability_s"] = round(time.monotonic() - start, 3)
@@ -585,6 +712,13 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
     candidate_framed, candidate_mean = score_state(out_after)
     candidate_values = dict(values)
     kept_initial = not admitted
+    parsimony_cfg = dict(config.get("parsimony") or {})
+    parsimony_payload: dict[str, Any] = {
+        "enabled": bool(parsimony_cfg.get("enabled", True)),
+        "max_mean_iou_loss": float(parsimony_cfg.get("max_mean_iou_loss", 0.002)),
+        "evaluated": 0, "reverted": 0, "losses": {},
+        "reverted_constants": [],
+    }
     if kept_initial:
         # P7 step 6: a rejected fit keeps the original state.
         values = {name: float(b.lo + b.width * float(initial_unit[i]))
@@ -593,9 +727,28 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         after_iou = list(before_iou)
         framed, average = score_state(out_before)
         losses = compute_losses(out_before, score_targets, config)
+        parsimony_payload["skipped"] = "kept_initial"
     else:
         framed, average = candidate_framed, candidate_mean
         losses = compute_losses(out_after, score_targets, config)
+        # Paper A.3.3: revert constants whose removal is silhouette-free.
+        base_mean_iou = _mean_iou(out_after, score_targets)
+        parsimony_payload, best_unit = _parsimony(
+            program, bounds, best_unit, initial_unit, best_pose,
+            cameras["views"], score_targets, score_res, config, device,
+            search_names, base_mean_iou)
+        if parsimony_payload["reverted"]:
+            values = {name: float(b.lo + b.width * float(best_unit[i]))
+                      for i, (name, b) in enumerate(bounds.items())}
+            scene_final = _make_scene(program, bounds, best_unit, best_pose,
+                                      device=device)
+            out_after = rasterize([scene_final], cameras["views"], score_res,
+                                  device=device)
+            after_iou = _per_view_iou(out_after,
+                                      score_targets["object_mask"][0])
+            framed, average = score_state(out_after)
+            losses = compute_losses(out_after, score_targets, config)
+            timings["parsimony_s"] = round(time.monotonic() - start, 3)
     result = {
         "program": str(program_path),
         "evidence": str(evidence),
@@ -616,6 +769,8 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         "candidate_mean_iou": candidate_mean,
         "candidate_parameters": candidate_values,
         "kept_initial": kept_initial,
+        "parsimony": parsimony_payload,
+        "reverted_constants": parsimony_payload.get("reverted_constants", []),
         "duration_s": round(time.monotonic() - start, 3),
         "admitted": admitted,
         "rejection_reasons": reasons,

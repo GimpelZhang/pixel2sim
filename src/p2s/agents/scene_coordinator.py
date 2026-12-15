@@ -33,14 +33,16 @@ one kitchen; each image has a light grid (lines every 64 px, labelled every
    "region": "tl|tr|bl|br",
    "dependencies": ["other_object_id", ...],
    "free": false,
-   "measure_mode": "perceived"}
+   "measure_mode": "perceived",
+   "kind_row": {"count": 3, "spacing_m": 0.25, "facing_deg": 0.0}}
 ]}
 
 Rules: return exactly 10 objects: 8 distinct kitchen fixtures or appliances
 (cabinets, drawers, refrigerator, oven, sink, dishwasher, stovetop, ...) and the
 2 small objects on the counter (a box and a cylinder). Set `free` to true for
 exactly those 2 movable counter objects and false for every fixture/appliance.
-`region` is the quadrant
+Include `kind_row` only for a row of identical objects (count >= 2, spacing in
+metres, facing in degrees). `region` is the quadrant
 of the FIRST image where THIS instance is most visible (tl=top-left, tr=top-right,
 bl=bottom-left, br=bottom-right); use different quadrants for different objects
 where possible. ids are lowercase letters, digits and underscores; do not include
@@ -94,6 +96,8 @@ class SceneCoordinator:
         max_rounds: int = 3,
         max_tokens: int = 4096,
         plan_override: dict[str, Any] | None = None,
+        frame_check: bool = True,
+        hybrid: bool = False,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.scene_input = Path(scene_input_dir)
@@ -104,10 +108,14 @@ class SceneCoordinator:
         self.config_path = config_path
         self.max_rounds = max(1, int(max_rounds))
         self.max_tokens = max_tokens
+        self.frame_check = bool(frame_check)
+        self.hybrid = bool(hybrid)
+        self.monitor = None
         # Smoke/testing hook: a fixed plan instead of a planner model call.
         self.plan_override = plan_override
         self._accepted_centres: list[list[float]] = []
         self.author_factory = author_factory or self._default_author
+        self._plan_usage: dict[str, Any] = {}
         limits = role_limits("coordinator", config_path)
         self.budget = budget or Budget(int(limits["max_calls"]),
                                        int(limits["finish_reserve_calls"]))
@@ -138,6 +146,7 @@ class SceneCoordinator:
     def _plan(self) -> dict[str, Any]:
         result = self.client.complete(
             PLAN_PROMPT, images=self._scene_images(), max_tokens=self.max_tokens)
+        self._plan_usage = dict(result.usage or {})
         text = result.text
         start, end = text.find("{"), text.rfind("}")
         if start < 0 or end <= start:
@@ -227,6 +236,7 @@ class SceneCoordinator:
                         data = buf.getvalue()
                 (obs_dir / path.name).write_bytes(data)
         cameras = self.scene_input / "cameras.json"
+        box = None
         if cameras.exists():
             cameras_data = json.loads(cameras.read_text(encoding="utf-8"))
             box = crop_box(tuple(cameras_data.get("resolution") or (0, 0)))
@@ -240,6 +250,24 @@ class SceneCoordinator:
                 cameras_data["resolution"] = [x1 - x0, y1 - y0]
             (object_dir / "cameras.json").write_text(
                 json.dumps(cameras_data, indent=2) + "\n", encoding="utf-8")
+        # Precomputed scene depth (Phase 4 P3/P9): crop it to the same region so
+        # hybrid background objects reuse it without running MoGe per object.
+        depth_root = self.scene_input / "depth"
+        if depth_root.is_dir() and box is not None:
+            import numpy as np
+
+            x0, y0, x1, y1 = box
+            depth_out = object_dir / "evidence" / "depth"
+            for path in sorted(depth_root.glob("*.npy")):
+                try:
+                    data = np.load(path)
+                except (OSError, ValueError):
+                    continue
+                if data.ndim != 2:
+                    continue
+                cropped = data[y0:y1, x0:x1]
+                depth_out.mkdir(parents=True, exist_ok=True)
+                np.save(depth_out / path.name, cropped.astype(np.float32))
         for sub in ("evidence", "masks", "depth"):
             source = self.scene_input / sub
             if source.is_dir():
@@ -263,6 +291,7 @@ class SceneCoordinator:
 
     def run(self) -> dict[str, Any]:
         ctx = self._coordinator_ctx()
+        self._ctx = ctx
         if self.plan_override is not None:
             plan = dict(self.plan_override)
             (self.run_dir / "scene").mkdir(parents=True, exist_ok=True)
@@ -271,6 +300,33 @@ class SceneCoordinator:
                 encoding="utf-8")
         else:
             plan = self._plan()
+            prompt_tokens = int(self._plan_usage.get("input_tokens") or 0)
+            output_tokens = int(self._plan_usage.get("output_tokens") or 0)
+            if prompt_tokens or output_tokens:
+                ctx.context_tokens = prompt_tokens + output_tokens
+        if self.hybrid:
+            from p2s.scene.hybrid import assign_asset_sources
+
+            plan = assign_asset_sources(plan)
+        # P4: validate optional kind_row annotations on planned entries.
+        from p2s.scene.copy_pose import normalize_row_entry
+
+        for entry in plan.get("objects") or []:
+            try:
+                row = normalize_row_entry(entry)
+            except ValueError as exc:
+                print(f"[coordinator] ignoring invalid kind_row for "
+                      f"{entry.get('object_id')}: {exc}", flush=True)
+                entry.pop("kind_row", None)
+                continue
+            if row is not None:
+                entry["kind_row"] = row
+        if self.hybrid or plan.get("asset_source_summary"):
+            print(f"[coordinator] hybrid plan: "
+                  f"{plan.get('asset_source_summary')}", flush=True)
+        (self.run_dir / "scene" / "plan.json").write_text(
+            json.dumps(plan, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8")
         # Free-standing objects must be checked against all neighbours; the
         # fixtures' designed assembly fits are exempt by the scene scan.
         free_objects = sorted(
@@ -282,7 +338,11 @@ class SceneCoordinator:
             encoding="utf-8")
         author_summaries: list[dict[str, Any]] = []
         for entry in plan["objects"]:
-            self._prepare_object(entry)
+            object_dir = self._prepare_object(entry)
+            if (self.hybrid
+                    and entry.get("asset_source") == "dataset"
+                    and self._build_hybrid_object(entry, object_dir)):
+                continue
             print(f"[coordinator] delegating {entry['object_id']} "
                   f"({entry.get('category')})", flush=True)
             author = self.author_factory(
@@ -300,19 +360,47 @@ class SceneCoordinator:
         rounds = 0
         summary_text = ""
         repaired: set[str] = set()
+        loop_report: dict[str, Any] = {}
+        if self.frame_check:
+            try:
+                from p2s.scene_loop.monitor import SceneLoopMonitor
+
+                cameras = self.scene_input / "cameras.json"
+                self.monitor = SceneLoopMonitor(
+                    self.run_dir, cameras if cameras.exists() else None,
+                    scene_input_dir=self.scene_input,
+                    plan_path=self.run_dir / "scene" / "plan.json")
+            except Exception as exc:
+                print(f"[coordinator] scene loop monitor disabled: "
+                      f"{type(exc).__name__}: {exc}", flush=True)
+                self.monitor = None
         for rounds in range(1, self.max_rounds + 1):
+            if self.monitor is not None:
+                self.monitor.before_round(rounds)
             integrate_payload, _ = self.registry.call(ctx, "integrate", {})
             export_payload, _ = self.registry.call(ctx, "export_scene", {})
             scene_report = (export_payload.get("data") or {}).get("scene")
-            if export_payload.get("ok") and scene_report and scene_report.get("passed"):
+            if self.monitor is not None:
+                try:
+                    loop_report = self.monitor.after_export(rounds)
+                except Exception as exc:
+                    print(f"[coordinator] scene loop checks failed: "
+                          f"{type(exc).__name__}: {exc}", flush=True)
+                    loop_report = {"ok": True, "skipped": [str(exc)]}
+            checks_ok = bool(loop_report.get("ok", True))
+            if (export_payload.get("ok") and scene_report
+                    and scene_report.get("passed") and checks_ok):
                 summary_text = f"scene passed on round {rounds}"
                 break
-            implicated = self._implicated_objects(scene_report)
+            implicated = set(self._implicated_objects(scene_report))
+            implicated |= set(loop_report.get("implicated_objects") or [])
             summary_text = (f"round {rounds} failed; implicated objects: "
                             f"{sorted(implicated)}")
             if rounds == self.max_rounds or self.time_budget.expired:
                 break
-            for object_id in implicated:
+            if not implicated:
+                break
+            for object_id in sorted(implicated):
                 if object_id in repaired:
                     print(f"[coordinator] {object_id} still unresolved after its "
                           f"repair; marked unresolved", flush=True)
@@ -340,6 +428,7 @@ class SceneCoordinator:
             "authors": author_summaries,
             "rounds": rounds,
             "scene_report": scene_report,
+            "scene_loop": loop_report,
             "budget": self.budget.to_dict(),
             "time": self.time_budget.to_dict(),
             "total_calls": self.budget.calls_used + sum(
@@ -349,6 +438,49 @@ class SceneCoordinator:
         (self.run_dir / "summary.json").write_text(
             json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return summary
+
+    def _build_hybrid_object(self, entry: dict[str, Any],
+                             object_dir: Path) -> bool:
+        """Build a background entity from a retrieved dataset asset (P9).
+
+        Returns False on any failure so the caller falls back to the full
+        authored pipeline.
+        """
+        try:
+            facts_path = object_dir / "facts.json"
+            if not facts_path.exists():
+                backend = self.backend
+                if backend is None or not hasattr(backend, "measure_region"):
+                    from p2s.mcp_server.backend import RealBackend
+
+                    backend = RealBackend()
+                backend.measure_region(object_dir, object_dir / "evidence",
+                                       source_kind="inferred")
+            facts = json.loads(facts_path.read_text(encoding="utf-8"))
+            bbox = facts.get("bbox") or {}
+            size = bbox.get("size")
+            center = bbox.get("center")
+            if (not size or not center) and bbox.get("min") and bbox.get("max"):
+                size = [float(b) - float(a) for a, b in zip(bbox["min"], bbox["max"])]
+                center = [(float(a) + float(b)) / 2.0
+                          for a, b in zip(bbox["min"], bbox["max"])]
+            if not size or not center:
+                raise ValueError("measured box missing")
+            from p2s.scene.hybrid import build_dataset_object
+
+            info = build_dataset_object(
+                object_dir, entry["dataset_object_id"],
+                measured_size=[float(v) for v in size],
+                measured_center=[float(v) for v in center])
+            print(f"[coordinator] hybrid dataset asset "
+                  f"{entry['dataset_object_id']} -> {object_dir.name} "
+                  f"(scale={info['scale']:.3f}, 0 model calls)", flush=True)
+            return True
+        except Exception as exc:
+            print(f"[coordinator] hybrid asset failed for "
+                  f"{entry.get('object_id')}: {type(exc).__name__}: {exc}; "
+                  f"falling back to authored pipeline", flush=True)
+            return False
 
     def _ensure_exported(self, object_dir: Path) -> None:
         """Host-side safeguard: export an authored program so integrate works.
@@ -395,6 +527,15 @@ class SceneCoordinator:
                 self._rebuild_free_object(object_dir, free_entry.get("category"))
                 print(f"[coordinator] rebuilt free object {object_dir.name} "
                       f"from its measured box", flush=True)
+                # Record a real coordinator receipt for the host-written
+                # program (includes helper_used for the P8 sedimented helpers).
+                if getattr(self, "_ctx", None) is not None and (
+                        object_dir / "program.py").exists():
+                    try:
+                        self.registry.call(self._ctx, "read_program",
+                                           {"object": object_dir.name})
+                    except Exception:
+                        pass
             if not measured:
                 # A coarse depth-region box for a free object is not a usable
                 # measurement; leave it out rather than integrate a huge box.
@@ -592,17 +733,19 @@ class SceneCoordinator:
         if any(word in text for word in ("cylinder", "pot", "cup", "can")):
             radius = max(sx, sy) / 2.0
             source = (
-                'from p2s.dsl import Program\n\n'
+                'from p2s.dsl import Program\n'
+                'from p2s.dsl.helpers import standing_cylinder\n\n'
                 f'p = Program("{object_dir.name}")\n'
-                f'p.link("body").cylinder(radius={radius:.6g}, height={sz:.6g}, '
-                f'center=(0, 0, {sz / 2.0:.6g}))\n'
+                f'p.link("body").cylinder(**standing_cylinder('
+                f'radius={radius:.6g}, height={sz:.6g}))\n'
                 'p.build()\n')
         else:
             source = (
-                'from p2s.dsl import Program\n\n'
+                'from p2s.dsl import Program\n'
+                'from p2s.dsl.helpers import center_z\n\n'
                 f'p = Program("{object_dir.name}")\n'
                 f'p.link("body").box(size=({sx:.6g}, {sy:.6g}, {sz:.6g}), '
-                f'center=(0, 0, {sz / 2.0:.6g}))\n'
+                f'center=(0, 0, center_z({sz:.6g})))\n'
                 'p.build()\n')
         (object_dir / "program.py").write_text(source, encoding="utf-8")
         # The measured bbox centre is the object centre; the local primitive is

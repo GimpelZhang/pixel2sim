@@ -101,3 +101,48 @@ def bounded_png(data: bytes, long_edge: int = 768) -> bytes:
         buf = BytesIO()
         image.save(buf, format="PNG")
         return buf.getvalue()
+
+
+def program_helpers(obj_dir: Path) -> tuple[str, ...]:
+    """Names from ``p2s.dsl.helpers`` used by the object's program (P0/P8).
+
+    Detection is AST-based: imports from ``p2s.dsl.helpers`` (direct or via
+    ``p2s.dsl``) and calls to any exported helper name.  When the helpers module
+    does not exist or exports nothing, the result is empty.
+    """
+    import ast
+
+    path = Path(obj_dir) / "program.py"
+    try:
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+    except (OSError, SyntaxError, ValueError):
+        return ()
+    try:
+        from p2s.dsl import helpers as helpers_mod
+    except Exception:
+        return ()
+    exported = getattr(helpers_mod, "HELPER_NAMES", None)
+    if not exported:
+        exported = [name for name in dir(helpers_mod)
+                    if not name.startswith("_")
+                    and callable(getattr(helpers_mod, name, None))]
+    known = set(str(name) for name in exported)
+    if not known:
+        return ()
+    aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in (
+                "p2s.dsl.helpers", "p2s.dsl"):
+            for alias in node.names:
+                if alias.name in known:
+                    aliases[alias.asname or alias.name] = alias.name
+    used: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Name) and func.id in aliases:
+                used.add(aliases[func.id])
+            elif isinstance(func, ast.Attribute) and func.attr in known:
+                used.add(func.attr)
+    return tuple(sorted(used))

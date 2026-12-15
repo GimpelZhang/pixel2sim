@@ -11,7 +11,9 @@ from typing import Any
 import numpy as np
 
 from p2s.eval_benchmark.p2.cameras import project, root_inverse
-from p2s.perception.align import align_scales, visual_hull_scales
+from p2s.perception.align import (align_scales_offsets,
+                                  apply_depth_alignment,
+                                  visual_hull_scales)
 from p2s.perception.evidence import write_evidence
 from p2s.perception.workers import PerceptionError, run_moge, run_sam3
 
@@ -204,18 +206,20 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
         corners = np.array([[x, y, z] for x in (lo[0], hi[0])
                             for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
         corners = corners @ m_inv[:3, :3].T + m_inv[:3, 3]
-        alignment = visual_hull_scales(raw_depths, cameras["views"], object_masks,
-                                       corners.min(axis=0), corners.max(axis=0))
-        if str(alignment.get("method", "")).endswith("empty"):
-            alignment = align_scales(raw_depths, cameras["views"], object_masks)
+        alignment = align_scales_offsets(raw_depths, cameras["views"], object_masks,
+                                         bbox_min=corners.min(axis=0),
+                                         bbox_max=corners.max(axis=0))
+        if str(alignment.get("method", "")).endswith("fallback"):
+            alignment = align_scales_offsets(raw_depths, cameras["views"],
+                                             object_masks)
     else:
-        alignment = align_scales(raw_depths, cameras["views"], object_masks)
+        alignment = align_scales_offsets(raw_depths, cameras["views"], object_masks)
+    aligned_depths = apply_depth_alignment(raw_depths, alignment)
     depths = {}
     for view in cameras["views"]:
         name = view["name"]
-        scale = alignment["scales"][name]
         keep = object_masks[name] & valid[name] & (raw_depths[name] > 0)
-        depths[name] = np.where(keep, raw_depths[name] * scale, 0.0).astype(np.float32)
+        depths[name] = np.where(keep, aligned_depths[name], 0.0).astype(np.float32)
 
     missing = {link: sorted(name for name, mask in per.items() if mask.sum() == 0)
                for link, per in part_masks.items()}
@@ -226,7 +230,9 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
         "moge_checkpoint": str(moge_ckpt),
         "sam3_confidence": confidence,
         "alignment_scales": alignment["scales"],
+        "alignment_offsets": alignment.get("offsets", {}),
         "alignment_method": alignment.get("method", "a5"),
+        "alignment_truncation": alignment.get("truncation"),
         "alignment_ratios": alignment.get("ratios", {}),
         "alignment_pairs": alignment.get("pairs", {}),
         "missing_part_masks": missing,

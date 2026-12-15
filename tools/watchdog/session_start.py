@@ -20,9 +20,31 @@ TASK_RE = re.compile(r"^\s*-\s*\[(?P<mark>[ xX])\]\s*(?P<id>(?:P|T|W)\d+)\b")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 JOBS_DIR = Path(os.environ.get("P2S_JOBS_DIR", str(REPO_ROOT / "runs" / "watchdog")))
 STATE_FILE = Path(os.environ.get("P2S_STATE_FILE", str(REPO_ROOT / ".omc" / "p2s" / "session_state.json")))
-LEDGER = Path(os.environ.get("P2S_LEDGER", str(Path.home() / "robot" / "pixel2sim_phase3_Complete.md")))
 TERMINAL_WINDOW_S = 24 * 3600  # show only recent terminal jobs; older ones are noise
 TERMINAL_LIMIT = 10
+
+
+def discover_ledger() -> Path:
+    """The active phase ledger: ``$P2S_LEDGER`` or the highest-phase ledger.
+
+    Phase 4 must not depend on a hard-coded phase-3 path: each executor session
+    creates ``~/robot/pixel2sim_phase<N>_Complete.md`` and the hooks follow it.
+    """
+    override = os.environ.get("P2S_LEDGER")
+    if override:
+        return Path(override).expanduser()
+    root = Path.home() / "robot"
+    best: tuple[int, Path] | None = None
+    try:
+        for path in root.glob("pixel2sim_phase*_Complete.md"):
+            match = re.search(r"pixel2sim_phase(\d+)_Complete\.md$", path.name)
+            if match:
+                phase = int(match.group(1))
+                if best is None or phase > best[0]:
+                    best = (phase, path)
+    except OSError:
+        best = None
+    return best[1] if best else root / "pixel2sim_phase4_Complete.md"
 
 
 def read_json(path: Path):
@@ -80,8 +102,9 @@ def main() -> int:
         terminal.sort()
         lines.extend(text for _, text in terminal[:TERMINAL_LIMIT])
 
+    ledger = discover_ledger()
     try:
-        text = LEDGER.read_text(encoding="utf-8")
+        text = ledger.read_text(encoding="utf-8")
         pending = []
         done = 0
         for line in text.splitlines():
@@ -95,7 +118,7 @@ def main() -> int:
         lines.append(f"[P2S ledger] {done} done, {len(pending)} pending"
                      + (f": {', '.join(pending[:12])}" if pending else ""))
     except OSError:
-        lines.append(f"[P2S ledger] missing: {LEDGER}")
+        lines.append(f"[P2S ledger] missing: {ledger}")
 
     print("\n".join(lines))
     return 0

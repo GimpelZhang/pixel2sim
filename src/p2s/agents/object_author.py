@@ -10,6 +10,7 @@ compatible ``run_turn`` (tests use a scripted client).
 from __future__ import annotations
 
 import json
+import secrets
 import time
 from pathlib import Path
 from typing import Any, Sequence
@@ -212,6 +213,8 @@ class ObjectAuthor:
         self.time_budget = time_budget or time_budget_for("object_author", config_path)
         self.finished = False
         self.failure: str | None = None
+        # P7: per-run generation credential the finish call must echo.
+        self.generation_id = secrets.token_hex(8)
         # P4: real-model runs must see the authoring guide (hollow objects,
         # contact_exempt, unidentifiable constants).
         self.system_prompt = SYSTEM_PROMPT
@@ -254,6 +257,10 @@ class ObjectAuthor:
                         json.dumps(fewshot, ensure_ascii=False)[:8000])
         if self.extra_instruction:
             text.append(self.extra_instruction)
+        text.append(
+            f"Generation credential: {self.generation_id}. The final `finish` "
+            "call MUST pass generation_id with exactly this value; a finish "
+            "without it is rejected.")
         text.append("Begin. Use tools; finish with `finish`.")
         content.append({"type": "text", "text": "\n\n".join(text)})
         return content
@@ -295,6 +302,8 @@ class ObjectAuthor:
         views = _observation_views(self.object_dir)
         if views:
             lines.append("Views: " + ", ".join(views))
+        lines.append(f"Generation credential: {self.generation_id} "
+                     "(pass it as generation_id in finish).")
         lines.append("Continue: build/fit/look/validate_physics as needed, then "
                      "finish with a summary.")
         return [{"type": "text", "text": "\n".join(lines)}]
@@ -303,7 +312,8 @@ class ObjectAuthor:
         ctx = ToolContext(
             run_dir=self.run_dir, role="object_author", budget=self.budget,
             object_id=self.object_id, evidence_source=self.evidence_source,
-            backend=self.backend,
+            backend=self.backend, generation_id=self.generation_id,
+            require_generation=True,
         )
         ctx.ensure_dirs()
         tools = self.registry.tool_definitions("object_author")
@@ -352,6 +362,13 @@ class ObjectAuthor:
                   f"time_left={self.time_budget.remaining_s:.0f}s "
                   f"stop={turn.stop_reason} "
                   f"tool_uses={[u.name for u in turn.tool_uses]}", flush=True)
+            # P0 trace extension: record the model context that issued the
+            # calls of this turn (prompt + completion tokens, when reported).
+            usage = turn.usage or {}
+            prompt_tokens = int(usage.get("input_tokens") or 0)
+            output_tokens = int(usage.get("output_tokens") or 0)
+            if prompt_tokens or output_tokens:
+                ctx.context_tokens = prompt_tokens + output_tokens
             if not turn.tool_uses:
                 parsed = parse_text_tool_calls(turn.text)
                 if parsed:

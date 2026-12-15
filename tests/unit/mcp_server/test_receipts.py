@@ -44,6 +44,34 @@ def test_schema_fields_exact():
     assert tuple(_receipt().to_dict().keys()) == RECEIPT_FIELDS
 
 
+def test_extended_fields_round_trip():
+    receipt = _receipt(artifact_digest="a" * 64,
+                       helper_used=("row_copy", "yaw_grid"),
+                       context_tokens=1234)
+    restored = Receipt.from_json(receipt.to_json())
+    assert restored == receipt
+    assert restored.to_dict()["helper_used"] == ["row_copy", "yaw_grid"]
+
+
+def test_phase3_receipt_without_extended_fields_is_readable():
+    data = _receipt().to_dict()
+    for key in ("artifact_digest", "helper_used", "context_tokens"):
+        data.pop(key)
+    restored = Receipt.from_dict(data)
+    assert restored.artifact_digest is None
+    assert restored.helper_used == ()
+    assert restored.context_tokens is None
+
+
+def test_invalid_extended_fields_are_rejected():
+    with pytest.raises(ReceiptError):
+        _receipt(artifact_digest="not-a-digest")
+    with pytest.raises(ReceiptError):
+        _receipt(helper_used=("",))
+    with pytest.raises(ReceiptError):
+        _receipt(context_tokens=-1)
+
+
 def test_missing_field_is_rejected():
     data = _receipt().to_dict()
     data.pop("budget_left")
