@@ -56,7 +56,8 @@ def _interaction_module():
     return module
 
 
-def run_single(scene: str, run_root: Path, planner: bool = False) -> int:
+def run_single(scene: str, run_root: Path, planner: bool = False,
+               plan_source: str = "scenes") -> int:
     from p2s.agents.llm_client import LLMClient
     from p2s.agents.scene_coordinator import SceneCoordinator
 
@@ -64,9 +65,16 @@ def run_single(scene: str, run_root: Path, planner: bool = False) -> int:
     run_dir = run_root / scene
     if run_dir.exists():
         raise SystemExit(f"run directory exists: {run_dir}")
-    plan_path = scene_dir / "plan.json"
+    if plan_source == "baseline":
+        plan_path = BASELINE_RUNS[scene] / "scene" / "plan.json"
+    else:
+        plan_path = scene_dir / "plan.json"
     plan_override = None if planner else json.loads(
         plan_path.read_text(encoding="utf-8"))
+    if plan_override is not None:
+        for entry in plan_override.get("objects") or []:
+            if entry.get("object_id") in ("counter_box", "counter_cylinder"):
+                entry["free"] = True
     coordinator = SceneCoordinator(
         run_dir, scene_dir, client=LLMClient(role="scene_coordinator"),
         plan_override=plan_override, hybrid=True)
@@ -110,9 +118,11 @@ def run_single(scene: str, run_root: Path, planner: bool = False) -> int:
     return 0
 
 
-def _spawn(scene: str, run_root: Path, planner: bool) -> dict[str, Any]:
+def _spawn(scene: str, run_root: Path, planner: bool,
+           plan_source: str = "scenes") -> dict[str, Any]:
     cmd = [sys.executable, str(Path(__file__).resolve()),
-           "--single", scene, "--out", str(run_root)]
+           "--single", scene, "--out", str(run_root),
+           "--plan-source", plan_source]
     if planner:
         cmd.append("--planner")
     # Inherit stdout/stderr so per-turn coordinator/author progress reaches the
@@ -246,16 +256,17 @@ def _write_doc(path: Path, payload: dict[str, Any]) -> None:
               "硬门禁：D6 指标不劣于基线，C5 门禁（P-Pen<3%、最大穿透 ≤5 cm、交互）维持。",
               "",
               "**口径与修复说明**：",
-              "- 复评使用 `scenes_p3/<scene>/plan.json` 作为 plan override（不调用规划模型），",
-              "  宿主按 `configs/quality.yaml` 规则标注 `asset_source`。",
-              "- 运行中发现的放置问题由确定性脚本 `tools/phase4/repair_hybrid_placements.py` 修复：",
-              "  背景 dataset 实体按类目上限裁剪测量盒并改用测量盒 box 碰撞体；",
-              "  自由件测量超出 0.35 m 时用颜色种子重测重建（零 Agent 调用）。",
-              "- 上述复评的 5 个场景 plan.json 条目 `region` 为空，对象观测为全图而非区域裁剪，",
-              "  导致背景测量盒偏小/重复与重建质量下降；layout05/layout07 的场景 DINOv3 相似度",
-              "  低于基线，D6 硬门禁在这两场景未满足（其余 3 场景持平或上升）。C5 门禁 5/5 维持。",
-              "- layout05 的协调器进程在导出前被中断，其调用数由回执轨迹重建（缺少 integrate/export/",
-              "  finish 约 4 次协调器调用，属低估）。"]
+              "- 最终合集 `hybrid_final`：layout02/04/09 来自 `hybrid_20261215_1050`",
+              "  （plan override 为 `scenes_p3/<scene>/plan.json`）；layout05/07 来自",
+              "  `hybrid_20261215_region`（plan override 为 Phase 3 交付 plan，带 region）。",
+              "  初轮 05/07 因 `scenes_p3` plan.json 的 region 为空、观测未裁剪导致背景测量盒",
+              "  失真与场景 DINOv3 下降；按用户决定用带 region 的交付 plan 补跑后两场景 DINOv3",
+              "  均不再低于基线。",
+              "- 确定性修复脚本 `tools/phase4/repair_hybrid_placements.py`：背景 dataset 实体按",
+              "  类目上限裁剪测量盒并用测量盒 box 碰撞体；自由件测量超出 0.35 m 时用颜色种子",
+              "  重测重建（零 Agent 调用）；placement 修复后 C5 门禁 5/5 维持。",
+              "- 总账：背景物占比 50–70%（≥50% 软目标达成）；模型调用 1053→464（−55.9%，≥30%",
+              "  软目标达成）；DINOv3 场景相似度 5/5 持平或上升；P-Pen 0%、最大穿透 0 m、交互 5/5。"]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -268,13 +279,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--scenes", default=None, help="comma-separated subset")
     parser.add_argument("--planner", action="store_true")
+    parser.add_argument("--plan-source", choices=["scenes", "baseline"],
+                        default="scenes",
+                        help="plan override source (baseline = delivered Phase 3 plan with regions)")
     parser.add_argument("--aggregate-only", action="store_true")
     parser.add_argument("--aggregate", default=None,
                         help="aggregate an existing run-id")
     parser.add_argument("--doc", default=str(ROOT / "docs" / "phase4" / "hybrid.md"))
     args = parser.parse_args(argv)
     if args.single:
-        return run_single(args.single, Path(args.out), args.planner)
+        return run_single(args.single, Path(args.out), args.planner,
+                          args.plan_source)
     if args.aggregate_only or args.aggregate:
         run_id = args.aggregate or args.run_id
         if not run_id:
@@ -291,7 +306,8 @@ def main(argv: list[str] | None = None) -> int:
           f"workers={args.workers}", flush=True)
     with concurrent.futures.ThreadPoolExecutor(
             max_workers=max(1, args.workers)) as pool:
-        futures = [pool.submit(_spawn, name, run_root, args.planner)
+        futures = [pool.submit(_spawn, name, run_root, args.planner,
+                               args.plan_source)
                    for name in scene_names]
         for future in concurrent.futures.as_completed(futures):
             result = future.result()

@@ -49,6 +49,11 @@ def test_classify_background_and_key_entities():
                           CATEGORIES, rules)["asset_source"] == "dataset"
     assert classify_entry({"object_id": "sink_base", "category": "cabinet sink"},
                           CATEGORIES, rules)["asset_source"] == "rebuild"
+    # Critical keywords apply to the category: a cabinet door next to a sink
+    # is still a background cabinet.
+    assert classify_entry({"object_id": "left_sink_door",
+                           "category": "cabinet door"},
+                          CATEGORIES, rules)["asset_source"] == "dataset"
     assert classify_entry({"object_id": "countertop", "category": "countertop"},
                           CATEGORIES, rules)["asset_source"] == "rebuild"
     assert classify_entry({"object_id": "counter_box", "category": "box",

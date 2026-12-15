@@ -133,17 +133,20 @@ def classify_entry(entry: Mapping[str, Any],
     rules = dict(rules or DEFAULT_RULES)
     object_id = str(entry.get("object_id") or "")
     category = str(entry.get("category") or "")
-    text = f"{category} {object_id}".lower()
+    category_text = category.lower()
     if entry.get("free") or object_id.startswith(("p3_free", "counter_box",
                                                   "counter_cylinder")):
         return {"asset_source": "rebuild", "reason": "free_object"}
     if object_id in set(rules.get("always_rebuild_ids") or []):
         return {"asset_source": "rebuild", "reason": "always_rebuild_id"}
+    # Critical keywords are judged on the category, not the object id: a
+    # "cabinet door" next to a sink is still a cabinet, while the sink itself,
+    # countertop and faucet stay on the full authored pipeline.
     for keyword in rules.get("always_rebuild_keywords") or []:
-        if keyword.lower() in text:
+        if keyword.lower() in category_text:
             return {"asset_source": "rebuild", "reason": f"always_rebuild:{keyword}"}
     for keyword, dataset_categories in (rules.get("category_keywords") or {}).items():
-        if keyword.lower() not in text:
+        if keyword.lower() not in category_text:
             continue
         for dataset_category in dataset_categories:
             ids = categories.get(dataset_category) or []
