@@ -29,8 +29,10 @@
 ## 3. 已知限制与遗留
 
 0. **P9/D10 结果**：最终合集 `hybrid_final` 背景占比 50–70%、模型调用 1053→464（−55.9%）、
-   C5 门禁 5/5 维持、场景 DINOv3 5/5 持平或上升（layout05/07 初轮因 plan.json 无 region 下降，
-   用带 region 的 Phase 3 交付 plan 补跑后转正）。经验：场景计划必须带 region，否则测量盒失真。
+   C5 门禁 5/5（逐场景 checked 21/13/17/19/15 对 >0、P-Pen 0%、最大穿透 0 m、交互过）、
+   场景 DINOv3 5/5 持平或上升（layout05/07 初轮因 plan.json 无 region 下降，用带 region 的
+   Phase 3 交付 plan 补跑后转正）。经验：场景计划必须带 region；自由件需保留全分辨率视图做
+   颜色种子测量；背景 dataset 碰撞体应使用测量盒 box。
 1. **D2 参数找回**：程序级 5/30→6/30、逐 seed 66/150→72/150（+9.1%），未达软目标；
    Framed 均值上升但 `iou_all` 计数 19→16 下降；如实记录。
 2. **B8 拟合非确定性**：D1 回归重放使用 `configs/optimizer.regression.yaml`（关闭 Adam，

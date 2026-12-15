@@ -199,8 +199,14 @@ class SceneCoordinator:
                 source_root = self.scene_input / sub
                 break
         region = entry.get("region")
+        is_free = bool(entry.get("free") or object_id.startswith("p3_free")
+                       or object_id in ("counter_box", "counter_cylinder"))
 
         def crop_box(image_size: tuple[int, int]) -> tuple[int, int, int, int] | None:
+            if is_free:
+                # The synthetic free objects are small and colour-seeded from
+                # the full views; region crops can exclude them entirely.
+                return None
             if isinstance(region, str) and region in ("tl", "tr", "bl", "br", "full"):
                 width, height = image_size
                 half_w, half_h = width // 2, height // 2
@@ -253,10 +259,9 @@ class SceneCoordinator:
         # Precomputed scene depth (Phase 4 P3/P9): crop it to the same region so
         # hybrid background objects reuse it without running MoGe per object.
         depth_root = self.scene_input / "depth"
-        if depth_root.is_dir() and box is not None:
+        if depth_root.is_dir():
             import numpy as np
 
-            x0, y0, x1, y1 = box
             depth_out = object_dir / "evidence" / "depth"
             for path in sorted(depth_root.glob("*.npy")):
                 try:
@@ -265,9 +270,11 @@ class SceneCoordinator:
                     continue
                 if data.ndim != 2:
                     continue
-                cropped = data[y0:y1, x0:x1]
+                if box is not None:
+                    x0, y0, x1, y1 = box
+                    data = data[y0:y1, x0:x1]
                 depth_out.mkdir(parents=True, exist_ok=True)
-                np.save(depth_out / path.name, cropped.astype(np.float32))
+                np.save(depth_out / path.name, data.astype(np.float32))
         for sub in ("evidence", "masks"):
             source = self.scene_input / sub
             if source.is_dir():
@@ -767,7 +774,8 @@ class SceneCoordinator:
 
     @staticmethod
     def _needs_free_remeasure(object_dir: Path) -> bool:
-        """True when a free object only has the coarse depth-region fallback."""
+        """True when a free object only has the coarse depth-region fallback
+        or an implausibly large measurement (> 0.35 m)."""
         facts_path = object_dir / "facts.json"
         if not facts_path.exists():
             return True
@@ -776,7 +784,12 @@ class SceneCoordinator:
         except ValueError:
             return True
         method = (facts.get("source") or {}).get("method")
-        return method in (None, "depth_region_box")
+        if method in (None, "depth_region_box"):
+            return True
+        size = (facts.get("bbox") or {}).get("size")
+        if size and max(float(v) for v in size) > 0.35:
+            return True
+        return False
 
     def _rebuild_free_object(self, object_dir: Path,
                              category: str | None) -> None:

@@ -230,14 +230,27 @@ def _write_doc(path: Path, payload: dict[str, Any]) -> None:
              "`import-neoworld` 导入、按测量盒统一缩放并摆位，**零 Agent 调用**；",
              "counter/sink/faucet/自由件与无匹配类目一律 rebuild，且计入分母。",
              "",
-             "| scene | 背景占比 | 调用 基线 | 调用 混合 | 墙钟 s 基线 | 墙钟 s 混合 | DINOv3 基线 | DINOv3 混合 | P-Pen% 混合 | 最大穿透 m | 交互 | 门禁 |",
-             "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |"]
+             "| scene | 背景占比 | 调用 基线 | 调用 混合 | 墙钟 s 基线 | 墙钟 s 混合 | DINOv3 基线 | DINOv3 混合 | P-Pen% 混合 | checked/total 对 | 最大穿透 m | 交互 | C5 门禁 |",
+             "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |"]
+    hard_gate_checks = []
     for record in payload["scenes"]:
         hybrid = record["hybrid"]
         baseline = record["baseline"]
         summary = hybrid.get("plan_asset_summary") or {}
         fraction = summary.get("dataset_fraction")
-        passed = bool(hybrid.get("scene_passed")) and bool(hybrid.get("interaction_ok"))
+        ppen = hybrid.get("ppen_percent")
+        checked = hybrid.get("checked_pairs")
+        max_pen = hybrid.get("max_penetration_m")
+        interaction_ok = bool(hybrid.get("interaction_ok"))
+        c5_ok = (ppen is not None and float(ppen) < 3.0
+                 and checked is not None and int(checked) > 0
+                 and max_pen is not None and float(max_pen) >= -0.05
+                 and interaction_ok)
+        dino_b = baseline.get("dino_similarity")
+        dino_h = hybrid.get("dino_similarity")
+        d6_ok = (dino_b is None or dino_h is None
+                 or float(dino_h) >= float(dino_b) - 1e-9)
+        hard_gate_checks.append(bool(c5_ok and d6_ok))
         lines.append(
             f"| {record['scene_id']} | {_fmt(fraction)} | "
             f"{_fmt(baseline.get('total_calls'))} | "
@@ -246,12 +259,17 @@ def _write_doc(path: Path, payload: dict[str, Any]) -> None:
             f"{_fmt((hybrid.get('time') or {}).get('elapsed_s'), 1)} | "
             f"{_fmt(baseline.get('dino_similarity'))} | "
             f"{_fmt(hybrid.get('dino_similarity'))} | "
-            f"{_fmt(hybrid.get('ppen_percent'))} | "
-            f"{_fmt(hybrid.get('max_penetration_m'))} | "
+            f"{_fmt(ppen)} | "
+            f"{_fmt(checked)}/{_fmt(hybrid.get('total_pairs'))} | "
+            f"{_fmt(max_pen)} | "
             f"{_fmt(hybrid.get('interaction_ok'))} | "
-            f"{'通过' if passed else '失败'} |")
+            f"{'通过' if c5_ok else '失败'} |")
+    hard_ok = all(hard_gate_checks) if hard_gate_checks else False
     lines += ["", f"模型调用合计：基线 {payload.get('total_calls_baseline')} → "
               f"混合 {payload.get('total_calls_hybrid')}。",
+              f"**硬门禁总判定：{'通过' if hard_ok else '未达'}**"
+              f"（C5：P-Pen<3% 且 checked>0 且最大穿透 ≤5 cm 且交互通过；"
+              f"D6：场景 DINOv3 不劣于基线）。",
               "软目标：背景物占比 ≥50%、调用数下降 ≥30%（未达如实记录）；",
               "硬门禁：D6 指标不劣于基线，C5 门禁（P-Pen<3%、最大穿透 ≤5 cm、交互）维持。",
               "",

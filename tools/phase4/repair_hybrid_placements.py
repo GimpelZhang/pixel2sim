@@ -94,6 +94,119 @@ def _repair_free_object(object_dir: Path, category: str | None
             "new_center": center}
 
 
+def _write_free_program_and_export(object_dir: Path, facts: dict,
+                                   category: str | None) -> None:
+    from p2s.mcp_server.backend import RealBackend
+
+    bbox = facts.get("bbox") or {}
+    size = bbox.get("size")
+    center = bbox.get("center")
+    if not size or not center:
+        raise ValueError("facts have no bbox")
+    sx, sy, sz = (max(0.005, float(v)) for v in size)
+    cx, cy, cz = (float(v) for v in center)
+    text = f"{category or ''} {object_dir.name}".lower()
+    if any(word in text for word in ("cylinder", "pot", "cup", "can")):
+        radius = max(sx, sy) / 2.0
+        source = (
+            'from p2s.dsl import Program\n'
+            'from p2s.dsl.helpers import standing_cylinder\n\n'
+            f'p = Program("{object_dir.name}")\n'
+            f'p.link("body").cylinder(**standing_cylinder('
+            f'radius={radius:.6g}, height={sz:.6g}))\n'
+            'p.build()\n')
+    else:
+        source = (
+            'from p2s.dsl import Program\n'
+            'from p2s.dsl.helpers import center_z\n\n'
+            f'p = Program("{object_dir.name}")\n'
+            f'p.link("body").box(size=({sx:.6g}, {sy:.6g}, {sz:.6g}), '
+            f'center=(0, 0, center_z({sz:.6g})))\n'
+            'p.build()\n')
+    (object_dir / "program.py").write_text(source, encoding="utf-8")
+    pose = {"xyz": [cx, cy, cz - sz / 2.0], "rpy": [0.0, 0.0, 0.0]}
+    (object_dir / "fit.json").write_text(
+        json.dumps({"pose": pose, "source": "colour_seed_bbox_centre"},
+                   indent=2) + "\n", encoding="utf-8")
+    for stale in ("object.xml", "object.xml.unresolved", "spec.json", "report.json"):
+        path = object_dir / stale
+        if path.exists():
+            path.unlink()
+    backend = RealBackend()
+    backend.build(object_dir)
+    backend.validate(object_dir)
+
+
+def _repair_missing_free_objects(scene_dir: Path) -> list[dict]:
+    """Re-measure free objects from full-resolution scene inputs when the
+    region-cropped run failed to measure or include them."""
+    import os
+    from p2s.measurement.color_seed import free_object_color
+    from p2s.mcp_server.backend import RealBackend
+
+    data_root = Path(os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim"))
+    scene_input = data_root / "scenes_p3" / scene_dir.name
+    plan_path = scene_dir / "scene" / "plan.json"
+    plan = json.loads(plan_path.read_text(encoding="utf-8")) if plan_path.exists() else {}
+    ids = []
+    categories = {}
+    for entry in plan.get("objects") or []:
+        oid = str(entry.get("object_id"))
+        if entry.get("free") or oid.startswith("p3_free") or oid in (
+                "counter_box", "counter_cylinder"):
+            ids.append(oid)
+            categories[oid] = entry.get("category")
+    repaired = []
+    for oid in ids:
+        object_dir = scene_dir / "objects" / oid
+        facts_path = object_dir / "facts.json"
+        needs = not (object_dir / "object.xml").exists()
+        if facts_path.exists():
+            facts = json.loads(facts_path.read_text(encoding="utf-8"))
+            size = (facts.get("bbox") or {}).get("size")
+            if size and max(float(v) for v in size) > 0.35:
+                needs = True
+        else:
+            needs = True
+        if not needs:
+            continue
+        color = free_object_color(categories.get(oid), oid)
+        if color is None or not (scene_input / "cameras.json").exists():
+            continue
+        temp = scene_dir.parent / "_free_repair" / scene_dir.name / oid
+        if temp.exists():
+            import shutil
+
+            shutil.rmtree(temp)
+        (temp / "evidence" / "depth").mkdir(parents=True)
+        import shutil
+
+        shutil.copy2(scene_input / "cameras.json", temp / "cameras.json")
+        for source_dir, target_dir in (
+                (scene_input / "rgb", temp / "observations"),
+                (scene_input / "depth", temp / "evidence" / "depth")):
+            if not source_dir.is_dir():
+                continue
+            target_dir.mkdir(parents=True, exist_ok=True)
+            for path in sorted(source_dir.glob("*.png")) + sorted(source_dir.glob("*.npy")):
+                shutil.copy2(path, target_dir / path.name)
+        backend = RealBackend()
+        try:
+            facts = backend.measure_free_object(
+                temp, temp / "evidence", color=color, source_kind="inferred")
+        except Exception as exc:
+            repaired.append({"object_id": oid, "error":
+                             f"{type(exc).__name__}: {exc}"})
+            continue
+        object_dir.mkdir(parents=True, exist_ok=True)
+        facts_path.write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")
+        _write_free_program_and_export(object_dir, facts, categories.get(oid))
+        size = (facts.get("bbox") or {}).get("size")
+        repaired.append({"object_id": oid, "new_size": size,
+                         "new_center": (facts.get("bbox") or {}).get("center")})
+    return repaired
+
+
 def repair_scene(scene_dir: Path) -> dict:
     from p2s.scene.assembly import export_scene
     from p2s.scene.hybrid import build_dataset_object, cap_measured_box
@@ -104,8 +217,9 @@ def repair_scene(scene_dir: Path) -> dict:
                       for entry in plan.get("objects") or []}
     free_ids = {str(entry.get("object_id")) for entry in plan.get("objects") or []
                 if entry.get("free") or str(entry.get("object_id")).startswith(
-                    "p3_free")}
-    repaired_free = []
+                    "p3_free") or str(entry.get("object_id")) in (
+                        "counter_box", "counter_cylinder")}
+    repaired_free = _repair_missing_free_objects(scene_dir)
     for object_dir in sorted((scene_dir / "objects").iterdir()):
         if not object_dir.is_dir() or object_dir.name not in free_ids:
             continue
@@ -150,6 +264,30 @@ def repair_scene(scene_dir: Path) -> dict:
     interaction = _interaction_module().run(scene_dir / "scene" / "scene.xml")
     (scene_dir / "scene" / "interaction_report.json").write_text(
         json.dumps(interaction, indent=2) + "\n", encoding="utf-8")
+    scan = report.get("scan") or {}
+    checked = int(scan.get("checked_pairs") or 0)
+    max_pen = float(scan.get("max_penetration_m") or 0.0)
+    ppen = float(scan.get("ppen_percent") or 0.0)
+    c5_ok = bool(ppen < 3.0 and checked > 0 and max_pen >= -0.05
+                 and interaction.get("ok"))
+    # Keep the coordinator summary consistent with the repaired scene so a
+    # reader never sees the pre-repair scan numbers.
+    coord_path = scene_dir / "summary.json"
+    if coord_path.exists():
+        try:
+            coord = json.loads(coord_path.read_text(encoding="utf-8"))
+            coord["scene_report_before_repair"] = coord.get("scene_report")
+            coord["scene_report"] = report
+            coord["c5_gate"] = {"ok": c5_ok, "checked_pairs": checked,
+                                "max_penetration_m": max_pen,
+                                "ppen_percent": ppen,
+                                "interaction_ok": interaction.get("ok"),
+                                "placement_repair": True}
+            coord_path.write_text(
+                json.dumps(coord, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8")
+        except (OSError, ValueError):
+            pass
     summary_path = scene_dir / "hybrid_summary.json"
     if not summary_path.exists() and not (scene_dir / "summary.json").exists():
         # Worker was interrupted before writing the coordinator summary: rebuild
@@ -249,8 +387,15 @@ def repair_scene(scene_dir: Path) -> dict:
     if summary_path.exists():
         summary = json.loads(summary_path.read_text(encoding="utf-8"))
         summary["scene_passed"] = report.get("passed")
-        summary["ppen_percent"] = (report.get("scan") or {}).get("ppen_percent")
-        summary["max_penetration_m"] = (report.get("scan") or {}).get("max_penetration_m")
+        summary["ppen_percent"] = scan.get("ppen_percent")
+        summary["max_penetration_m"] = scan.get("max_penetration_m")
+        summary["checked_pairs"] = checked
+        summary["total_pairs"] = int(scan.get("total_pairs") or 0)
+        summary["exempt_pairs"] = int(scan.get("exempt_pairs") or 0)
+        summary["c5_gate"] = {"ok": c5_ok, "checked_pairs": checked,
+                              "max_penetration_m": max_pen,
+                              "ppen_percent": ppen,
+                              "interaction_ok": interaction.get("ok")}
         summary["n_objects"] = report.get("n_objects")
         summary["interaction_ok"] = interaction.get("ok")
         summary["interaction_failures"] = interaction.get("failures")
@@ -264,8 +409,10 @@ def repair_scene(scene_dir: Path) -> dict:
     return {"scene": scene_dir.name, "repaired": len(repaired),
             "repaired_free": repaired_free,
             "passed": report.get("passed"),
-            "max_penetration_m": (report.get("scan") or {}).get("max_penetration_m"),
-            "ppen_percent": (report.get("scan") or {}).get("ppen_percent"),
+            "c5_gate_ok": c5_ok,
+            "checked_pairs": checked,
+            "max_penetration_m": scan.get("max_penetration_m"),
+            "ppen_percent": scan.get("ppen_percent"),
             "interaction_ok": interaction.get("ok")}
 
 

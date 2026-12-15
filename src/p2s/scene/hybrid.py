@@ -52,16 +52,17 @@ DEFAULT_RULES = {
 # can span a whole wall/counter region and would otherwise swallow free objects.
 SIZE_CAPS = {
     "refrigerator": (0.95, 0.85, 2.05),
-    "dishwasher": (0.90, 0.70, 0.95),
-    "oven": (0.80, 0.70, 0.95),
+    "dishwasher": (0.90, 0.70, 0.90),
+    "oven": (0.80, 0.70, 0.90),
     "microwave": (0.65, 0.55, 0.50),
     "toaster": (0.40, 0.30, 0.30),
     "hamper": (0.75, 0.65, 0.90),
     "rack": (0.80, 0.60, 0.60),
-    "cabinet": (1.20, 0.75, 2.20),
-    "drawer": (1.20, 0.75, 1.10),
-    "organizer": (0.80, 0.70, 0.90),
-    "storage": (1.20, 0.75, 2.20),
+    "door": (0.90, 0.10, 0.90),
+    "cabinet": (1.20, 0.65, 0.90),
+    "drawer": (1.20, 0.65, 0.90),
+    "organizer": (0.80, 0.65, 0.90),
+    "storage": (1.20, 0.65, 0.90),
 }
 
 
