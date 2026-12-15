@@ -24,6 +24,7 @@ import json
 import math
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -510,18 +511,24 @@ def evaluate_all(testset: Path, out_path: Path, limit: int | None = None,
     records = []
     for row in rows:
         object_id = row["object_id"]
-        gt_root = testset / "_gt" / object_id
-        gt_masks = _gt_state_masks(gt_root)
-        record = {"object_id": object_id}
-        for mode, run_root in (("gt", GT_RUN), ("perceived", PERCEIVED_RUN)):
-            record[mode] = evaluate_object(object_id, run_root,
-                                           gt_masks=gt_masks)
+        partial = out_path.with_name(f".{object_id}.partial.json")
+        cmd = [sys.executable, str(Path(__file__).resolve()), "--object", object_id,
+               "--set", str(testset), "--partial-out", str(partial)]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if partial.exists():
+            record = json.loads(partial.read_text(encoding="utf-8"))
+            partial.unlink()
+        else:
+            record = {"object_id": object_id, "error":
+                      f"child failed rc={proc.returncode}: "
+                      f"{(proc.stdout + proc.stderr)[-500:]}"}
         records.append(record)
+        gt = record.get("gt") or {}
+        perceived = record.get("perceived") or {}
         print(f"[articulation] {object_id}: "
-              f"as5_gt={(record['gt'] or {}).get('as_giou_5state')} "
-              f"aor_gt={(record['gt'] or {}).get('aor')} "
-              f"as5_perc={(record['perceived'] or {}).get('as_giou_5state')} "
-              f"aor_perc={(record['perceived'] or {}).get('aor')}", flush=True)
+              f"as5_gt={gt.get('as_giou_5state')} aor_gt={gt.get('aor')} "
+              f"as5_perc={perceived.get('as_giou_5state')} "
+              f"aor_perc={perceived.get('aor')}", flush=True)
     _write_json(out_path, {"schema_version": 1, "states": STATES,
                            "fractions": FRACTIONS, "objects": records})
     return 0
@@ -533,12 +540,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dataset", default=str(DATASET))
     parser.add_argument("--render-gt", action="store_true")
     parser.add_argument("--evaluate", action="store_true")
+    parser.add_argument("--object", default=None, help="evaluate one object (child mode)")
+    parser.add_argument("--partial-out", default=None)
     parser.add_argument("--out", default=str(DATA_ROOT / "runs_p4" / "metrics"
                                              / "articulation.json"))
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--objects", default=None)
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
+    if args.object:
+        gt_masks = _gt_state_masks(Path(args.set) / "_gt" / args.object)
+        record = {"object_id": args.object}
+        for mode, run_root in (("gt", GT_RUN), ("perceived", PERCEIVED_RUN)):
+            record[mode] = evaluate_object(args.object, run_root,
+                                           gt_masks=gt_masks)
+        if args.partial_out:
+            _write_json(Path(args.partial_out), record)
+        else:
+            print(json.dumps(record, indent=1)[:2000])
+        return 0
     objects = set(args.objects.split(",")) if args.objects else None
     if args.render_gt:
         # render_gt_states honours --force through the env-free path below.

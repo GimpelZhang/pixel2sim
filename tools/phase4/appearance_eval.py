@@ -38,7 +38,7 @@ SCENES = [
     ("robocasa_layout09_style09", DATA_ROOT / "runs_p3" / "p8_scenes_relax79"
      / "robocasa_layout09_style09"),
 ]
-VIEWS = ["orbit00", "orbit04", "orbit08", "orbit12"]
+VIEWS = ["orbit00", "orbit04", "orbit08", "top00"]
 
 
 def _write_json(path: Path, payload: Any) -> None:

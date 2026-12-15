@@ -218,7 +218,7 @@ def evaluate_scene(name: str, run_dir: Path, out_root: Path) -> dict[str, Any]:
 
     cameras_path = SCENE_ROOT / name / "cameras.json"
     reference_root = SCENE_ROOT / name / "rgb"
-    views = ["orbit00", "orbit04", "orbit08", "orbit12"]
+    views = ["orbit00", "orbit04", "orbit08", "top00"]
     result: dict[str, Any] = {"scene_id": name, "run_dir": str(run_dir),
                               "similarity": None, "error": None}
     report_path = run_dir / "scene" / "scene_report.json"

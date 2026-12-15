@@ -268,7 +268,7 @@ class SceneCoordinator:
                 cropped = data[y0:y1, x0:x1]
                 depth_out.mkdir(parents=True, exist_ok=True)
                 np.save(depth_out / path.name, cropped.astype(np.float32))
-        for sub in ("evidence", "masks", "depth"):
+        for sub in ("evidence", "masks"):
             source = self.scene_input / sub
             if source.is_dir():
                 import shutil
@@ -439,6 +439,61 @@ class SceneCoordinator:
             json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return summary
 
+    def _hybrid_measure_box(self, object_dir: Path) -> dict[str, Any]:
+        """Robust depth-percentile box for a background entity (P9).
+
+        Used when the fixture depth-region measurement is rejected by the size
+        cap: background assets only need a plausible measured box to scale to.
+        """
+        import numpy as np
+
+        from p2s.measurement.carving import backproject_view
+        from p2s.measurement.facts import make_facts, write_facts
+
+        cameras = json.loads((object_dir / "cameras.json").read_text(encoding="utf-8"))
+        depth_dir = object_dir / "evidence" / "depth"
+        points = []
+        for view in cameras.get("views") or []:
+            path = depth_dir / f"{view['name']}.npy"
+            if not path.exists():
+                continue
+            depth = np.load(path).astype(np.float32)
+            mask = np.isfinite(depth) & (depth > 0.1)
+            if not mask.any():
+                continue
+            pts = backproject_view(mask, depth, view)
+            if len(pts):
+                points.append(pts)
+        if not points:
+            raise ValueError("no depth points for hybrid measurement")
+        all_points = np.concatenate(points, axis=0)
+        lo = np.percentile(all_points, 2, axis=0)
+        hi = np.percentile(all_points, 98, axis=0)
+        center = (lo + hi) / 2.0
+        size = np.maximum(hi - lo, 0.05)
+        meta = json.loads((object_dir / "object.json").read_text(encoding="utf-8"))
+        category = str(meta.get("category_name") or "").lower()
+        max_extent = 1.5
+        if "counter" in category:
+            max_extent = 2.5
+        longest = float(size.max())
+        if longest > max_extent:
+            size = size * (max_extent / longest)
+        box = {
+            "min": (center - size / 2.0).tolist(),
+            "max": (center + size / 2.0).tolist(),
+            "size": size.tolist(),
+            "center": center.tolist(),
+        }
+        facts = make_facts(
+            object_dir.name, bbox=box,
+            source={"kind": "inferred", "method": "hybrid_depth_percentile"},
+            views=[view["name"] for view in cameras.get("views") or []],
+            confidence={"kind": "low", "untrusted": False,
+                        "method": "hybrid_depth_percentile"})
+        write_facts(object_dir / "facts.json", facts)
+        return facts
+
     def _build_hybrid_object(self, entry: dict[str, Any],
                              object_dir: Path) -> bool:
         """Build a background entity from a retrieved dataset asset (P9).
@@ -454,8 +509,14 @@ class SceneCoordinator:
                     from p2s.mcp_server.backend import RealBackend
 
                     backend = RealBackend()
-                backend.measure_region(object_dir, object_dir / "evidence",
-                                       source_kind="inferred")
+                try:
+                    backend.measure_region(object_dir, object_dir / "evidence",
+                                           source_kind="inferred")
+                except Exception as measure_exc:
+                    print(f"[coordinator] hybrid region measure failed for "
+                          f"{object_dir.name} ({type(measure_exc).__name__}: "
+                          f"{measure_exc}); using percentile box", flush=True)
+                    self._hybrid_measure_box(object_dir)
             facts = json.loads(facts_path.read_text(encoding="utf-8"))
             bbox = facts.get("bbox") or {}
             size = bbox.get("size")

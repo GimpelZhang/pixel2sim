@@ -115,9 +115,10 @@ def _spawn(scene: str, run_root: Path, planner: bool) -> dict[str, Any]:
            "--single", scene, "--out", str(run_root)]
     if planner:
         cmd.append("--planner")
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    return {"scene": scene, "returncode": proc.returncode,
-            "tail": (proc.stdout or "")[-2000:] + (proc.stderr or "")[-2000:]}
+    # Inherit stdout/stderr so per-turn coordinator/author progress reaches the
+    # watchdog log while the long model run is in flight.
+    proc = subprocess.run(cmd)
+    return {"scene": scene, "returncode": proc.returncode, "tail": ""}
 
 
 def _baseline_record(scene: str) -> dict[str, Any]:
@@ -147,7 +148,7 @@ def _scene_similarity(run_dir: Path, scene: str) -> float | None:
     from p2s.metrics.similarity import encode_images, mean_matched_similarity
     from p2s.scene_loop.render import render_scene
 
-    views = ["orbit00", "orbit04", "orbit08", "orbit12"]
+    views = ["orbit00", "orbit04", "orbit08", "top00"]
     cameras = SCENE_ROOT / scene / "cameras.json"
     rendered = render_scene(run_dir, cameras, views=views, modes=("rgb",))
     paths = save_rgb_views(rendered, run_dir / "hybrid_render")

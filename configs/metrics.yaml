@@ -30,4 +30,4 @@ scene:
   max_penetration_m: 0.05
   interaction_push_n: 5.0
 
-frozen: false   # CP2 sets this to true and pins the table format
+frozen: true    # CP2 (2026-12-15): five-state AS-gIoU + AOR added, table format pinned

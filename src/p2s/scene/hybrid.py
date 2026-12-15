@@ -282,4 +282,5 @@ def build_dataset_object(object_dir: str | Path, dataset_object_id: str, *,
     }
     (object_dir / "asset_source.json").write_text(
         json.dumps(info, indent=2) + "\n", encoding="utf-8")
+    shutil.rmtree(work, ignore_errors=True)
     return info
