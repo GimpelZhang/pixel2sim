@@ -27,6 +27,9 @@ DEFAULT_OUT = Path("/mnt/E/pixel2sim/scenes_p3")
 RESOLUTION = 512
 ORBIT_ELEVATION = 25.0
 TOP_ELEVATION = 70.0
+# Phase 6 P1: widened from 45 deg so every planned fixture (including upper
+# cabinets in the narrow layout05 room) is visible in >=2 views.
+FOVY_DEG = 55.0
 DISTANCE = 4.6
 LOOKAT = (0.0, 0.0, 1.0)
 
@@ -52,8 +55,13 @@ def _look_at_quat(az_deg: float, el_deg: float, distance: float,
     right /= np.linalg.norm(right)
     down = np.cross(forward, right)
     # OpenCV: x right, y down, z forward.  MJCF looks along -z, y up.
+    # r_cv maps world vectors to OpenCV camera coordinates (rows: right, down,
+    # forward).  MuJoCo's local-to-world camera matrix has columns
+    # (right, -down, -forward), i.e. r_cv.T @ diag(1, -1, -1).  Using
+    # r_cv @ diag(...) here transposed the rendered camera orientation
+    # (Phase 6 P1 root cause: only symmetric poses such as az=90 matched).
     r_cv = np.stack([right, down, forward], axis=0)
-    r_mj = r_cv @ np.diag([1.0, -1.0, -1.0])
+    r_mj = r_cv.T @ np.diag([1.0, -1.0, -1.0])
     quat = Rotation.from_matrix(r_mj).as_quat()  # x y z w
     return eye.tolist(), [quat[3], quat[0], quat[1], quat[2]]
 
@@ -95,7 +103,7 @@ def _build_env(layout: int, style: int, seed: int,
                         "camera", name=spec["name"],
                         pos=" ".join(f"{v:.9g}" for v in spec["pos"]),
                         quat=" ".join(f"{v:.9g}" for v in spec["quat"]),
-                        fovy="45"))
+                        fovy=f"{FOVY_DEG:g}"))
                 self._p3_cameras_added = True
             if model is not None and free_specs and not getattr(self, "_p3_objects_added", False):
                 import xml.etree.ElementTree as ET
@@ -138,27 +146,47 @@ def _build_env(layout: int, style: int, seed: int,
     return env
 
 
+def _cv_camera_from_pose(pos, quat_wxyz, fovy_deg: float,
+                          resolution: int = RESOLUTION) -> dict:
+    """OpenCV K and world-to-camera T from a MuJoCo camera pose.
+
+    ``quat_wxyz`` is the MuJoCo camera quaternion (local-to-world rotation
+    ``r_mj``; MuJoCo cameras look along local -z with +y up).  A world point is
+    expressed in OpenCV camera coordinates as
+    ``diag(1, -1, -1) @ r_mj.T @ (P - pos)``.
+
+    Phase 6 P1 root cause: the old code used ``r_mj @ diag(1,-1,-1)`` (wrong
+    transpose order) and ``np.degrees(model.cam_fovy)`` although MuJoCo's
+    ``cam_fovy`` is already in degrees.  Non-symmetric views were rendered with
+    a transposed orientation and every focal length was off by ~1.35x.
+    """
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    pos = np.asarray(pos, dtype=float)
+    quat = np.asarray(quat_wxyz, dtype=float)
+    r_mj = Rotation.from_quat([quat[1], quat[2], quat[3], quat[0]]).as_matrix()
+    r_cv = np.diag([1.0, -1.0, -1.0]) @ r_mj.T
+    t = np.eye(4)
+    t[:3, :3] = r_cv
+    t[:3, 3] = -r_cv @ pos
+    fy = resolution / (2.0 * np.tan(np.radians(float(fovy_deg)) / 2.0))
+    k = np.array([[fy, 0.0, resolution / 2.0],
+                  [0.0, fy, resolution / 2.0],
+                  [0.0, 0.0, 1.0]])
+    return {"K": k.tolist(), "T_world_to_cam": t.tolist(),
+            "image_size": [resolution, resolution]}
+
+
 def _camera_matrices(model, view: dict) -> dict:
     import mujoco
     import numpy as np
 
     cam_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, view["name"])
-    pos = np.asarray(model.cam_pos[cam_id], dtype=float)
-    quat = np.asarray(model.cam_quat[cam_id], dtype=float)  # w x y z
-    from scipy.spatial.transform import Rotation
-
-    r_mj = Rotation.from_quat([quat[1], quat[2], quat[3], quat[0]]).as_matrix()
-    r_cv = r_mj @ np.diag([1.0, -1.0, -1.0])
-    t = np.eye(4)
-    t[:3, :3] = r_cv
-    t[:3, 3] = -r_cv @ pos
-    fovy = float(np.degrees(model.cam_fovy[cam_id]))
-    fy = RESOLUTION / (2.0 * np.tan(np.radians(fovy) / 2.0))
-    k = np.array([[fy, 0.0, RESOLUTION / 2.0],
-                  [0.0, fy, RESOLUTION / 2.0],
-                  [0.0, 0.0, 1.0]])
-    return {"name": view["name"], "K": k.tolist(),
-            "T_world_to_cam": t.tolist(), "image_size": [RESOLUTION, RESOLUTION]}
+    fovy = float(model.cam_fovy[cam_id])
+    pose = _cv_camera_from_pose(model.cam_pos[cam_id],
+                                model.cam_quat[cam_id], fovy)
+    return {"name": view["name"], "fovy_deg": fovy, **pose}
 
 
 def _truth(env) -> dict:

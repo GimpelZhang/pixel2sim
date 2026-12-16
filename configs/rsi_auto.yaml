@@ -29,14 +29,77 @@ generation:
             return top - height / divisor
       rationale: "top - height / divisor (z centring under a cap/rim)"
     - name: midpoint
-      signature: "midpoint(first, second)"
-      params: [first, second]
-      pattern: "Div(Add(V, V), 2)"
+      signature: "midpoint(first, second, divisor=2.0)"
+      params: [first, second, divisor]
+      pattern: "Div(Add(V, V), K)"
       implementation: |
-        def midpoint(first, second):
-            """Arithmetic mean of two coordinates."""
-            return (first + second) / 2.0
-      rationale: "(a + b) / 2 (midpoint of two coordinates)"
+        def midpoint(first, second, divisor=2.0):
+            """Scaled arithmetic mean of two coordinates."""
+            return (first + second) / divisor
+      rationale: "(a + b) / k (scaled midpoint of two coordinates)"
+    - name: place_above
+      signature: "place_above(base, height)"
+      params: [base, height]
+      pattern: "Add(V, V)"
+      implementation: |
+        def place_above(base, height):
+            """Top coordinate of a segment stacked above ``base``."""
+            return base + height
+      rationale: "base + height (stacked top coordinate)"
+    - name: scaled_dim
+      signature: "scaled_dim(value, factor)"
+      params: [value, factor]
+      pattern: "Mult(V, K)"
+      implementation: |
+        def scaled_dim(value, factor):
+            """Scale a dimension by a unitless factor."""
+            return value * factor
+      rationale: "value * factor (proportional dimension)"
+    - name: inset_panel
+      signature: "inset_panel(outer, margin)"
+      params: [outer, margin]
+      pattern: "Sub(V, V)"
+      implementation: |
+        def inset_panel(outer, margin):
+            """Inner dimension of a panel inset by ``margin``."""
+            return outer - margin
+      rationale: "outer - margin (inset dimension)"
+    - name: offset_value
+      signature: "offset_value(value, offset)"
+      params: [value, offset]
+      pattern: "Add(V, K)"
+      implementation: |
+        def offset_value(value, offset):
+            """Shift a coordinate by a constant offset."""
+            return value + offset
+      rationale: "value + constant (coordinate offset)"
+    - name: centered_clearance
+      signature: "centered_clearance(dim, divisor, clearance)"
+      params: [dim, divisor, clearance]
+      pattern: "Sub(Div(V, K), K)"
+      implementation: |
+        def centered_clearance(dim, divisor, clearance):
+            """Half-dimension minus a constant clearance."""
+            return dim / divisor - clearance
+      rationale: "dim / k - clearance (centred with clearance)"
+    - name: half_plus_offset
+      signature: "half_plus_offset(part, divisor, offset)"
+      params: [part, divisor, offset]
+      pattern: "Add(Div(V, K), V)"
+      implementation: |
+        def half_plus_offset(part, divisor, offset):
+            """Half of ``part`` plus an offset."""
+            return part / divisor + offset
+      rationale: "part / k + offset (offset from half extent)"
+    - name: inset_by_coeff
+      signature: "inset_by_coeff(dim, coeff, margin)"
+      params: [dim, coeff, margin]
+      pattern: "Sub(V, Mult(K, V))"
+      implementation: |
+        def inset_by_coeff(dim, coeff, margin):
+            """Shrink a dimension by a scaled margin."""
+            return dim - coeff * margin
+      rationale: "dim - coeff * margin (double-sided inset)"
 
 gate:
   tolerance: 1.0e-6

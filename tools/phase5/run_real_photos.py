@@ -131,9 +131,16 @@ def run_scene(scene: str, run_root: Path) -> dict[str, Any]:
     run_dir = run_root / scene
     if run_dir.exists():
         raise SystemExit(f"run directory exists: {run_dir}")
+    from p2s.agents.real_gates import load_real_gates
+    from p2s.mcp_server.backend import RealBackend
+
+    gates = load_real_gates()
+    backend = RealBackend(desktop_refine=True)
     coordinator = coordinator_cls(
         run_dir, scene_dir, client=LLMClient(role="scene_coordinator"),
-        plan_override=None, hybrid=False)
+        plan_override=None, hybrid=False, backend=backend,
+        max_rounds=int(gates["max_repair_rounds"]),
+        repair_round_wall_seconds=float(gates["repair_round_wall_seconds"]))
     summary = coordinator.run()
     xml = run_dir / "scene" / "scene.xml"
     free_objects = set()
@@ -194,6 +201,8 @@ def run_scene(scene: str, run_root: Path) -> dict[str, Any]:
         },
         "c5_ok": c5_ok,
         "time": summary.get("time"),
+        "budget_stops": summary.get("budget_stops") or [],
+        "recovered_from_scene_xml": False,
     }
 
 
@@ -255,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
               if item.strip()]
     run_id = args.run_id or ("real_" + _dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
     run_root = Path(args.out) / run_id
+    run_root.mkdir(parents=True, exist_ok=True)
     if args.single:
         result = run_scene(args.single, run_root)
         _write_json(run_root / args.single / "real_summary.json", result)
@@ -262,22 +272,37 @@ def main(argv: list[str] | None = None) -> int:
     def run_one(scene: str) -> dict[str, Any]:
         import subprocess
 
+        from p2s.agents.real_runner import run_scene_with_recovery
+
         print(f"[real_photos] {scene}: start", flush=True)
-        try:
-            proc = subprocess.run(
-                [sys.executable, str(Path(__file__).resolve()), "--single", scene,
-                 "--run-id", run_id, "--out", args.out])
-            summary_path = run_root / scene / "real_summary.json"
-            if summary_path.exists():
-                result = json.loads(summary_path.read_text(encoding="utf-8"))
-            else:
-                result = {"scene_id": scene,
-                          "error": f"child rc={proc.returncode}"}
-        except Exception as exc:
-            result = {"scene_id": scene,
-                      "error": f"{type(exc).__name__}: {exc}"}
+        scene_run_dir = run_root / scene
+        log_path = run_root / f"{scene}.child.log"
+        scene_input = SCENES_ROOT / scene
+        truth_path = SCENES_ROOT / f"{scene}_gt" / "truth.json"
+        state: dict[str, Any] = {}
+
+        def worker() -> int:
+            with log_path.open("w", encoding="utf-8") as log_fh:
+                proc = subprocess.run(
+                    [sys.executable, str(Path(__file__).resolve()), "--single",
+                     scene, "--run-id", run_id, "--out", args.out],
+                    stdout=log_fh, stderr=subprocess.STDOUT)
+            state["returncode"] = proc.returncode
+            return proc.returncode
+
+        result = run_scene_with_recovery(
+            scene, scene_run_dir, scene_input, truth_path, worker)
+        if state.get("returncode") not in (0, None) and log_path.exists():
+            tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+            result.setdefault("child_log_tail", tail)
+            scene_run_dir.mkdir(parents=True, exist_ok=True)
+            (scene_run_dir / "real_summary.json").write_text(
+                json.dumps(result, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8")
         print(f"[real_photos] {scene}: done ok={not result.get('error')} "
-              f"calls={result.get('total_calls')}", flush=True)
+              f"recovered={result.get('recovered_from_scene_xml')} "
+              f"calls={result.get('total_calls')} "
+              f"rc={state.get('returncode')}", flush=True)
         return result
 
     records: list[dict[str, Any]] = []

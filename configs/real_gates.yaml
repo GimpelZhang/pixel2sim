@@ -1,0 +1,19 @@
+# Phase 6 P2: real-photo (tabletop) run budgets and wall-clock gates.
+# Used by the real-photo runner and SceneCoordinator repair loop so runs stop
+# by explicit budget rules instead of manual wall-clock termination.
+
+schema_version: 1
+
+tabletop:
+  max_repair_rounds: 3          # repair rounds per scene (initial round + 2 repairs)
+  repair_round_wall_seconds: 1200   # 20 min cap per repair round
+  scene_wall_seconds: 10800     # 3 h per scene (coordinator budget)
+  object_wall_seconds: 1800     # 30 min per author episode
+  coordinator_max_calls: 64
+  object_max_calls: 24
+  # Measurement: small tabletop props prefer the colour-seed mask refinement
+  # combined with SAM-HQ; measurement regions are narrowed by depth/colour
+  # connected components rather than the full quadrant.
+  desktop_segmentation: color_seed_samhq
+  allow_unmeasured_repair: true
+  duplicate_centres: keep_all_instances

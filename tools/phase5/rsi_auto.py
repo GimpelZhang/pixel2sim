@@ -265,11 +265,17 @@ def generate(config: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         str(DATA_ROOT / "runs_p3"), str(DATA_ROOT / "runs_p4")]
     programs = _collect_programs(roots)
 
+    existing_helpers = set(BUILTIN_HELPERS)
+    try:
+        from p2s.dsl.helpers import HELPER_NAMES
+        existing_helpers |= set(HELPER_NAMES)
+    except Exception:
+        pass
     candidates: list[dict[str, Any]] = []
     evidence_report: list[dict[str, Any]] = []
     for template in templates:
         name = str(template.get("name"))
-        if name in BUILTIN_HELPERS:
+        if name in existing_helpers:
             continue
         pattern = _parse_pattern(str(template.get("pattern")))
         occurrences: list[dict[str, Any]] = []

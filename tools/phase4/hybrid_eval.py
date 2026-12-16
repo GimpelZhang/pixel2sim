@@ -289,6 +289,143 @@ def _write_doc(path: Path, payload: dict[str, Any]) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+
+# --------------------------------------------------------------------------
+# Phase 6 P1 deterministic replay (no model calls)
+# --------------------------------------------------------------------------
+
+def _write_box_object(object_dir: Path, object_id: str, box: dict[str, Any],
+                      category: str | None, source_method: str) -> None:
+    """Write an exact-AABB box object.xml + facts.json for replay scoring."""
+    import xml.etree.ElementTree as ET
+
+    from p2s.measurement.facts import make_facts, write_facts
+
+    object_dir.mkdir(parents=True, exist_ok=True)
+    lo = [float(v) for v in box["min"]]
+    hi = [float(v) for v in box["max"]]
+    size = [max(1e-3, hi[i] - lo[i]) for i in range(3)]
+    centre = [0.5 * (lo[i] + hi[i]) for i in range(3)]
+    root = ET.Element("mujoco", {"model": object_id})
+    ET.SubElement(root, "compiler", {"angle": "radian", "autolimits": "true"})
+    worldbody = ET.SubElement(root, "worldbody")
+    body = ET.SubElement(worldbody, "body", {"name": object_id, "pos": "0 0 0"})
+    ET.SubElement(body, "geom", {
+        "name": f"{object_id}_geom", "type": "box",
+        "size": " ".join(f"{0.5 * v:.9g}" for v in size),
+        "pos": " ".join(f"{v:.9g}" for v in centre),
+        "friction": "0.5 0.005 0.0001",
+    })
+    ET.indent(root, space="  ")
+    ET.ElementTree(root).write(object_dir / "object.xml", encoding="utf-8",
+                               xml_declaration=False)
+    facts = make_facts(
+        object_id,
+        bbox={"min": lo, "max": hi, "size": size, "center": centre},
+        source={"kind": "inferred", "method": source_method},
+        notes=[f"category={category!r}; "
+               f"tile_source={box.get('source')}; "
+               f"untrusted={bool(box.get('untrusted'))}"],
+        confidence={"kind": "untrusted" if box.get("untrusted") else "high",
+                    "untrusted": bool(box.get("untrusted")),
+                    "method": source_method})
+    write_facts(object_dir / "facts.json", facts)
+    (object_dir / "fit.json").write_text(json.dumps({
+        "pose": {"xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]},
+        "source": source_method,
+    }, indent=2) + "\n", encoding="utf-8")
+
+
+def replay_scene(scene: str, plan_root: Path, run_root: Path,
+                 measurement: str, *, priors_path: str | None = None) -> dict[str, Any]:
+    """Measure the plan on the scene input and integrate a box-proxy scene."""
+    from p2s.measurement.fixture_priors import load_fixture_priors
+    from p2s.measurement.scene_fixtures import measure_plan_fixtures
+    from p2s.scene.assembly import integrate
+
+    scene_input = plan_root / scene
+    plan = json.loads((scene_input / "plan.json").read_text(encoding="utf-8"))
+    run_dir = run_root / scene
+    if run_dir.exists():
+        raise SystemExit(f"run directory exists: {run_dir}")
+    (run_dir / "scene").mkdir(parents=True, exist_ok=True)
+    result = measure_plan_fixtures(
+        scene_input, plan, priors_path=priors_path,
+        legacy=(measurement == "legacy"))
+    boxes = result["boxes"]
+    source_method = ("phase6_legacy_percentile_cap" if measurement == "legacy"
+                     else "phase6_scene_fixture_measurement")
+    free_payload = {}
+    free_path = scene_input / "free_objects.json"
+    if free_path.exists():
+        free_payload = json.loads(free_path.read_text(encoding="utf-8"))
+    free_by_name = {str(item.get("name")): item
+                    for item in free_payload.get("free_objects") or []}
+    for entry in plan.get("objects") or []:
+        object_id = str(entry["object_id"])
+        object_dir = run_dir / "objects" / object_id
+        if entry.get("free"):
+            item = free_by_name.get(object_id)
+            if item is not None and item.get("pos"):
+                pos = [float(v) for v in item["pos"]]
+                spec = [float(v) for v in item.get("size") or [0.02, 0.02, 0.02]]
+                if item.get("type") == "cylinder":
+                    size = [2.0 * spec[0], 2.0 * spec[0],
+                            2.0 * (spec[1] if len(spec) > 1 else spec[0])]
+                else:
+                    size = [2.0 * v for v in spec[:3]]
+                box = {"min": [pos[i] - size[i] / 2.0 for i in range(3)],
+                       "max": [pos[i] + size[i] / 2.0 for i in range(3)],
+                       "source": "free_object_spawn", "untrusted": False}
+            else:
+                box = {"min": [0.0, 0.0, 0.0], "max": [0.05, 0.05, 0.05],
+                       "source": "free_object_placeholder", "untrusted": True}
+        else:
+            box = boxes.get(object_id)
+            if box is None:
+                box = {"min": [0.0, 0.0, 0.0], "max": [0.5, 0.5, 0.5],
+                       "source": "prior_fallback", "untrusted": True}
+        _write_box_object(object_dir, object_id, box, entry.get("category"),
+                          source_method)
+    (run_dir / "scene" / "plan.json").write_text(
+        json.dumps(plan, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8")
+    free_objects = [str(entry["object_id"]) for entry in plan.get("objects") or []
+                    if entry.get("free")]
+    (run_dir / "scene" / "free_objects.json").write_text(
+        json.dumps({"free_objects": free_objects}, indent=2) + "\n",
+        encoding="utf-8")
+    report = integrate(run_dir)
+    (run_dir / "replay_measurement.json").write_text(
+        json.dumps({"measurement": measurement,
+                    "plan": str(scene_input / "plan.json"),
+                    "calibration": result.get("calibration"),
+                    "boxes": boxes,
+                    "units": {k: v for k, v in result.items()
+                              if k not in ("boxes", "calibration")}},
+                   indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8")
+    print(f"[replay] {scene} measurement={measurement} "
+          f"objects={len(plan.get('objects') or [])} "
+          f"calibrated_views={len((result.get('calibration') or {}).get('details') or {})} "
+          f"tiles={result.get('tile_count')}", flush=True)
+    return report
+
+
+def replay_all(plan_root: Path, out_root: Path, run_id: str,
+               measurement: str, scenes: list[str] | None = None,
+               priors_path: str | None = None) -> Path:
+    run_root = out_root / run_id
+    run_root.mkdir(parents=True, exist_ok=True)
+    selected = scenes or sorted(BASELINE_RUNS)
+    for scene in selected:
+        replay_scene(scene, plan_root, run_root, measurement,
+                     priors_path=priors_path)
+    _write_json(run_root / "replay_index.json", {
+        "schema_version": 1, "run_id": run_id, "measurement": measurement,
+        "plan_root": str(plan_root), "scenes": selected})
+    return run_root
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--single", default=None, help="run one scene")
@@ -304,7 +441,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--aggregate", default=None,
                         help="aggregate an existing run-id")
     parser.add_argument("--doc", default=str(ROOT / "docs" / "phase4" / "hybrid.md"))
+    parser.add_argument("--replay", choices=["fixed", "legacy"], default=None,
+                        help="Phase 6 P1 deterministic box-proxy replay (no models)")
+    parser.add_argument("--plan-root", default=str(DATA_ROOT / "scenes_p3"))
+    parser.add_argument("--priors", default=None)
     args = parser.parse_args(argv)
+    if args.replay:
+        scenes = (args.scenes.split(",") if args.scenes else None)
+        replay_all(Path(args.plan_root), Path(args.out), args.run_id,
+                   args.replay, scenes, priors_path=args.priors)
+        return 0
     if args.single:
         return run_single(args.single, Path(args.out), args.planner,
                           args.plan_source)
