@@ -14,6 +14,7 @@ from typing import Sequence
 HELPER_NAMES = (
     "arc_points",
     "center_z",
+    "centered_below",
     "inner_from_wall",
     "inset_dim",
     "ratio_dim",
@@ -41,6 +42,17 @@ def center_z(height: float, base: float = 0.0, offset: float = 0.0) -> float:
 def ratio_dim(dim: float, ratio: float) -> float:
     """Scale a dimension by a unitless ``ratio``."""
     return float(dim) * float(ratio)
+
+
+def centered_below(top: float, height: float, divisor: float = 2.0) -> float:
+    """Centre coordinate of a segment hanging below ``top``.
+
+    ``top`` and ``height`` must use the same length unit (e.g. metres);
+    ``divisor`` defaults to 2.0, i.e. half-height centring below ``top``
+    (equivalent to ``top - 0.5 * height`` when left at the default).
+    Example: ``collar_zc = centered_below(collar_top, collar_H, 2.0)``.
+    """
+    return top - height / divisor
 
 
 def inner_from_wall(outer: float, thickness: float) -> float:

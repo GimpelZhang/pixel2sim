@@ -483,12 +483,12 @@ def edge_readings_audit(run_dir: str | Path, scene_input: str | Path, *,
                 continue
             view_dirs = [_view_direction(view) for _ in rays]
             # Single-view rays are combined below per object; retain raw rays.
-            entries[-len(rays):] = [
+            entries.extend([
                 {"object_id": object_id, "view": view_name, "side": ray["side"],
                  "ray": ray, "view_direction": view_dirs[i],
                  "inlier_fraction": ray["inlier_fraction"],
                  "n_points": ray["n_points"]}
-                for i, ray in enumerate(rays)]
+                for i, ray in enumerate(rays)])
         # Object-level combination happens after collecting all views below.
     # Aggregate per object and side across views.
     by_object: dict[str, list[dict[str, Any]]] = {}

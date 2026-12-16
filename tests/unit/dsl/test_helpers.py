@@ -7,14 +7,16 @@ import math
 import pytest
 
 from p2s.dsl.helpers import (HELPER_NAMES, arc_points, center_z,
-                             inner_from_wall, inset_dim, ratio_dim,
-                             row_offsets, stack_top, standing_cylinder)
+                             centered_below, inner_from_wall, inset_dim,
+                             ratio_dim, row_offsets, stack_top,
+                             standing_cylinder)
 
 
 def test_helper_names_are_the_accepted_set():
     assert set(HELPER_NAMES) == {
-        "arc_points", "center_z", "inner_from_wall", "inset_dim",
-        "ratio_dim", "row_offsets", "stack_top", "standing_cylinder"}
+        "arc_points", "center_z", "centered_below", "inner_from_wall",
+        "inset_dim", "ratio_dim", "row_offsets", "stack_top",
+        "standing_cylinder"}
 
 
 def test_derived_dimension_helpers():
@@ -25,6 +27,8 @@ def test_derived_dimension_helpers():
     assert center_z(0.4, base=1.0, offset=0.009) == pytest.approx(1.191)
     assert ratio_dim(0.5, 0.78) == pytest.approx(0.39)
     assert inner_from_wall(0.2, 0.012) == pytest.approx(0.188)
+    assert centered_below(0.212, 0.048) == pytest.approx(0.188)
+    assert centered_below(0.5, 0.25, divisor=4.0) == pytest.approx(0.4375)
 
 
 def test_standing_cylinder_kwargs_fit_cylinder_api():

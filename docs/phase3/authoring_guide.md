@@ -108,7 +108,7 @@ p.joint("cover_slide", parent="housing", child="cover", ...,
 
 ```python
 from p2s.dsl.helpers import (
-    arc_points, center_z, inner_from_wall, inset_dim,
+    arc_points, center_z, centered_below, inner_from_wall, inset_dim,
     ratio_dim, row_offsets, stack_top, standing_cylinder,
 )
 ```
@@ -117,6 +117,8 @@ from p2s.dsl.helpers import (
 - `inset_dim(dim, margin)`：尺寸内缩（`dim - margin`，下限 0）。
 - `center_z(height, base=0.0, offset=0.0)`：半高居中（`base + height/2 - offset`）。
 - `ratio_dim(dim, ratio)`：按比例缩放尺寸。
+- `centered_below(top, height, divisor=2.0)`：顶面在 `top` 的部件中心（`top - height / divisor`，
+  默认半高居中；`top` 与 `height` 同单位），例如 `collar_zc = centered_below(collar_top, collar_H)`。
 - `inner_from_wall(outer, thickness)`：空心壁内径（`outer - thickness`）。
 - `standing_cylinder(radius, height, at_z=0.0)`：立在基面的圆柱关键字参数，
   用法 `link.cylinder(**standing_cylinder(r, h, at_z))`。
