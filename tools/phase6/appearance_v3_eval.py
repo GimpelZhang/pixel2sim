@@ -42,7 +42,11 @@ SCENES = [
     ("robocasa_layout07_style07", DATA_ROOT / "runs_p3" / "p8_scenes_relax79" / "robocasa_layout07_style07"),
     ("robocasa_layout09_style09", DATA_ROOT / "runs_p3" / "p8_scenes_relax79" / "robocasa_layout09_style09"),
 ]
-VIEWS = ["orbit00", "orbit02", "orbit04", "orbit06", "orbit08", "orbit10", "top00", "top02"]
+# Metrics views (same four views as the Phase 5 appearance baseline).
+VIEWS = ["orbit00", "orbit04", "orbit08", "top00"]
+# All observed views used for the 3D pixel<->geom visibility alignment.
+ALIGN_VIEWS = ([f"orbit{i:02d}" for i in range(12)]
+               + [f"top{i:02d}" for i in range(4)])
 
 
 def _write_json(path: Path, payload: Any) -> None:
@@ -69,29 +73,30 @@ def _scratch(run_dir: Path, out_root: Path) -> Path:
     return scratch
 
 
-def _observed(scene: str) -> dict[str, Any]:
+def _observed(scene: str, views: list[str] | None = None,
+              scene_root: Path | None = None) -> dict[str, Any]:
     import numpy as np
     from PIL import Image
 
+    root = (scene_root / scene) if scene_root is not None else (SCENE_ROOT / scene)
     images = {}
-    for view in VIEWS:
-        path = SCENE_ROOT / scene / "rgb" / f"{view}.png"
+    for view in (views or VIEWS):
+        path = root / "rgb" / f"{view}.png"
         if path.exists():
             images[view] = np.asarray(Image.open(path).convert("RGB"))
     return images
 
 
 def _object_masks(render: dict[str, Any], model: Any) -> dict[str, Any]:
+    import mujoco
     import numpy as np
 
-    from p2s.scene_loop.render import object_pixel_maps
-
     out = {}
+    geom_ids_allowed = set(_object_geom_ids(model))
     for view, segmentation in (render.get("segmentation") or {}).items():
-        objects = object_pixel_maps(model, segmentation)["objects"]
-        mask = np.zeros(segmentation.shape[:2], dtype=bool)
-        for value in objects.values():
-            mask |= value
+        geom_ids = (segmentation[..., 0] if np.ndim(segmentation) == 3
+                    else segmentation)
+        mask = np.isin(geom_ids, list(geom_ids_allowed))
         out[view] = mask
     return out
 
@@ -101,8 +106,6 @@ def _object_geom_ids(model: Any) -> list[int]:
 
     ids = []
     for geom_id in range(model.ngeom):
-        if int(model.geom_contype[geom_id]) != 0 or int(model.geom_conaffinity[geom_id]) != 0:
-            continue
         body_id = int(model.geom_bodyid[geom_id])
         body_name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id) or ""
         if "__" in body_name:
@@ -211,7 +214,11 @@ def _save_rgb(images: dict[str, Any], out_dir: Path) -> list[str]:
 
 
 def evaluate_scene(scene: str, run_dir: Path, out_root: Path, *,
-                   k_regions: int = 6) -> dict[str, Any]:
+                   k_regions: int = 6,
+                   scene_input_root: Path = SCENE_ROOT,
+                   depth_tolerance_m: float = 0.25,
+                   align_stride: int = 4,
+                   fit_lights: bool = True) -> dict[str, Any]:
     import mujoco
     import numpy as np
 
@@ -225,10 +232,11 @@ def evaluate_scene(scene: str, run_dir: Path, out_root: Path, *,
                                         mean_matched_similarity)
     from p2s.scene_loop.render import render_scene
 
-    cameras = SCENE_ROOT / scene / "cameras.json"
+    cameras = scene_input_root / scene / "cameras.json"
     scratch = _scratch(run_dir, out_root)
     scene_xml = scratch / "scene" / "scene.xml"
-    observed = _observed(scene)
+    observed = _observed(scene, VIEWS, scene_input_root)
+    observed_align = _observed(scene, ALIGN_VIEWS, scene_input_root)
     result: dict[str, Any] = {"scene_id": scene, "run_dir": str(run_dir),
                               "scratch": str(scratch), "error": None,
                               "views": VIEWS}
@@ -251,32 +259,40 @@ def evaluate_scene(scene: str, run_dir: Path, out_root: Path, *,
                      float(eyes[:, 1].min() - 0.5),
                      float(eyes[:, 0].max() + 0.5),
                      float(eyes[:, 1].max() + 0.5)]
-        _disable_headlight(scene_xml)
-        add_area_lights(scene_xml, footprint, height_m=2.6, columns=3, rows=2)
-
         def render_with(intensity: float) -> dict[str, Any]:
             scale_light_intensity(scene_xml, intensity)
             rendered = render_scene(scratch, cameras, views=VIEWS,
                                     modes=("rgb",))
             return rendered.get("rgb") or {}
 
-        light_fit = fit_light_intensity(render_with, observed, masks, iterations=7)
-        result["light"] = {"intensity": light_fit["intensity"],
-                           "error": light_fit["error"]}
-        scale_light_intensity(scene_xml, light_fit["intensity"])
+        if fit_lights:
+            _disable_headlight(scene_xml)
+            add_area_lights(scene_xml, footprint, height_m=2.6, columns=3, rows=2)
+            light_fit = fit_light_intensity(render_with, observed, masks,
+                                            iterations=7)
+            result["light"] = {"intensity": light_fit["intensity"],
+                               "error": light_fit["error"]}
+            scale_light_intensity(scene_xml, light_fit["intensity"])
+        else:
+            # Scene XML keeps its own lighting (P1 fixed replay scenes inherit
+            # the calibrated-input render lighting); only materials are fitted.
+            light_fit = {"intensity": None,
+                         "error": result["brightness_before"]}
+            result["light"] = {"intensity": None,
+                               "error": result["brightness_before"],
+                               "mode": "preserved_scene_lighting"}
 
         geometry_render = render_scene(
-            scratch, cameras, views=VIEWS,
-            modes=("rgb", "depth", "segmentation"))
+            scratch, cameras, views=ALIGN_VIEWS,
+            modes=("depth", "segmentation"))
         model = mujoco.MjModel.from_xml_path(str(scene_xml))
         object_geoms = _object_geom_ids(model)
         alignment = align_observed_pixels_to_geoms(
-            observed, SCENE_ROOT / scene, cameras, geometry_render,
-            geom_ids_allowed=object_geoms, stride=3,
-            depth_tolerance_m=0.08)
+            observed_align, scene_input_root / scene, cameras, geometry_render,
+            geom_ids_allowed=object_geoms, stride=align_stride,
+            depth_tolerance_m=depth_tolerance_m)
         observed_pixels = alignment["observed_pixels"]
-        aligned_total = sum(int(np.asarray(p).sum() // 3)
-                            for per_view in observed_pixels.values()
+        aligned_total = sum(len(p) for per_view in observed_pixels.values()
                             for p in per_view.values())
         result["alignment"] = {
             "geoms_with_samples": len(observed_pixels),
@@ -306,12 +322,12 @@ def evaluate_scene(scene: str, run_dir: Path, out_root: Path, *,
                 base_colors = _geom_material_colors(scene_xml)
                 _write_geom_materials(scene_xml, geom_ids, base_colors)
                 material_render = render_scene(
-                    scratch, cameras, views=VIEWS,
+                    scratch, cameras, views=ALIGN_VIEWS,
                     modes=("rgb", "segmentation"))
                 observed_medians = observed_medians_by_geom_view(
                     observed_pixels)
                 rendered_medians = _rendered_median_by_geom(
-                    material_render, geom_ids, VIEWS)
+                    material_render, geom_ids, ALIGN_VIEWS)
                 ratios: dict[str, dict[str, list[float]]] = {}
                 for view, per_geom in observed_medians.items():
                     for geom_key, obs in per_geom.items():
@@ -323,23 +339,37 @@ def evaluate_scene(scene: str, run_dir: Path, out_root: Path, *,
                             for i in range(3)]
                 scales = material_scales(ratios)
                 result["materials"] = scales
-                segmentation_payload["ratios"] = {
-                    "views_with_ratio": sorted(set(ratios)),
-                    "geoms_with_ratio": sorted({geom for per in ratios.values()
-                                                for geom in per}),
-                }
+                segmentation_payload["ratios"] = ratios
                 accepted_scales: dict[int, list[float]] = {}
                 for key, value in (scales.get("accepted") or {}).items():
                     accepted_scales[int(str(key).lstrip("g"))] = value["scale"]
                 if accepted_scales:
                     _write_geom_materials(scene_xml, list(accepted_scales),
                                           base_colors, accepted_scales)
-                    refit = fit_light_intensity(
-                        render_with, observed, masks, iterations=5,
-                        initial=light_fit["intensity"])
-                    result["light_refit"] = {"intensity": refit["intensity"],
-                                             "error": refit["error"]}
-                    scale_light_intensity(scene_xml, refit["intensity"])
+                    if not fit_lights:
+                        result["materials_applied"] = sorted(accepted_scales)
+                    current_intensity = (float(light_fit["intensity"])
+                                         if fit_lights else None)
+                    if fit_lights:
+                        render_with(current_intensity)
+                        current_error = brightness_error(
+                            observed, render_with(current_intensity), masks)
+                        refit = fit_light_intensity(
+                            render_with, observed, masks, iterations=5,
+                            initial=current_intensity,
+                            bounds=(max(0.05, current_intensity / 5.0),
+                                    min(50.0, current_intensity * 5.0)))
+                        chosen_intensity = (float(refit["intensity"])
+                                            if refit["error"] < current_error
+                                            else current_intensity)
+                        chosen_error = min(float(refit["error"]), current_error)
+                        result["light_refit"] = {
+                            "intensity": chosen_intensity,
+                            "error": chosen_error,
+                            "candidate_intensity": refit["intensity"],
+                            "candidate_error": refit["error"],
+                            "previous_error": current_error}
+                        scale_light_intensity(scene_xml, chosen_intensity)
                 result["materials_applied"] = sorted(accepted_scales)
         result["segmentation"] = segmentation_payload
 
@@ -352,9 +382,9 @@ def evaluate_scene(scene: str, run_dir: Path, out_root: Path, *,
         result["color_after"] = color_error(observed, final.get("rgb") or {},
                                             final_masks)
         try:
-            reference_paths = [str(SCENE_ROOT / scene / "rgb" / f"{view}.png")
+            reference_paths = [str(scene_input_root / scene / "rgb" / f"{view}.png")
                                for view in VIEWS
-                               if (SCENE_ROOT / scene / "rgb" / f"{view}.png").exists()]
+                               if (scene_input_root / scene / "rgb" / f"{view}.png").exists()]
             before_paths = _save_rgb(
                 baseline.get("rgb") or {},
                 out_root / "renders" / scene / "before")
@@ -370,8 +400,9 @@ def evaluate_scene(scene: str, run_dir: Path, out_root: Path, *,
         except Exception as exc:
             result["similarity_note"] = f"{type(exc).__name__}: {exc}"
         result["encoder_notes"] = encoder_notes("dinov3")
-        shutil.copy2(scene_xml, out_root / "scenes" / scene / "appearance_v3.xml") \
-            if (out_root / "scenes" / scene).mkdir(parents=True, exist_ok=True) is None else None
+        saved_dir = out_root / "scenes" / scene
+        saved_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(scene_xml, saved_dir / "appearance_v3.xml")
     except Exception as exc:
         import traceback
 
@@ -410,7 +441,10 @@ def _write_doc(path: Path, results: list[dict[str, Any]]) -> None:
             f"{(result.get('alignment') or {}).get('geoms_with_samples', 0)} | "
             f"{accepted} | {segmentation.get('geoms_assigned', 0)} |")
     lines += ["", "F4 判据：材质候选在 ≥3 个场景被采纳（硬）；亮度误差 ≥50% 降幅 ≥4/5（软；",
-              "Phase 5 基线 3/5）；色差 5/5 维持；DINOv3 不降。未达如实记录，不改门槛。"]
+              "Phase 5 基线 3/5）；色差 5/5 维持；DINOv3 不降。未达如实记录，不改门槛。",
+              "",
+              "评估对象为 P1 fixed replay 场景（新标定输入）；本运行保留场景原灯光",
+              "（--no-light-fit），仅逐 geom 拟合基色缩放，未改一致性门控。"]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -421,17 +455,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--doc", default=str(ROOT / "docs" / "phase6" / "appearance_v3.md"))
     parser.add_argument("--only", default=None)
     parser.add_argument("--k", type=int, default=6)
+    parser.add_argument("--scene-root", default=str(DATA_ROOT / "scenes_p3"),
+                        help="scene input package (Phase 6 calibrated inputs)")
+    parser.add_argument("--depth-tol", type=float, default=0.25)
+    parser.add_argument("--run-root", default=str(DATA_ROOT / "runs_p6" / "p1" / "p1_fixed"))
+    parser.add_argument("--no-light-fit", action="store_true")
     args = parser.parse_args(argv)
     out_root = Path(args.out)
     results = []
     for scene, run_dir in SCENES:
         if args.only and args.only not in scene:
             continue
+        run_dir = Path(args.run_root) / scene
         if not (run_dir / "scene" / "scene.xml").exists():
             print(f"[appearance_v3] skip {scene}: missing run", flush=True)
             continue
         print(f"[appearance_v3] {scene}: fitting", flush=True)
-        result = evaluate_scene(scene, run_dir, out_root, k_regions=args.k)
+        result = evaluate_scene(scene, run_dir, out_root, k_regions=args.k,
+                                scene_input_root=Path(args.scene_root),
+                                depth_tolerance_m=args.depth_tol,
+                                fit_lights=not args.no_light_fit)
         results.append(result)
         accepted = len(((result.get("materials") or {}).get("accepted") or {}))
         print(f"[appearance_v3] {scene}: before={result.get('brightness_before')} "

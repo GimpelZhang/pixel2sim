@@ -92,20 +92,20 @@ def test_generate_finds_centered_below_from_corpus(tmp_path: Path):
         "generation": {
             "min_objects": 3, "min_occurrences": 3, "max_candidates": 5,
             "templates": [{
-                "name": "centered_below",
-                "signature": "centered_below(top, height, divisor=2.0)",
+                "name": "test_centered_below",
+                "signature": "test_centered_below(top, height, divisor=2.0)",
                 "pattern": "Sub(V, Div(V, K))",
                 "implementation": (
-                    "def centered_below(top, height, divisor=2.0):\n"
+                    "def test_centered_below(top, height, divisor=2.0):\n"
                     "    return top - height / divisor\n"),
                 "rationale": "test",
             }],
         },
     }
     index = rsi_auto.generate(config, tmp_path / "out")
-    assert index["candidates"] == ["centered_below"]
+    assert index["candidates"] == ["test_centered_below"]
     candidate = json.loads(
-        (tmp_path / "out" / "candidates" / "centered_below.json").read_text())
+        (tmp_path / "out" / "candidates" / "test_centered_below.json").read_text())
     assert candidate["evidence"]["objects"] == 3
     assert candidate["real_cases"][0]["arguments"] == [0.5, 0.1, 2.0]
 

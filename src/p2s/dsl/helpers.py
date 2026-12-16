@@ -15,10 +15,15 @@ HELPER_NAMES = (
     "arc_points",
     "center_z",
     "centered_below",
+    "centered_clearance",
     "inner_from_wall",
     "inset_dim",
+    "inset_panel",
+    "offset_value",
+    "place_above",
     "ratio_dim",
     "row_offsets",
+    "scaled_dim",
     "stack_top",
     "standing_cylinder",
 )
@@ -53,6 +58,31 @@ def centered_below(top: float, height: float, divisor: float = 2.0) -> float:
     Example: ``collar_zc = centered_below(collar_top, collar_H, 2.0)``.
     """
     return top - height / divisor
+
+
+def place_above(base, height):
+    """Top coordinate of a segment stacked above ``base``."""
+    return base + height
+
+
+def scaled_dim(value, factor):
+    """Scale a dimension by a unitless factor."""
+    return value * factor
+
+
+def inset_panel(outer, margin):
+    """Inner dimension of a panel inset by ``margin``."""
+    return outer - margin
+
+
+def offset_value(value, offset):
+    """Shift a coordinate by a constant offset."""
+    return value + offset
+
+
+def centered_clearance(dim, divisor, clearance):
+    """Half-dimension minus a constant clearance."""
+    return dim / divisor - clearance
 
 
 def inner_from_wall(outer: float, thickness: float) -> float:

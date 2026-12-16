@@ -7,16 +7,19 @@ import math
 import pytest
 
 from p2s.dsl.helpers import (HELPER_NAMES, arc_points, center_z,
-                             centered_below, inner_from_wall, inset_dim,
-                             ratio_dim, row_offsets, stack_top,
+                             centered_below, centered_clearance,
+                             inner_from_wall, inset_dim, inset_panel,
+                             offset_value, place_above, ratio_dim,
+                             row_offsets, scaled_dim, stack_top,
                              standing_cylinder)
 
 
 def test_helper_names_are_the_accepted_set():
     assert set(HELPER_NAMES) == {
-        "arc_points", "center_z", "centered_below", "inner_from_wall",
-        "inset_dim", "ratio_dim", "row_offsets", "stack_top",
-        "standing_cylinder"}
+        "arc_points", "center_z", "centered_below", "centered_clearance",
+        "inner_from_wall", "inset_dim", "inset_panel", "offset_value",
+        "place_above", "ratio_dim", "row_offsets", "scaled_dim",
+        "stack_top", "standing_cylinder"}
 
 
 def test_derived_dimension_helpers():
@@ -29,6 +32,11 @@ def test_derived_dimension_helpers():
     assert inner_from_wall(0.2, 0.012) == pytest.approx(0.188)
     assert centered_below(0.212, 0.048) == pytest.approx(0.188)
     assert centered_below(0.5, 0.25, divisor=4.0) == pytest.approx(0.4375)
+    assert place_above(0.3, 0.2) == pytest.approx(0.5)
+    assert scaled_dim(0.5, 0.78) == pytest.approx(0.39)
+    assert inset_panel(0.52, 0.04) == pytest.approx(0.48)
+    assert offset_value(0.3, 0.012) == pytest.approx(0.312)
+    assert centered_clearance(0.4, 2.0, 0.01) == pytest.approx(0.19)
 
 
 def test_standing_cylinder_kwargs_fit_cylinder_api():

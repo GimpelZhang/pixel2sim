@@ -76,7 +76,8 @@ def _free_color_mask(image: np.ndarray, color: str) -> np.ndarray:
 
 def calibrate_depth_from_free_objects(scene_input: str | Path,
                                       cameras: Mapping[str, Any],
-                                      *, tolerance_px: float = 18.0
+                                      *, tolerance_px: float = 18.0,
+                                      loose_color_fallback: bool = False
                                       ) -> dict[str, Any]:
     """Return per-view metric depth correction factors and diagnostics."""
     from PIL import Image
@@ -120,15 +121,21 @@ def calibrate_depth_from_free_objects(scene_input: str | Path,
                 mask = _free_color_mask(image, color)
                 labels, count = ndimage.label(mask)
                 best = None
+                nearest = None
                 for label in range(1, count + 1):
                     ys, xs = np.nonzero(labels == label)
                     if len(xs) < 30:
                         continue
                     dist = float(math.hypot(xs.mean() - u, ys.mean() - v))
+                    if nearest is None or dist < nearest[0]:
+                        nearest = (dist, label, len(xs))
                     if dist <= tolerance_px and (best is None or dist < best[0]):
                         best = (dist, label, len(xs))
                 if best is None:
-                    continue
+                    if loose_color_fallback and nearest is not None:
+                        best = nearest
+                    else:
+                        continue
                 ys, xs = np.nonzero(labels == best[1])
                 z_raw = float(np.median(depth[ys, xs]))
                 if not np.isfinite(z_raw) or z_raw <= 0.05:

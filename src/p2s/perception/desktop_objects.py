@@ -74,14 +74,15 @@ def _foreground_seed(image: np.ndarray, depth: np.ndarray | None,
         dcrop = depth[y0:y1, x0:x1]
         valid = np.isfinite(dcrop) & (dcrop > 0.05)
         if valid.any():
-            cutoff = float(np.percentile(dcrop[valid], 35))
+            values = dcrop[valid]
+            minimum = float(np.min(values))
+            median = float(np.median(values))
+            cutoff = minimum + max(0.03, 0.10 * (median - minimum))
             near = valid & (dcrop <= cutoff)
-            if near.sum() >= 10:
-                # centre of the near foreground component
-                cx = float(np.mean(np.nonzero(near)[1]))
-                cy = float(np.mean(np.nonzero(near)[0]))
-                yy, xx = np.mgrid[0:crop.shape[0], 0:crop.shape[1]]
-                return crop[(xx - cx) ** 2 + (yy - cy) ** 2 <= 9 ** 2]
+            if int(near.sum()) >= 10:
+                # Use the near-foreground pixels themselves as the colour seed
+                # (a dilated disk would mix in background colours).
+                return crop[near]
     h, w = crop.shape[:2]
     return crop[h // 3:max(h // 3 + 1, 2 * h // 3),
                 w // 3:max(w // 3 + 1, 2 * w // 3)].reshape(-1, 3)
@@ -114,7 +115,32 @@ def color_seed_mask(image: np.ndarray, *, sam_mask: np.ndarray | None = None,
     seed_pixels = None
     source = "sam_mask"
     if sam.any():
-        seed_pixels = lab[sam]
+        sam_lab = lab[sam]
+        # If SAM leaks into the background, its median colour is background.
+        # Contrast the mask pixels against the ROI border ring and seed from
+        # the contrasting foreground pixels when enough of them exist.
+        ring_parts = [lab[y0:y1, x0:min(x0 + 2, x1)],
+                      lab[y0:y1, max(x1 - 2, x0):x1],
+                      lab[y0:min(y0 + 2, y1), x0:x1],
+                      lab[max(y1 - 2, y0):y1, x0:x1]]
+        ring = np.concatenate([part.reshape(-1, 3) for part in ring_parts
+                               if part.size], axis=0)
+        if len(ring):
+            ring_lab = np.median(ring, axis=0)
+            contrast = sam_lab[
+                np.linalg.norm(sam_lab - ring_lab, axis=-1)
+                > 2.0 * float(lab_tolerance)]
+            if len(contrast) > 0.5 * len(sam_lab):
+                # Most SAM pixels differ from the border: the border is not a
+                # clean background reference (object touches the ROI edge).
+                seed_pixels = sam_lab
+            elif len(contrast) >= int(min_area_px):
+                seed_pixels = contrast
+                source = "sam_mask_foreground_contrast"
+            else:
+                seed_pixels = sam_lab
+        else:
+            seed_pixels = sam_lab
     else:
         pixels = _foreground_seed(image, depth, roi)
         source = "foreground_depth_seed"

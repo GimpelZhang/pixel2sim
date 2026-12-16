@@ -32,7 +32,8 @@ def _calibrated_observed_depths(scene_input: Path,
                                 ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
     from p2s.measurement.scene_fixtures import calibrate_depth_from_free_objects
 
-    calibration = calibrate_depth_from_free_objects(scene_input, cameras)
+    calibration = calibrate_depth_from_free_objects(
+        scene_input, cameras, loose_color_fallback=True)
     scales = calibration.get("scales") or {}
     depths = {}
     for view in cameras.get("views") or []:
@@ -61,7 +62,7 @@ def _project(points_world: np.ndarray, view: Mapping[str, Any]
 def align_observed_pixels_to_geoms(
         observed_rgb: Mapping[str, np.ndarray],
         scene_input: str | Path,
-        cameras: Mapping[str, Any],
+        cameras: Mapping[str, Any] | str | Path,
         rendered: Mapping[str, Any],
         geom_ids_allowed: Sequence[int] | set[int] | None = None,
         *, stride: int = 3,
@@ -70,6 +71,8 @@ def align_observed_pixels_to_geoms(
         max_points_per_view: int = 12000) -> dict[str, Any]:
     """Return ``{geom_id: {view: observed RGB pixels (N,3)}}`` plus diagnostics."""
     scene_input = Path(scene_input)
+    if isinstance(cameras, (str, Path)):
+        cameras = json.loads(Path(cameras).read_text(encoding="utf-8"))
     obs_depths, calibration = _calibrated_observed_depths(scene_input, cameras)
     views = list(cameras.get("views") or [])
     rendered_depth = rendered.get("depth") or {}

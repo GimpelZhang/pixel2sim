@@ -381,9 +381,23 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
     return best
 
 
+def _fd_delta(value: float, eps: float, already: float = 0.0) -> float:
+    """Signed forward-difference delta keeping the coordinate inside [0, 1]."""
+    # ``already`` is the magnitude of a previous (adaptive) step.
+    magnitude = float(eps)
+    if float(value) + magnitude <= 1.0:
+        return magnitude
+    if float(value) - magnitude >= 0.0:
+        return -magnitude
+    return -min(magnitude, float(value))
+
+
 def _finite_difference_grad(program, bounds, unit, pose, active_unit,
                            active_pose, cameras, targets, resolution, config,
-                           device, eps):
+                           device, eps, *, adaptive: bool = False,
+                           max_eps: float = 4.0e-2,
+                           flat_threshold: float | None = None,
+                           max_rounds: int = 2):
     """Deterministic forward-difference gradient of the total loss.
 
     The differentiable rasterizer's backward pass accumulates vertex gradients
@@ -392,61 +406,102 @@ def _finite_difference_grad(program, bounds, unit, pose, active_unit,
     inputs, so this reference gradient perturbs each active normalized
     coordinate forward, evaluates the loss in one instanced rasterize batch and
     differentiates by the finite difference.  No backward kernel is called.
+
+    Phase 6 P6 adaptive option: coordinates whose loss change is below
+    ``flat_threshold`` (a flat/non-identifiable direction) are re-evaluated
+    with a larger step (up to ``max_eps``); the step size is recorded with the
+    entry so the gradient divides by the actual delta.  Deterministic because
+    candidate order and retry rounds are fixed.
     """
     import torch
 
     n_unit = unit.numel()
     n_pose = pose.numel()
-    unit_list = []
-    pose_list = []
-    entries = []  # (kind, index, signed_delta)
-    unit_list.append(unit.clone())
-    pose_list.append(pose.clone())
-    for index in active_unit:
-        delta = eps if float(unit[index]) <= 1.0 - eps else -eps
-        candidate = unit.clone()
-        candidate[index] = candidate[index] + delta
-        unit_list.append(candidate)
-        pose_list.append(pose.clone())
-        entries.append(("unit", index, delta))
-    for index in active_pose:
-        delta = eps if float(pose[index]) <= 1.0 - eps else -eps
-        candidate = pose.clone()
-        candidate[index] = candidate[index] + delta
-        unit_list.append(unit.clone())
-        pose_list.append(candidate)
-        entries.append(("pose", index, delta))
-    base_scene = _make_scene(program, bounds, unit, pose, device=device)
-    base_vertices = base_scene.world_verts().shape[0]
-    scenes = [base_scene]
-    valid = [True]
-    for u, p in zip(unit_list[1:], pose_list[1:]):
+
+    def _scene_for(u, p):
         try:
             scene = _make_scene(program, bounds, u, p, device=device)
             if scene.world_verts().shape[0] != base_vertices:
                 raise ValueError("topology changed")
-            scenes.append(scene)
-            valid.append(True)
+            return scene, True
         except (ValueError, RuntimeError):
-            scenes.append(base_scene)
-            valid.append(False)
-    out = rasterize(scenes, cameras, resolution, device=device)
-    batch_targets = resize_targets(targets, resolution, resolution,
-                                   batch=len(scenes), device=device)
-    losses_t = compute_losses(out, batch_targets, config)["total"]
-    losses = losses_t.detach().cpu().tolist()
-    base_loss = float(losses[0])
+            return base_scene, False
+
+    base_scene = _make_scene(program, bounds, unit, pose, device=device)
+    base_vertices = base_scene.world_verts().shape[0]
+    entries: list[dict[str, Any]] = []
+    for index in active_unit:
+        delta = _fd_delta(float(unit[index]), eps)
+        entries.append({"kind": "unit", "index": int(index), "delta": delta,
+                        "valid": True, "loss": None})
+    for index in active_pose:
+        delta = _fd_delta(float(pose[index]), eps)
+        entries.append({"kind": "pose", "index": int(index), "delta": delta,
+                        "valid": True, "loss": None})
+
+    def _evaluate(entry_subset: list[dict[str, Any]], base_alpha=None):
+        if not entry_subset:
+            return base_alpha
+        scenes = [base_scene]
+        validity = [True]
+        for entry in entry_subset:
+            if entry["kind"] == "unit":
+                u = unit.clone()
+                u[entry["index"]] = u[entry["index"]] + entry["delta"]
+                p = pose
+            else:
+                u = unit
+                p = pose.clone()
+                p[entry["index"]] = p[entry["index"]] + entry["delta"]
+            scene, ok = _scene_for(u, p)
+            scenes.append(scene)
+            validity.append(ok)
+        out = rasterize(scenes, cameras, resolution, device=device)
+        batch_targets = resize_targets(targets, resolution, resolution,
+                                       batch=len(scenes), device=device)
+        losses_t = compute_losses(out, batch_targets, config)["total"]
+        losses = losses_t.detach().cpu().tolist()
+        for entry, ok, loss in zip(entry_subset, validity[1:], losses[1:]):
+            entry["valid"] = bool(ok)
+            entry["loss"] = float(loss)
+        return out.alpha[0].detach(), losses_t[0].detach().clone()
+
+    alpha0, loss0_t = _evaluate(entries)
+    base_loss = float(loss0_t.detach().cpu())
+    if adaptive and flat_threshold is None:
+        flat_threshold = float(config.get("determinism", {}).get(
+            "fd_flat_threshold", 1.0e-4))
+    if adaptive:
+        for round_index in range(max(0, int(max_rounds))):
+            retry = []
+            for entry in entries:
+                if not entry["valid"] or entry["loss"] is None:
+                    continue
+                if abs(entry["loss"] - base_loss) >= float(flat_threshold):
+                    continue
+                magnitude = abs(entry["delta"]) * 4.0
+                if magnitude <= abs(entry["delta"]) + 1e-12:
+                    continue
+                if magnitude > float(max_eps) + 1e-12:
+                    continue
+                value = float(unit[entry["index"]]) if entry["kind"] == "unit"                     else float(pose[entry["index"]])
+                entry["delta"] = _fd_delta(value, magnitude)
+                retry.append(entry)
+            if not retry:
+                break
+            _evaluate(retry, alpha0)
     grad_unit = torch.zeros(n_unit, dtype=torch.float32, device=device)
     grad_pose = torch.zeros(n_pose, dtype=torch.float32, device=device)
-    for entry_index, (kind, index, delta) in enumerate(entries, start=1):
-        if not valid[entry_index] or not math.isfinite(float(losses[entry_index])):
+    for entry in entries:
+        if not entry["valid"] or entry["loss"] is None \
+                or not math.isfinite(float(entry["loss"])):
             continue
-        value = (float(losses[entry_index]) - base_loss) / float(delta)
-        if kind == "unit":
-            grad_unit[index] = value
+        value = (float(entry["loss"]) - base_loss) / float(entry["delta"])
+        if entry["kind"] == "unit":
+            grad_unit[entry["index"]] = value
         else:
-            grad_pose[index] = value
-    return base_loss, grad_unit, grad_pose, out.alpha[0].detach(), losses_t[0].detach().clone()
+            grad_pose[entry["index"]] = value
+    return base_loss, grad_unit, grad_pose, alpha0, loss0_t
 
 
 def _adam(program, bounds, initial_unit, pose_unit, start_loss, start_iou,
@@ -471,6 +526,9 @@ def _adam(program, bounds, initial_unit, pose_unit, start_loss, start_iou,
     det = dict(determinism or {})
     fd_mode = str(det.get("mode", "analytic")) == "finite_difference"
     fd_eps = float(det.get("fd_eps", 1e-3))
+    fd_adaptive = bool(det.get("fd_adaptive", False))
+    fd_max_eps = float(det.get("fd_max_eps", 4.0e-2))
+    fd_flat = det.get("fd_flat_threshold")
     ignore_deadline = bool(det.get("ignore_deadline", False))
     if active_unit_indices is None:
         active_unit_indices = list(range(initial_unit.numel()))
@@ -499,7 +557,10 @@ def _adam(program, bounds, initial_unit, pose_unit, start_loss, start_iou,
                 loss_value, grad_unit, grad_pose, alpha0, _loss0 = \
                     _finite_difference_grad(
                         program, bounds, u, p, active_unit, active_pose,
-                        cameras, targets, resolution, config, device, fd_eps)
+                        cameras, targets, resolution, config, device, fd_eps,
+                        adaptive=fd_adaptive, max_eps=fd_max_eps,
+                        flat_threshold=(float(fd_flat)
+                                        if fd_flat is not None else None))
                 value = float(loss_value)
                 if value < best_loss:
                     best_loss = value
@@ -628,7 +689,10 @@ def _admit(before, after, raw_edge, normalized_edge, values, bounds, rpy, xyz,
     if not pose_in_bounds(rpy, xyz):
         reasons.append("pose_out_of_bounds")
     for name, b in bounds.items():
-        if not (b.lo - 1e-9 <= float(values[name]) <= b.hi + 1e-9):
+        # float32 normalized coordinates round at the bounds by a few e-9
+        # (e.g. sand_art disc_r=hi+7.2e-9); use a width-relative tolerance.
+        tol = max(1e-9, 1e-6 * float(b.width))
+        if not (b.lo - tol <= float(values[name]) <= b.hi + tol):
             reasons.append(f"param_out_of_bounds:{name}")
     return len(reasons) == 0, reasons, {"mean_before": mean_before,
                                         "mean_after": mean_after,
@@ -894,6 +958,8 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
             "mode": str(determinism.get("mode", "analytic")),
             "fd_eps": determinism.get("fd_eps"),
             "fd_active": determinism.get("fd_active", "identifiable"),
+            "fd_adaptive": bool(determinism.get("fd_adaptive", False)),
+            "fd_max_eps": determinism.get("fd_max_eps"),
             "ignore_deadline": bool(determinism.get("ignore_deadline", False)),
             "active_unit_indices": active_unit_indices,
         },

@@ -259,8 +259,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--single", default=None,
                         help="internal: run one scene in this process")
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--scene-root", default=None,
+                        help="adapted dataset root (default: YCB-Video)")
+    parser.add_argument("--scenes", default=None,
+                        help="comma-separated scene ids (default: YCB 5)")
+    parser.add_argument("--no-doc", action="store_true")
     args = parser.parse_args(argv)
-    scenes = [item.strip() for item in (args.only or ",".join(SCENE_IDS)).split(",")
+    global SCENES_ROOT
+    if args.scene_root:
+        SCENES_ROOT = Path(args.scene_root)
+    scene_list = args.scenes or args.only
+    scenes = [item.strip() for item in (scene_list or ",".join(SCENE_IDS)).split(",")
               if item.strip()]
     run_id = args.run_id or ("real_" + _dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
     run_root = Path(args.out) / run_id
@@ -282,11 +291,36 @@ def main(argv: list[str] | None = None) -> int:
         state: dict[str, Any] = {}
 
         def worker() -> int:
+            import time
+            command = [sys.executable, str(Path(__file__).resolve()),
+                       "--single", scene, "--run-id", run_id,
+                       "--out", args.out]
+            if args.scene_root:
+                command += ["--scene-root", str(SCENES_ROOT)]
             with log_path.open("w", encoding="utf-8") as log_fh:
-                proc = subprocess.run(
-                    [sys.executable, str(Path(__file__).resolve()), "--single",
-                     scene, "--run-id", run_id, "--out", args.out],
-                    stdout=log_fh, stderr=subprocess.STDOUT)
+                proc = subprocess.Popen(command, stdout=log_fh,
+                                        stderr=subprocess.STDOUT)
+                started = time.monotonic()
+                last_heartbeat = 0.0
+                while proc.poll() is None:
+                    time.sleep(2.0)
+                    elapsed = time.monotonic() - started
+                    if elapsed - last_heartbeat >= 60.0:
+                        last_heartbeat = elapsed
+                        tail_line = ""
+                        try:
+                            log_fh.flush()
+                            with log_path.open("r", encoding="utf-8",
+                                               errors="replace") as reader:
+                                lines = [ln.strip() for ln in reader.readlines()
+                                         if ln.strip()]
+                            if lines:
+                                tail_line = lines[-1][:240]
+                        except OSError:
+                            pass
+                        print(f"[real_photos] {scene}: running "
+                              f"{elapsed/60.0:.1f} min | {tail_line}",
+                              flush=True)
             state["returncode"] = proc.returncode
             return proc.returncode
 
@@ -324,7 +358,8 @@ def main(argv: list[str] | None = None) -> int:
         "scenes": records,
     }
     _write_json(run_root / "real_photos_summary.json", payload)
-    _write_doc(Path(args.doc), payload)
+    if not args.no_doc:
+        _write_doc(Path(args.doc), payload)
     print(json.dumps({"run_id": run_id, "scenes": len(records)},
                      ensure_ascii=False))
     return 0

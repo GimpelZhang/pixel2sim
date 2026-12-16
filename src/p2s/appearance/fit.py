@@ -109,10 +109,24 @@ def fit_light_intensity(render_fn: Callable[[float], Mapping[str, np.ndarray]],
         if best is None or error < best["error"]:
             best = {"intensity": intensity, "error": error}
         # Rendered luminance rises with intensity; adjust in log space.
-        obs_luma = float(np.median([np.median(luminance(np.asarray(image)))
-                                    for image in observed.values()]))
-        ren_luma = float(np.median([np.median(luminance(np.asarray(image)))
-                                    for image in rendered.values()]))
+        # Use the same masked object pixels as the error when masks exist (an
+        # unmasked whole-image median is dominated by black/background pixels
+        # and can send the search in the wrong direction).
+        def _median_luma(images):
+            values = []
+            for name, image in images.items():
+                luma = luminance(np.asarray(image))
+                mask = (masks or {}).get(name)
+                if mask is not None:
+                    mask = np.asarray(mask, dtype=bool)
+                    if mask.any():
+                        values.append(float(np.median(luma[mask])))
+                else:
+                    values.append(float(np.median(luma)))
+            return float(np.median(values)) if values else 0.0
+
+        obs_luma = _median_luma(observed)
+        ren_luma = _median_luma(rendered)
         if ren_luma <= 1e-9:
             low = middle
         elif ren_luma < obs_luma:
