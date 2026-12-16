@@ -21,7 +21,7 @@
 | E7 | MoGe 深度纳入输入包；帧检查接口化与 5 场景残差表 | **通过** | `p2s scene verify-input` 5/5 通过（16 视角 depth + depth_meta）；`p2s scene check-frame` 接口化；5 场景逐视角/逐物体残差报告；`docs/phase5/frame_monitor.md` |
 | E8 | 完整 RSI 一轮迭代：自动候选 + 双端门禁 + 自动回归准入；D1 无退化 | **通过** | 生成扫描 96 程序 → 候选 `centered_below`（4 程序/5 处）；双端门禁（合成+真实输入，native vs tensor+梯度核对）接受，故意不等价候选拒绝；gate-and-hold + 准入逻辑 + 测试；`docs/phase5/rsi_auto.md` |
 | E9 | SAM-HQ 接入；B4 掩码改善（软 ≥27/30） | **通过（软目标达成）** | SAM-HQ 0.3 兼容 Py3.12/torch2.10；独立子进程 worker + pipeline/CLI 后端；B4 掩码 **28/30**（基线 22/30），深度 30/30；`docs/phase5/samhq.md` |
-| E10 | 真实照片 5 组场景端到端（YCB-Video）；与 RoboCasa 对照 | **完成（含已记录执行限制）** | 5 组 YCB-Video 场景（12 帧/场景、MoGe 深度、真值外置）真实协调器+物体作者端到端；可执行率 20/26=0.769、C5 1/5（仅 000050 P-Pen 0%/checked3/交互过）；与 RoboCasa（C5 5/5、C4 20/20、调用 1053→464）并列对照；000049/55 评分子进程异常从 scene.xml 恢复、000057/51 首轮集成后终止后续修复轮（如实记录）；`docs/phase5/{real_photo_subset,real_photos}.md` |
+| E10 | 真实照片 5 组场景端到端（YCB-Video）；与 RoboCasa 对照 | **完成（记录口径；按 C4/C5 门槛判定则未达：可执行 76.9% < 85%、场景 1/5，受执行限制影响）** | 5 组 YCB-Video 场景（12 帧/场景、MoGe 深度、真值外置）真实协调器+物体作者端到端；可执行率 20/26=0.769、C5 1/5（仅 000050 P-Pen 0%/checked3/交互过）；与 RoboCasa（C5 5/5、C4 20/20、调用 1053→464）并列对照；000049/55 评分子进程异常从 scene.xml 恢复、000057/51 首轮集成后终止后续修复轮（如实记录）；`docs/phase5/{real_photo_subset,real_photos}.md` |
 | E11 | 全量前后对比、验收报告、下一步交接、合并封存 | **报告/交接完成；合并待用户确认** | 本文件、`docs/phase5/phase6_handoff.md`、台账；最终 D1 compare `ok=true`（1e-4） |
 
 ## 2. 每项机制的前后对比（三列）
