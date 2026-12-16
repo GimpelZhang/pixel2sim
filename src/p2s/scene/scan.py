@@ -12,7 +12,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Mapping
 
-import mujoco
 import numpy as np
 
 DEFAULT_PPEN_MAX_PERCENT = 3.0
@@ -49,7 +48,9 @@ def _gates(gates: Mapping[str, Any] | None = None) -> dict[str, float]:
     return values
 
 
-def _collision_geoms_by_body(model: mujoco.MjModel) -> dict[str, list[int]]:
+def _collision_geoms_by_body(model: Any) -> dict[str, list[int]]:
+    import mujoco
+
     groups: dict[str, list[int]] = {}
     for geom_id in range(model.ngeom):
         # Visual geoms are contype=0/conaffinity=0 (group 2); skip them.
@@ -61,7 +62,7 @@ def _collision_geoms_by_body(model: mujoco.MjModel) -> dict[str, list[int]]:
     return groups
 
 
-def _local_radius(model: mujoco.MjModel, geom_id: int) -> float:
+def _local_radius(model: Any, geom_id: int) -> float:
     # MuJoCo geom_aabb is (center, half-size): [3:] is already the half-size.
     half = np.asarray(model.geom_aabb[geom_id][3:], dtype=float)
     return float(np.linalg.norm(half))
@@ -71,6 +72,8 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
                distmax: float = 0.02,
                exempt_objects: set[frozenset[str]] | None = None,
                free_objects: set[str] | None = None) -> dict[str, Any]:
+    import mujoco
+
     threshold = _gates(gates)
     model = mujoco.MjModel.from_xml_path(str(scene_xml))
     data = mujoco.MjData(model)
@@ -209,6 +212,8 @@ def steady_state_scene(scene_xml: str | Path,
 
 def joint_sweep_scene(scene_xml: str | Path) -> dict[str, Any]:
     """Set every hinge/slide joint to both limits; assert finite and movable."""
+    import mujoco
+
     model = mujoco.MjModel.from_xml_path(str(scene_xml))
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
