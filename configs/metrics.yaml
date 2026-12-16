@@ -1,4 +1,11 @@
-# Phase 4 metrics protocol (P5).  Frozen at CP2.
+# Phase 5 metrics protocol (v2).  Frozen at CP2 (2026-12-15):
+# - SigLIP-2 real encoder added (local HF cache google/siglip2-base-patch16-224);
+# - Uni3D runtime unavailable -> documented same-family substitute DINOv3;
+# - AOR uses paper E.3.2 definition (sibling-part box IoU, 0-1, lower better;
+#   objects with no eligible sibling pair score 0.0); the Phase 4 PCA-rotation
+#   AOR column is historical only and not comparable;
+# - five-state GT part masks: 19 legal objects + 1 documented exception.
+version: 2
 
 encoders:
   dinov3:
@@ -8,11 +15,15 @@ encoders:
   siglip2:
     model: google/siglip2-base-patch16-224
     source: transformers
+    local_dir: /mnt/E/pixel2sim/models/siglip2-base-patch16-224
     required: false
+    available: true
     substitute: dinov3_multiview_mean
   uni3d:
     source: external
     required: false
+    available: false
+    unavailable_reason: open_clip / pointnet2_ops / deepspeed / open3d runtime missing
     substitute: dinov3_multiview_mean
 
 views: [front, isometric, side, top_front_30]
@@ -24,10 +35,17 @@ articulation:
   joint_matching: axis_angle_plus_pivot_distance
   motion_states: 5
   state_offsets_q0_fraction: [0.0, 0.25, 0.5, 0.75, 1.0]
+  aor_definition: paper_e3_2_sibling_box_iou
+  aor_range: [0.0, 1.0]
+  aor_lower_is_better: true
+  aor_no_sibling_pairs_value: 0.0
+  aor_four_decimals: true
+  legacy_aor_pca_rad: deprecated_phase4_only
+  five_state_gt: "19 legal objects + 1 recorded exception (med_electric_breast_pump--00004)"
 
 scene:
   ppen_max_percent: 3.0
   max_penetration_m: 0.05
   interaction_push_n: 5.0
 
-frozen: true    # CP2 (2026-12-15): five-state AS-gIoU + AOR added, table format pinned
+frozen: true    # CP2 (2026-12-15): v2 default (SigLIP-2, AOR paper E.3.2, five-state GT)

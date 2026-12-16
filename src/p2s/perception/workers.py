@@ -37,5 +37,9 @@ def run_sam3(request: dict[str, Any], timeout: float = DEFAULT_TIMEOUT_S) -> dic
     return _run_worker("p2s.perception.sam3_worker", request, timeout)
 
 
+def run_samhq(request: dict[str, Any], timeout: float = DEFAULT_TIMEOUT_S) -> dict[str, Any]:
+    return _run_worker("p2s.perception.samhq_worker", request, timeout)
+
+
 def run_moge(request: dict[str, Any], timeout: float = DEFAULT_TIMEOUT_S) -> dict[str, Any]:
     return _run_worker("p2s.perception.moge_worker", request, timeout)

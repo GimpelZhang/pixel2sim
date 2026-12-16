@@ -50,7 +50,7 @@ docker run --rm -i \
     -e HF_HOME=/mnt/E/E_cache/hf \
     -e HF_HUB_CACHE=/mnt/E/E_cache/hf/hub \
     -e TORCH_EXTENSIONS_DIR="$TORCH_EXT" \
-    -e PYTHONPATH=/workspace/src \
+    -e PYTHONPATH=/workspace/src:/mnt/E/pixel2sim/third_party/pydeps \
     -e P2S_REPO_ROOT=/workspace \
     -e P2S_DATA_ROOT=/mnt/E/pixel2sim \
     -e P2S_BLENDER_BIN=/opt/blender/blender \

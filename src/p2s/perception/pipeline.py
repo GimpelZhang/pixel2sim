@@ -15,7 +15,8 @@ from p2s.perception.align import (align_scales_offsets,
                                   apply_depth_alignment,
                                   visual_hull_scales)
 from p2s.perception.evidence import write_evidence
-from p2s.perception.workers import PerceptionError, run_moge, run_sam3
+from p2s.perception.workers import (PerceptionError, run_moge, run_sam3,
+                                    run_samhq)
 
 
 def _default(path: str) -> Path:
@@ -89,7 +90,9 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
              moge_checkpoint: str | Path | None = None,
              device: str = "cuda", confidence: float = 0.5,
              timeout: float = 1800.0, box_margin: float = 1.0,
-             combined: bool = False, union_prompts: bool = False
+             combined: bool = False, union_prompts: bool = False,
+             sam_backend: str = "sam3",
+             samhq_checkpoint: str | Path | None = None
              ) -> dict[str, Any]:
     source = Path(object_dir)
     out = Path(out_dir) if out_dir else source / "evidence"
@@ -161,10 +164,20 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
 
     with tempfile.TemporaryDirectory(prefix="p2s_sam3_") as sam_tmp, \
             tempfile.TemporaryDirectory(prefix="p2s_moge_") as moge_tmp:
-        sam_result = run_sam3({
-            "checkpoint": str(sam3_ckpt), "device": device,
-            "confidence": confidence, "out": sam_tmp, "views": sam_views,
-        }, timeout=timeout)
+        if sam_backend == "samhq":
+            samhq_ckpt = (Path(samhq_checkpoint) if samhq_checkpoint else
+                          _default("models/sam-hq/sam_hq_vit_tiny.pth"))
+            if not samhq_ckpt.exists():
+                raise PerceptionError(f"SAM-HQ checkpoint missing: {samhq_ckpt}")
+            sam_result = run_samhq({
+                "checkpoint": str(samhq_ckpt), "device": device,
+                "out": sam_tmp, "views": sam_views,
+            }, timeout=timeout)
+        else:
+            sam_result = run_sam3({
+                "checkpoint": str(sam3_ckpt), "device": device,
+                "confidence": confidence, "out": sam_tmp, "views": sam_views,
+            }, timeout=timeout)
         moge_result = run_moge({
             "checkpoint": str(moge_ckpt), "device": device,
             "out": moge_tmp, "views": moge_views,
@@ -226,7 +239,9 @@ def perceive(object_dir: str | Path, out_dir: str | Path | None = None,
     missing = {k: v for k, v in missing.items() if v}
     meta_out = {
         "category_name": category_name,
-        "sam3_checkpoint": str(sam3_ckpt),
+        "sam3_checkpoint": (str(samhq_checkpoint) if sam_backend == "samhq"
+                            and samhq_checkpoint else str(sam3_ckpt)),
+        "sam_backend": sam_backend,
         "moge_checkpoint": str(moge_ckpt),
         "sam3_confidence": confidence,
         "alignment_scales": alignment["scales"],

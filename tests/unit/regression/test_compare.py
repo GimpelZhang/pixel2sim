@@ -63,14 +63,14 @@ def test_identical_runs_pass(tmp_path):
 def test_fit_within_b8_tolerances_passes(tmp_path):
     compare = _load_compare()
     a = _run(tmp_path / "a", framed=0.9, param=1.0)
-    b = _run(tmp_path / "b", framed=0.9001, param=1.0003)
+    b = _run(tmp_path / "b", framed=0.90001, param=1.00003)
     assert compare.compare_runs(a, b)["ok"] is True
 
 
 def test_fit_outside_b8_tolerance_fails(tmp_path):
     compare = _load_compare()
     a = _run(tmp_path / "a", framed=0.9, param=1.0)
-    b = _run(tmp_path / "b", framed=0.91, param=1.001)
+    b = _run(tmp_path / "b", framed=0.9002, param=1.0002)
     result = compare.compare_runs(a, b)
     assert result["ok"] is False
     assert result["checks"]["object_records"]["objects"]["obj"]["fit"]["framed_iou"]["ok"] is False

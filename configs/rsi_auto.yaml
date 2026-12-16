@@ -1,0 +1,61 @@
+# Phase 5 P7: one-round automatic RSI (candidate generation + dual-end gate +
+# automatic regression admission).  Gate-and-hold: candidates are never written
+# into src/p2s/dsl/helpers.py until CP3 approval.
+
+corpus_roots:
+  - /mnt/E/pixel2sim/runs_p3
+  - /mnt/E/pixel2sim/runs_p4
+
+generation:
+  min_objects: 3          # pattern must recur in at least this many programs
+  min_occurrences: 3
+  max_candidates: 5
+  # Templates the clusterer may turn into pure helper drafts.  Each entry is a
+  # structural AST pattern -> helper name/signature/implementation.
+  templates:
+    - name: centered_below
+      signature: "centered_below(top, height, divisor=2.0)"
+      params: [top, height, divisor]
+      pattern: "Sub(V, Div(V, K))"
+      implementation: |
+        def centered_below(top, height, divisor=2.0):
+            """Centre coordinate of a segment hanging below ``top``.
+
+            ``top`` and ``height`` must use the same length unit (e.g. metres);
+            ``divisor`` defaults to 2.0, i.e. half-height centring below ``top``
+            (equivalent to ``top - 0.5 * height`` when left at the default).
+            Example: ``collar_zc = centered_below(collar_top, collar_H, 2.0)``.
+            """
+            return top - height / divisor
+      rationale: "top - height / divisor (z centring under a cap/rim)"
+    - name: midpoint
+      signature: "midpoint(first, second)"
+      params: [first, second]
+      pattern: "Div(Add(V, V), 2)"
+      implementation: |
+        def midpoint(first, second):
+            """Arithmetic mean of two coordinates."""
+            return (first + second) / 2.0
+      rationale: "(a + b) / 2 (midpoint of two coordinates)"
+
+gate:
+  tolerance: 1.0e-6
+  gradient_finite_difference_h: 1.0e-4
+  gradient_tolerance: 1.0e-3
+  check_synthetic: true
+  check_real_programs: true
+  min_real_cases: 1
+  require_grad_propagation: true
+  ast_whitelist: [BinOp, UnaryOp, Name, Constant, Return, arguments, arg, FunctionDef, Expr, Load, Store, USub, UAdd, Add, Sub, Mult, Div, FloorDiv, Mod, Pow]
+
+regression:
+  entry: tests/regression/run_all.py
+  layers: unit,benchmark,scenes,objects
+  require_ok: true
+
+output:
+  corpus: /mnt/E/pixel2sim/runs_p5/rsi_auto
+  candidates_dir: candidates
+  gate_report: gate_report.json
+  admission_report: admission_report.json
+  pending_cp3: pending_cp3.json

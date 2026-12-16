@@ -34,10 +34,53 @@ FLAT_WORDS = ("countertop", "counter top", "wall", "floor", "ceiling",
               "backsplash", "island top")
 
 
+def _caps_from_fixture_priors(path: str | Path) -> dict[str, Any] | None:
+    """Map configs/fixture_priors.yaml to the legacy caps structure."""
+    target = Path(path)
+    if not target.exists():
+        return None
+    try:
+        import yaml
+
+        data = yaml.safe_load(target.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return None
+    categories = data.get("categories") or {}
+    if not isinstance(categories, Mapping) or not categories:
+        return None
+    caps = {**DEFAULT_CAPS, "classes": {}}
+    defaults = data.get("defaults") or {}
+    extent = defaults.get("extent_m")
+    if extent:
+        caps["default_max_extent_m"] = float(extent[1])
+    for key, value in categories.items():
+        if not isinstance(value, Mapping):
+            continue
+        interval = value.get("extent_m")
+        if interval:
+            caps["classes"][str(key)] = float(interval[1])
+    counter = categories.get("counter") or {}
+    if isinstance(counter, Mapping):
+        thickness = counter.get("thickness_m")
+        if thickness:
+            caps["flat_max_thickness_m"] = float(thickness[1])
+        extent_counter = counter.get("extent_m")
+        if extent_counter:
+            caps["flat_max_extent_m"] = float(extent_counter[1])
+    return caps
+
+
 def load_size_caps(path: str | Path | None = None) -> dict[str, Any]:
+    """Load size caps; fixture_priors.yaml is authoritative when present."""
+    configs = Path(__file__).resolve().parents[3] / "configs"
+    primary = _caps_from_fixture_priors(
+        Path(path) if path is not None and Path(path).name == "fixture_priors.yaml"
+        else configs / "fixture_priors.yaml")
+    if primary is not None:
+        return primary
     caps = {**DEFAULT_CAPS, "classes": dict(DEFAULT_CAPS["classes"])}
     if path is None:
-        path = Path(__file__).resolve().parents[3] / "configs" / "scene_gates.yaml"
+        path = configs / "scene_gates.yaml"
     path = Path(path)
     if not path.exists():
         return caps

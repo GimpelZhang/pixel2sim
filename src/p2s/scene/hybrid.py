@@ -201,9 +201,11 @@ def _xml_aabb(model_path: Path, meshdir: Path | None = None) -> tuple[list[float
     lo = np.full(3, float("inf"))
     hi = np.full(3, float("-inf"))
     for geom_id in range(model.ngeom):
-        aabb = model.geom_aabb[geom_id]
-        low = np.asarray(aabb[:3], dtype=float)
-        high = np.asarray(aabb[3:], dtype=float)
+        aabb = np.asarray(model.geom_aabb[geom_id], dtype=float)
+        center = aabb[:3]
+        half = aabb[3:]
+        low = center - half
+        high = center + half
         corners = np.asarray([[x, y, z] for x in (low[0], high[0])
                               for y in (low[1], high[1])
                               for z in (low[2], high[2])])

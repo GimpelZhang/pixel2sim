@@ -15,8 +15,8 @@ import json
 from pathlib import Path
 from typing import Any, Iterable
 
-PARAM_TOL_FRACTION = 1e-3
-IOU_TOL = 1e-3
+PARAM_TOL_FRACTION = 1e-4
+IOU_TOL = 1e-4
 
 
 def _read_json(path: Path) -> Any:

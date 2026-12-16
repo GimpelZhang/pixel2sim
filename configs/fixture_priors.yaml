@@ -1,0 +1,114 @@
+# Phase 5 P2: fixture size and pose priors (authoritative source).
+#
+# This file is the single authority for fixture measurement-box clipping and
+# validation.  configs/scene_gates.yaml keeps only the scene-level gates and
+# points here for size caps; when both mention a class, this file wins.
+#
+# Size intervals are metres.  `extent_m` constrains the longest box edge,
+# `height_m` the vertical (z) extent, and `thickness_m` the smallest extent of
+# flat surfaces.  `axes_m` gives per-axis total-size intervals where the class
+# has a stable orientation (x=width, y=depth, z=height).
+
+schema_version: 1
+
+defaults:
+  extent_m: [0.02, 2.5]
+  pose: [floor, wall]
+
+categories:
+  cabinet:
+    extent_m: [0.10, 1.20]
+    height_m: [0.20, 1.20]
+    axes_m: [[0.10, 2.00], [0.10, 0.90], [0.20, 1.20]]
+    pose: [floor, wall]
+  drawer:
+    extent_m: [0.10, 1.20]
+    height_m: [0.05, 0.50]
+    axes_m: [[0.10, 0.90], [0.10, 0.80], [0.05, 0.50]]
+    pose: [wall]
+  refrigerator:
+    extent_m: [0.30, 2.10]
+    height_m: [0.50, 2.10]
+    axes_m: [[0.30, 1.00], [0.30, 0.85], [0.50, 2.10]]
+    pose: [floor, wall]
+  dishwasher:
+    extent_m: [0.30, 1.20]
+    height_m: [0.30, 0.95]
+    axes_m: [[0.30, 0.90], [0.30, 0.75], [0.30, 0.95]]
+    pose: [floor, wall]
+  oven:
+    extent_m: [0.20, 1.20]
+    height_m: [0.20, 0.95]
+    axes_m: [[0.20, 0.90], [0.20, 0.75], [0.20, 0.95]]
+    pose: [floor, wall, counter]
+  microwave:
+    extent_m: [0.15, 0.65]
+    height_m: [0.10, 0.50]
+    axes_m: [[0.15, 0.65], [0.15, 0.55], [0.10, 0.50]]
+    pose: [counter, wall]
+  toaster:
+    extent_m: [0.08, 0.40]
+    height_m: [0.05, 0.30]
+    axes_m: [[0.08, 0.40], [0.08, 0.30], [0.05, 0.30]]
+    pose: [counter]
+  sink:
+    extent_m: [0.15, 1.20]
+    height_m: [0.05, 0.50]
+    axes_m: [[0.15, 1.00], [0.15, 0.80], [0.05, 0.50]]
+    pose: [counter, wall]
+  faucet:
+    extent_m: [0.05, 0.50]
+    height_m: [0.05, 0.45]
+    pose: [counter]
+  stovetop:
+    extent_m: [0.15, 1.20]
+    height_m: [0.01, 0.20]
+    pose: [counter]
+  cooktop:
+    extent_m: [0.15, 1.20]
+    height_m: [0.01, 0.20]
+    pose: [counter]
+  counter:
+    extent_m: [0.20, 8.00]
+    thickness_m: [0.01, 0.10]
+    height_m: [0.02, 0.20]
+    pose: [floor, wall]
+  knob:
+    extent_m: [0.01, 0.50]
+    pose: [counter, wall]
+  handle:
+    extent_m: [0.01, 0.50]
+    pose: [wall]
+  switch:
+    extent_m: [0.01, 0.50]
+    pose: [wall]
+  valve:
+    extent_m: [0.01, 0.50]
+    pose: [wall]
+  organizer:
+    extent_m: [0.10, 0.80]
+    height_m: [0.05, 0.90]
+    pose: [floor, wall]
+  storage:
+    extent_m: [0.10, 1.20]
+    height_m: [0.10, 0.90]
+    pose: [floor, wall]
+  rack:
+    extent_m: [0.10, 0.80]
+    pose: [counter, floor]
+  hamper:
+    extent_m: [0.20, 0.90]
+    height_m: [0.20, 0.90]
+    pose: [floor]
+
+# Pose priors used when validating / placing measured boxes (world +Z up).
+pose_priors:
+  floor:
+    description: bottom face rests on the floor
+    z_bottom_m: [-0.02, 0.08]
+  wall:
+    description: fixture back lies against a room wall (wall clearance unknown in run)
+    wall_offset_m: [0.0, 0.15]
+  counter:
+    description: object rests on a counter-height surface
+    z_bottom_m: [0.70, 1.10]

@@ -191,9 +191,59 @@ def _load_free_objects(run_dir: Path, included: list[str]) -> set[str]:
     return {oid for oid in included if oid.startswith("p3_free")}
 
 
+def _strip_freejoints(xml_path: str | Path, anchored: set[str]
+                      ) -> tuple[int, list[str]]:
+    """Weld anchored fixtures and freeze their non-door/drawer joints.
+
+    ``anchored`` holds object ids to weld to the world; free-standing objects
+    keep their free joint.  Hinge/slide joints on door/drawer links stay
+    operable; decorative joints (screws, faucet levers, knobs) are frozen so
+    the anchored fixture has no unphysical drift under gravity.
+    """
+    from p2s.scene.scan import is_movable_part
+
+    tree = ET.parse(str(xml_path))
+    root = tree.getroot()
+    removed = 0
+    frozen: list[str] = []
+    worldbody = root.find("worldbody")
+    if worldbody is not None:
+        for body in worldbody.iter("body"):
+            name = body.get("name") or ""
+            if "__" not in name:
+                continue
+            object_id = name.split("__", 1)[0]
+            if object_id not in anchored:
+                continue
+            for child in list(body):
+                if child.tag == "freejoint" or (
+                        child.tag == "joint" and child.get("type") == "free"):
+                    body.remove(child)
+                    removed += 1
+                elif child.tag == "joint":
+                    joint_type = child.get("type") or "hinge"
+                    if joint_type == "free":
+                        continue
+                    if not is_movable_part(child.get("name"), name, None):
+                        frozen.append(str(child.get("name") or ""))
+                        body.remove(child)
+    if frozen:
+        frozen_set = set(frozen)
+        for section in ("equality", "contact", "tendon"):
+            container = root.find(section)
+            if container is None:
+                continue
+            for node in list(container):
+                if any(str(value) in frozen_set for value in node.attrib.values()):
+                    container.remove(node)
+    tree.write(str(xml_path), encoding="utf-8", xml_declaration=False)
+    return removed, frozen
+
+
 def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
                  gates: Mapping[str, Any] | None = None,
-                 free_objects: set[str] | None = None) -> dict[str, Any]:
+                 free_objects: set[str] | None = None,
+                 anchored: bool = False) -> dict[str, Any]:
     from p2s.scene.scan import joint_sweep_scene, scene_scan, steady_state_scene
 
     run_dir = Path(run_dir)
@@ -203,10 +253,15 @@ def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
     included = [entry["object_id"] for entry in integrated["objects"]]
     free = set(free_objects) if free_objects is not None \
         else _load_free_objects(run_dir, included)
+    anchored_ids = {oid for oid in included if oid not in free}
+    removed_freejoints = 0
+    frozen_joints: list[str] = []
+    if anchored:
+        removed_freejoints, frozen_joints = _strip_freejoints(xml, anchored_ids)
     exempt = _fixture_exemptions(included, free)
     scan = scene_scan(xml, gates=gates, exempt_objects=exempt,
                       free_objects=free)
-    steady = steady_state_scene(xml)
+    steady = steady_state_scene(xml, anchored=anchored)
     sweep = joint_sweep_scene(xml)
     # Free objects settle/roll and hinged doors may swing under gravity; only
     # NaN/warnings are blocking.  Drift/speed/joint_drift are report-only.
@@ -214,6 +269,10 @@ def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
                 if failure.get("check") not in ("drift", "speed", "joint_drift")]
     report = {**integrated, "scan": scan, "steady": steady,
               "steady_blocking_failures": blocking, "joint_sweep": sweep,
+              "anchored": bool(anchored),
+              "anchored_objects": sorted(anchored_ids) if anchored else [],
+              "removed_freejoints": removed_freejoints,
+              "frozen_joints": frozen_joints,
               "passed": bool(scan["ppen_percent"] < scan["ppen_max_percent"]
                              and not blocking and sweep["ok"])}
     out = scene_dir / "scene_report.json"

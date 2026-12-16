@@ -76,9 +76,12 @@ def built_entities(run_dir: str | Path) -> dict[str, dict[str, Any]]:
             if "__" not in body_name:
                 continue
             object_id = body_name.split("__", 1)[0]
-            aabb = model.geom_aabb[geom_id]
-            lo = np.asarray(aabb[:3], dtype=float)
-            hi = np.asarray(aabb[3:], dtype=float)
+            aabb = np.asarray(model.geom_aabb[geom_id], dtype=float)
+            # MuJoCo geom_aabb is (center, half-size) in the geom frame.
+            center = aabb[:3]
+            half = aabb[3:]
+            lo = center - half
+            hi = center + half
             corners = np.asarray([[x, y, z] for x in (lo[0], hi[0])
                                   for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
             rotation = np.asarray(data.geom_xmat[geom_id], dtype=float).reshape(3, 3)

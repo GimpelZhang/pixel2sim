@@ -16,6 +16,20 @@ import mujoco
 import numpy as np
 
 DEFAULT_PPEN_MAX_PERCENT = 3.0
+MOVABLE_PART_KEYWORDS = ("door", "drawer", "slide")
+
+
+def is_movable_part(joint_name: str | None, child_body: str | None,
+                    parent_body: str | None = None) -> bool:
+    """Whether a hinge/slide belongs to a door/drawer (Phase 5 unified scope).
+
+    Decorative joints on static fixtures (screws, knobs, faucet levers) are
+    not doors/drawers: the interaction test does not sweep them and anchored
+    exports weld them to their parent.
+    """
+    text = " ".join(str(item or "") for item in
+                    (joint_name, child_body, parent_body)).lower()
+    return any(keyword in text for keyword in MOVABLE_PART_KEYWORDS)
 
 
 def _gates(gates: Mapping[str, Any] | None = None) -> dict[str, float]:
@@ -48,9 +62,8 @@ def _collision_geoms_by_body(model: mujoco.MjModel) -> dict[str, list[int]]:
 
 
 def _local_radius(model: mujoco.MjModel, geom_id: int) -> float:
-    aabb = model.geom_aabb[geom_id]
-    half = np.asarray([aabb[3] - aabb[0], aabb[4] - aabb[1], aabb[5] - aabb[2]],
-                      dtype=float) / 2.0
+    # MuJoCo geom_aabb is (center, half-size): [3:] is already the half-size.
+    half = np.asarray(model.geom_aabb[geom_id][3:], dtype=float)
     return float(np.linalg.norm(half))
 
 
@@ -182,11 +195,12 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
     }
 
 
-def steady_state_scene(scene_xml: str | Path) -> dict[str, Any]:
+def steady_state_scene(scene_xml: str | Path,
+                       anchored: bool = False) -> dict[str, Any]:
     from p2s.physics_export.steady_state import check_steady
 
     try:
-        return check_steady(scene_xml, anchored=False)
+        return check_steady(scene_xml, anchored=bool(anchored))
     except Exception as exc:  # a scene with no free body is a legitimate failure
         return {"ok": False, "failures": [{"check": "steady_state_error",
                                            "error": f"{type(exc).__name__}: {exc}"}],

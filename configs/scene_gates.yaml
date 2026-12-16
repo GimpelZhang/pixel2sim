@@ -7,22 +7,8 @@ ppen_max_percent: 3.0
 # A P-Pen that hides a metres-wide overlap is not a pass (C5 review 2026-12-14).
 max_penetration_m: 0.05
 
-# Fallback depth-region boxes must be structurally plausible.  Flat surfaces
-# (countertop/wall) may be wide but not thick; everything else has a longest-
-# extent cap by category.
-default_max_extent_m: 2.5
-flat_max_thickness_m: 0.10
-flat_max_extent_m: 8.0
-size_caps:
-  dishwasher: 1.2
-  oven: 1.2
-  cabinet: 1.2
-  drawer: 1.2
-  sink: 1.2
-  stovetop: 1.2
-  cooktop: 1.2
-  faucet: 0.5
-  knob: 0.5
-  handle: 0.5
-  switch: 0.5
-  valve: 0.5
+# Phase 5 P2: fixture size/pose priors live in configs/fixture_priors.yaml,
+# which is the single authority for clipping and validation.  The old
+# size_caps table was removed from this file; when the prior file is absent
+# size_caps.py falls back to the built-in defaults.
+size_caps_source: configs/fixture_priors.yaml

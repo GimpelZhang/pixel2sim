@@ -201,7 +201,7 @@ def _geom_world_aabb(model, data, geom_id: int):
     import numpy as np
 
     aabb = np.asarray(model.geom_aabb[geom_id], dtype=float)
-    lo, hi = aabb[:3], aabb[3:]
+    lo, hi = aabb[:3] - aabb[3:], aabb[:3] + aabb[3:]
     corners = np.asarray([[x, y, z] for x in (lo[0], hi[0])
                           for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
     rotation = np.asarray(data.geom_xmat[geom_id], dtype=float).reshape(3, 3)

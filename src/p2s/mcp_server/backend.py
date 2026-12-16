@@ -496,7 +496,7 @@ class RealBackend:
         from p2s.measurement.regions import (cluster_box,
                                              cluster_region_points,
                                              order_clusters)
-        from p2s.measurement.size_caps import check_size
+        from p2s.measurement.fixture_priors import constrain_box
 
         clusters = cluster_region_points(all_points)
         if not clusters:
@@ -504,17 +504,24 @@ class RealBackend:
         ordered = order_clusters(clusters, cameras, cameras.get("resolution"))
         category = _object_category(object_dir)
         bbox = None
+        constrained = None
         cap_reason = None
+        diagnostics = []
         for cluster in ordered:
             candidate = cluster_box(cluster)
-            check = check_size(category, candidate["size"])
-            if check["ok"]:
-                bbox = candidate
+            result = constrain_box(category, candidate)
+            diagnostics.append({"raw_size": candidate["size"],
+                                "reasons": result["reasons"],
+                                "clipped": result["clipped"],
+                                "untrusted": result["untrusted"]})
+            if not result["untrusted"]:
+                constrained = result
+                bbox = result["bbox"]
                 break
-            cap_reason = check["reason"]
+            cap_reason = "; ".join(result["reasons"])
         if bbox is None:
             raise BackendError(
-                f"depth-region box rejected by size cap: {cap_reason}")
+                f"depth-region box rejected by fixture prior: {cap_reason}")
         facts = make_facts(str(object_dir.name), bbox=bbox,
                            source={"kind": source_kind,
                                    "method": "depth_region_cluster"},
@@ -524,10 +531,18 @@ class RealBackend:
                                   f"3D components={len(clusters)}, "
                                   "chosen by crop-centre distance",
                                   "box percentile 2/98 within the component",
-                                  f"category={category!r}"],
-                           confidence={"kind": "low", "untrusted": False,
+                                  f"category={category!r}",
+                                  f"prior_matched={constrained['prior']['matched']}",
+                                  f"clipped={constrained['clipped']}"]
+                                 + list(constrained["reasons"]),
+                           confidence={"kind": "low",
+                                       "untrusted": bool(constrained["untrusted"]),
                                        "method": "depth_region_cluster",
-                                       "reason": "no instance mask; depth region fallback"})
+                                       "reason": "no instance mask; depth region fallback",
+                                       "prior": constrained["prior"]},
+                           extra={"prior": constrained["prior"],
+                                  "clipped": bool(constrained["clipped"]),
+                                  "candidates_checked": diagnostics})
         write_facts(object_dir / "facts.json", facts)
         return facts
 

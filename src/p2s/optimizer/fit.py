@@ -381,8 +381,77 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
     return best
 
 
+def _finite_difference_grad(program, bounds, unit, pose, active_unit,
+                           active_pose, cameras, targets, resolution, config,
+                           device, eps):
+    """Deterministic forward-difference gradient of the total loss.
+
+    The differentiable rasterizer's backward pass accumulates vertex gradients
+    with CUDA atomics in a non-deterministic order (documented Phase 2/4 B8
+    residual).  Its *forward* pass is bitwise deterministic for identical
+    inputs, so this reference gradient perturbs each active normalized
+    coordinate forward, evaluates the loss in one instanced rasterize batch and
+    differentiates by the finite difference.  No backward kernel is called.
+    """
+    import torch
+
+    n_unit = unit.numel()
+    n_pose = pose.numel()
+    unit_list = []
+    pose_list = []
+    entries = []  # (kind, index, signed_delta)
+    unit_list.append(unit.clone())
+    pose_list.append(pose.clone())
+    for index in active_unit:
+        delta = eps if float(unit[index]) <= 1.0 - eps else -eps
+        candidate = unit.clone()
+        candidate[index] = candidate[index] + delta
+        unit_list.append(candidate)
+        pose_list.append(pose.clone())
+        entries.append(("unit", index, delta))
+    for index in active_pose:
+        delta = eps if float(pose[index]) <= 1.0 - eps else -eps
+        candidate = pose.clone()
+        candidate[index] = candidate[index] + delta
+        unit_list.append(unit.clone())
+        pose_list.append(candidate)
+        entries.append(("pose", index, delta))
+    base_scene = _make_scene(program, bounds, unit, pose, device=device)
+    base_vertices = base_scene.world_verts().shape[0]
+    scenes = [base_scene]
+    valid = [True]
+    for u, p in zip(unit_list[1:], pose_list[1:]):
+        try:
+            scene = _make_scene(program, bounds, u, p, device=device)
+            if scene.world_verts().shape[0] != base_vertices:
+                raise ValueError("topology changed")
+            scenes.append(scene)
+            valid.append(True)
+        except (ValueError, RuntimeError):
+            scenes.append(base_scene)
+            valid.append(False)
+    out = rasterize(scenes, cameras, resolution, device=device)
+    batch_targets = resize_targets(targets, resolution, resolution,
+                                   batch=len(scenes), device=device)
+    losses_t = compute_losses(out, batch_targets, config)["total"]
+    losses = losses_t.detach().cpu().tolist()
+    base_loss = float(losses[0])
+    grad_unit = torch.zeros(n_unit, dtype=torch.float32, device=device)
+    grad_pose = torch.zeros(n_pose, dtype=torch.float32, device=device)
+    for entry_index, (kind, index, delta) in enumerate(entries, start=1):
+        if not valid[entry_index] or not math.isfinite(float(losses[entry_index])):
+            continue
+        value = (float(losses[entry_index]) - base_loss) / float(delta)
+        if kind == "unit":
+            grad_unit[index] = value
+        else:
+            grad_pose[index] = value
+    return base_loss, grad_unit, grad_pose, out.alpha[0].detach(), losses_t[0].detach().clone()
+
+
 def _adam(program, bounds, initial_unit, pose_unit, start_loss, start_iou,
-          cameras, targets, resolution, config, base_scene, deadline, device):
+          cameras, targets, resolution, config, base_scene, deadline, device,
+          active_unit_indices=None, determinism=None):
     """Projected Adam on normalized (theta-lo)/(hi-lo) coordinates.
 
     Stage 1 optimizes the pose only; stage 2 adds the constants.  Direct
@@ -399,6 +468,12 @@ def _adam(program, bounds, initial_unit, pose_unit, start_loss, start_iou,
     max_edge = float(config["admission"]["max_edge_growth_ratio"])
     target_batch = resize_targets(targets, resolution, resolution, batch=1,
                                   device=device)
+    det = dict(determinism or {})
+    fd_mode = str(det.get("mode", "analytic")) == "finite_difference"
+    fd_eps = float(det.get("fd_eps", 1e-3))
+    ignore_deadline = bool(det.get("ignore_deadline", False))
+    if active_unit_indices is None:
+        active_unit_indices = list(range(initial_unit.numel()))
     total_steps = int(cfg["steps"])
     pose_steps = int(cfg.get("pose_steps", 100))
     phases = [("pose", pose_steps), ("all", max(0, total_steps - pose_steps))]
@@ -414,24 +489,22 @@ def _adam(program, bounds, initial_unit, pose_unit, start_loss, start_iou,
             if bool(cfg.get("cosine", False)) else None)
         edge_every = max(1, int(cfg.get("edge_check_every", 1)))
         for _step in range(n_steps):
-            if time.monotonic() > deadline:
+            if not ignore_deadline and time.monotonic() > deadline:
                 break
             u = unit.clamp(0.0, 1.0)
             p = pose.clamp(0.0, 1.0)
-            try:
-                scene = _make_scene(program, bounds, u, p, device=device)
-            except (ValueError, RuntimeError):
-                # A degenerate candidate (e.g. a section flipping its winding)
-                # is not reachable; hold the parameters for this step.
-                continue
-            out = rasterize([scene], cameras, resolution, device=device)
-            loss = compute_losses(out, target_batch, config)["total"].mean()
-            with torch.no_grad():
-                value = float(loss.detach())
+            if fd_mode:
+                active_pose = list(range(5))
+                active_unit = (active_unit_indices if phase == "all" else [])
+                loss_value, grad_unit, grad_pose, alpha0, _loss0 = \
+                    _finite_difference_grad(
+                        program, bounds, u, p, active_unit, active_pose,
+                        cameras, targets, resolution, config, device, fd_eps)
+                value = float(loss_value)
                 if value < best_loss:
                     best_loss = value
                     best = (u.detach().clone(), p.detach().clone())
-                pred = out.alpha[0, :, :, :, 0] > 0.5
+                pred = alpha0[..., 0] > 0.5
                 tgt = target_batch["object_mask"][0] > 0.5
                 inter = (pred & tgt).sum(dim=(1, 2)).float()
                 union = (pred | tgt).sum(dim=(1, 2)).float().clamp_min(1.0)
@@ -439,11 +512,40 @@ def _adam(program, bounds, initial_unit, pose_unit, start_loss, start_iou,
                 if step_iou > best_iou[0]:
                     best_iou = (step_iou, unit.detach().clone(),
                                 pose.detach().clone())
-            opt.zero_grad()
-            loss.backward()
-            prev_unit = unit.detach().clone()
-            prev_pose = pose.detach().clone()
-            opt.step()
+                prev_unit = unit.detach().clone()
+                prev_pose = pose.detach().clone()
+                opt.zero_grad()
+                pose.grad = grad_pose.to(device=pose.device, dtype=pose.dtype)
+                if phase == "all":
+                    unit.grad = grad_unit.to(device=unit.device, dtype=unit.dtype)
+                opt.step()
+            else:
+                try:
+                    scene = _make_scene(program, bounds, u, p, device=device)
+                except (ValueError, RuntimeError):
+                    # A degenerate candidate (e.g. a section flipping its winding)
+                    # is not reachable; hold the parameters for this step.
+                    continue
+                out = rasterize([scene], cameras, resolution, device=device)
+                loss = compute_losses(out, target_batch, config)["total"].mean()
+                with torch.no_grad():
+                    value = float(loss.detach())
+                    if value < best_loss:
+                        best_loss = value
+                        best = (u.detach().clone(), p.detach().clone())
+                    pred = out.alpha[0, :, :, :, 0] > 0.5
+                    tgt = target_batch["object_mask"][0] > 0.5
+                    inter = (pred & tgt).sum(dim=(1, 2)).float()
+                    union = (pred | tgt).sum(dim=(1, 2)).float().clamp_min(1.0)
+                    step_iou = float((inter / union).mean())
+                    if step_iou > best_iou[0]:
+                        best_iou = (step_iou, unit.detach().clone(),
+                                    pose.detach().clone())
+                opt.zero_grad()
+                loss.backward()
+                prev_unit = unit.detach().clone()
+                prev_pose = pose.detach().clone()
+                opt.step()
             if scheduler is not None:
                 scheduler.step()
             with torch.no_grad():
@@ -623,7 +725,10 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
     # The final score-resolution pass and admission take a few seconds; keep
     # them inside --max-seconds instead of overrunning it.
     reserve = float(config.get("time_reserve_s", 4.0))
+    determinism = dict(config.get("determinism") or {})
     deadline = start + float(max_seconds) - reserve
+    if bool(determinism.get("ignore_deadline", False)):
+        deadline = float("inf")
     timings: dict[str, float] = {}
     rng = np.random.default_rng(seed)
     torch.manual_seed(seed)
@@ -658,10 +763,16 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         deadline, device)
     timings["cem_s"] = round(time.monotonic() - start
                              - timings["identifiability_s"], 3)
+    bound_index = {name: index for index, name in enumerate(bounds)}
+    active_unit_indices = [bound_index[name] for name in search_names
+                           if name in bound_index]
+    if str(determinism.get("fd_active", "identifiable")) == "all":
+        active_unit_indices = list(range(len(bounds)))
     grad_loss, grad_state, adam_iou = _adam(
         program, bounds, cem_unit, cem_pose, cem_loss, cem_iou,
         cameras["views"], targets, search_res, config, base_scene, deadline,
-        device)
+        device, active_unit_indices=active_unit_indices,
+        determinism=determinism)
     best_unit, best_pose = grad_state
     timings["adam_s"] = round(time.monotonic() - start
                               - timings["identifiability_s"]
@@ -779,6 +890,13 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         "cem_loss": cem_loss,
         "adam_best_mean_iou": adam_iou[0],
         "timings": timings,
+        "determinism": {
+            "mode": str(determinism.get("mode", "analytic")),
+            "fd_eps": determinism.get("fd_eps"),
+            "fd_active": determinism.get("fd_active", "identifiable"),
+            "ignore_deadline": bool(determinism.get("ignore_deadline", False)),
+            "active_unit_indices": active_unit_indices,
+        },
     }
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)

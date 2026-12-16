@@ -72,7 +72,9 @@ def _action(iou: float | None, observed_area: int,
 
 def audit(run_dir: str | Path, cameras_path: str | Path, *,
           plan_path: str | Path | None = None,
-          max_entries: int = DEFAULT_MAX_ENTRIES) -> dict[str, Any]:
+          max_entries: int = DEFAULT_MAX_ENTRIES,
+          scene_input: str | Path | None = None,
+          include_static: bool = True) -> dict[str, Any]:
     import numpy as np
 
     run_dir = Path(run_dir)
@@ -142,7 +144,7 @@ def audit(run_dir: str | Path, cameras_path: str | Path, *,
     entries.sort(key=lambda entry: entry["score"], reverse=True)
     top = entries[:max_entries]
     result = {
-        "schema_version": 1,
+        "schema_version": 2,
         "entries_total": len(entries),
         "top": top,
         "summary": {
@@ -152,7 +154,32 @@ def audit(run_dir: str | Path, cameras_path: str | Path, *,
                                        "declare_missing_control",
                                        "rewrite_construct", "unmeasurable")},
         },
+        "silhouette_issues": [],
+        "edge_reading_issues": [],
     }
+    # Phase 5 P3: static audits from paper A.2.3 (report-only issue kinds).
+    if include_static and scene_input is not None:
+        try:
+            from p2s.scene_loop.static_audit import (edge_readings_audit,
+                                                     silhouette_audit)
+
+            silhouette = silhouette_audit(run_dir, scene_input)
+            edges = edge_readings_audit(run_dir, scene_input)
+            result["silhouette_issues"] = silhouette.get("issues") or []
+            result["edge_reading_issues"] = edges.get("issues") or []
+            result["static_audit"] = {
+                "silhouette_entries": len(silhouette.get("entries") or []),
+                "edge_entries": len(edges.get("entries") or []),
+                "silhouette_threshold": silhouette.get("threshold"),
+                "edge_threshold_m": edges.get("threshold_m"),
+            }
+        except Exception as exc:
+            result["static_audit"] = {
+                "skipped": f"{type(exc).__name__}: {exc}"}
+    result["summary"]["silhouette_issues"] = len(
+        result["silhouette_issues"])
+    result["summary"]["edge_reading_issues"] = len(
+        result["edge_reading_issues"])
     out = run_dir / "scene" / "audit.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n",

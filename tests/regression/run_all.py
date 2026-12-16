@@ -37,7 +37,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = Path(os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim"))
 DEFAULT_OUT_ROOT = DATA_ROOT / "regression_p4" / "runs"
-DEFAULT_CONFIG = ROOT / "configs" / "optimizer.regression.yaml"
+DEFAULT_CONFIG = ROOT / "configs" / "optimizer.det.yaml"
 BENCHMARK_ROOT = DATA_ROOT / "benchmark_p2"
 TEST_OBJECT_ROOT = DATA_ROOT / "testset_p3"
 # The delivered Phase 3 programs are the C4 run (20/20 executable); the final

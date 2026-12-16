@@ -251,7 +251,8 @@ def cmd_perceive(args: argparse.Namespace) -> int:
                           sam3_checkpoint=args.sam3_checkpoint,
                           moge_checkpoint=args.moge_checkpoint,
                           device=args.device, confidence=args.confidence,
-                          timeout=args.timeout)
+                          timeout=args.timeout, sam_backend=args.sam_backend,
+                          samhq_checkpoint=args.samhq_checkpoint)
     except PerceptionError as exc:
         print(f"perceive failed: {exc}", file=sys.stderr)
         return 2
@@ -512,6 +513,72 @@ def cmd_analyze_acceptance(args: argparse.Namespace) -> int:
 # parser / dispatch
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# scene (Phase 5 P5: input package verify + frame check)
+# --------------------------------------------------------------------------
+
+def _delivered_scene_runs():
+    import os
+
+    data_root = Path(os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim"))
+    return {
+        "robocasa_layout02_style01": data_root / "runs_p3" / "p8_scene_relax"
+        / "robocasa_layout02_style01",
+        "robocasa_layout04_style03": data_root / "runs_p3" / "p8_scenes_relax4"
+        / "robocasa_layout04_style03",
+        "robocasa_layout05_style05": data_root / "runs_p3" / "p8_scenes_relax4"
+        / "robocasa_layout05_style05",
+        "robocasa_layout07_style07": data_root / "runs_p3" / "p8_scenes_relax79"
+        / "robocasa_layout07_style07",
+        "robocasa_layout09_style09": data_root / "runs_p3" / "p8_scenes_relax79"
+        / "robocasa_layout09_style09",
+    }
+
+
+def cmd_scene_verify_input(args: argparse.Namespace) -> int:
+    from p2s.scene.input_package import verify_scene_input
+
+    result = verify_scene_input(args.scene_dir)
+    _print(result)
+    return 0 if result["ok"] else 1
+
+
+def cmd_scene_check_frame(args: argparse.Namespace) -> int:
+    import os
+
+    from p2s.scene.input_package import check_frame
+
+    data_root = Path(os.environ.get("P2S_DATA_ROOT", "/mnt/E/pixel2sim"))
+    scene_arg = Path(args.scene_dir)
+    run_dir = Path(args.run_dir) if args.run_dir else None
+    scene_input = Path(args.scene_input) if args.scene_input else None
+    if (scene_arg / "scene" / "scene.xml").exists():
+        run_dir = run_dir or scene_arg
+        scene_input = scene_input or (data_root / "scenes_p3" / scene_arg.name)
+    else:
+        scene_input = scene_input or scene_arg
+        if run_dir is None:
+            run_dir = _delivered_scene_runs().get(scene_arg.name)
+    if run_dir is None or not (run_dir / "scene" / "scene.xml").exists():
+        print(f"cannot locate reconstructed scene.xml for {scene_arg}; "
+              "pass --run-dir", file=sys.stderr)
+        return 2
+    if scene_input is None or not (scene_input / "cameras.json").exists():
+        print(f"cannot locate scene input package for {scene_arg}; "
+              "pass --scene-input", file=sys.stderr)
+        return 2
+    report = check_frame(scene_input, run_dir, out_path=args.out)
+    print(json.dumps({
+        "scene_id": report["scene_id"],
+        "run_dir": report["run_dir"],
+        "views_checked": len(report["views_checked"]),
+        "median_residual_m": report["median_residual_m"],
+        "objects_checked": report["objects_checked"],
+        "path": report.get("path"),
+    }, indent=2, ensure_ascii=False))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="p2s",
@@ -670,6 +737,8 @@ def build_parser() -> argparse.ArgumentParser:
     per.add_argument("--moge-checkpoint", default=None)
     per.add_argument("--device", default="cuda")
     per.add_argument("--confidence", type=float, default=0.5)
+    per.add_argument("--sam-backend", choices=["sam3", "samhq"], default="sam3")
+    per.add_argument("--samhq-checkpoint", default=None)
     per.add_argument("--timeout", type=float, default=1800.0)
     per.add_argument("--json", action="store_true")
     per.set_defaults(func=cmd_perceive)
@@ -724,6 +793,21 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--no-repair", action="store_true")
     run.add_argument("--regenerate-colliders", action="store_true")
     run.set_defaults(func=cmd_run_all)
+
+    scene = sub.add_parser("scene", help="scene input package and frame checks")
+    ssub = scene.add_subparsers(dest="scene_command")
+    sverify = ssub.add_parser("verify-input",
+                              help="verify a scene input package (incl. depth)")
+    sverify.add_argument("scene_dir")
+    sverify.set_defaults(func=cmd_scene_verify_input)
+    scheck = ssub.add_parser("check-frame",
+                             help="frame check residuals against observed depth")
+    scheck.add_argument("scene_dir",
+                        help="run dir or scene input dir")
+    scheck.add_argument("--run-dir", default=None)
+    scheck.add_argument("--scene-input", default=None)
+    scheck.add_argument("--out", default=None)
+    scheck.set_defaults(func=cmd_scene_check_frame)
     return parser
 
 

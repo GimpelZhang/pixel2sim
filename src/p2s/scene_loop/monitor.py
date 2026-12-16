@@ -244,9 +244,16 @@ class SceneLoopMonitor:
         # 5. Part audit (report only).
         try:
             audit_result = audit(self.run_dir, self.cameras_path,
-                                 plan_path=self.plan_path)
+                                 plan_path=self.plan_path,
+                                 scene_input=(self.scene_input
+                                              if self.scene_input is not None
+                                              else None))
             summary["audit"] = {"top": audit_result.get("top") or [],
-                                "entries_total": audit_result.get("entries_total")}
+                                "entries_total": audit_result.get("entries_total"),
+                                "silhouette_issues": len(
+                                    audit_result.get("silhouette_issues") or []),
+                                "edge_reading_issues": len(
+                                    audit_result.get("edge_reading_issues") or [])}
             for entry in (audit_result.get("top") or [])[:8]:
                 if entry.get("action") in ("fit_constant", "rewrite_construct",
                                            "declare_missing_control"):
@@ -255,6 +262,22 @@ class SceneLoopMonitor:
                         views=[entry["view"]],
                         detail={"link": entry["link"], "iou": entry["iou"],
                                 "action": entry["action"]})
+            for entry in audit_result.get("silhouette_issues") or []:
+                self.ledger.open(
+                    "silhouette_audit", entry.get("object_id"),
+                    views=entry.get("views") or [],
+                    detail={"width_axis": entry.get("width_axis"),
+                            "per_view": entry.get("per_view")})
+            for entry in audit_result.get("edge_reading_issues") or []:
+                self.ledger.open(
+                    "edge_reading", entry.get("object_id"),
+                    views=entry.get("views") or [],
+                    detail={"side": entry.get("side"),
+                            "rays": entry.get("rays"),
+                            "checked": entry.get("checked"),
+                            "face_offset_m": entry.get("face_offset_m"),
+                            "intersection_max_residual_m":
+                                entry.get("intersection_max_residual_m")})
         except Exception as exc:
             summary["skipped"].append(f"audit: {type(exc).__name__}: {exc}")
 
