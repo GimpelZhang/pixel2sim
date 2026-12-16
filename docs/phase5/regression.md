@@ -30,4 +30,17 @@
 
 ## 最终回归（P1/P10）
 
-（最终两次运行 `regression_p5/final/run1`、`run2` 以 det 配置执行，结果补记于此。）
+最终两次运行以 `configs/optimizer.det.yaml` + `configs/quality.yaml` 执行（commit `e73c1a0`）：
+`/mnt/E/pixel2sim/regression_p5/final/run1` 与 `run2`。
+
+| 项 | run1 | run2 | compare（1e-4） |
+| :--- | :--- | :--- | :--- |
+| ok | True | True | **ok=true** |
+| unit | 454 passed / 30 skipped / 0 failed | 454 passed / 30 skipped / 0 failed | 一致 |
+| benchmark | 30 build/export/parity | 30 build/export/parity | 一致（非拟合逐项相等） |
+| scenes | 5 load / 5 scan / 5 interaction | 5 load / 5 scan / 5 interaction | 一致（非拟合逐项相等） |
+| objects | 20 build/export/validate; physics 10/20 | 同左 | 20/20 参数差 ≤ 1e-4、Framed 差 ≤ 1e-4 |
+| 用时 s | 1721.8 | 1700.3 | — |
+
+`final/comparison.json`：**ok=true**，容差 `param_fraction=1e-4`、`framed_iou=1e-4`；参数与 Framed 逐项零差（det 前向差分逐位确定）。
+注：run1 首次并发尝试曾因 GPU 显存与 P9 并行运行导致 OOM（非代码差异），已单独顺序重跑；run1/run2 均为 commit e73c1a0 的干净结果。

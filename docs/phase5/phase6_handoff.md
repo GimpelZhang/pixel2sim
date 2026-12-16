@@ -25,7 +25,25 @@
 
 ## 3. 已知限制与遗留
 
-（待 P9 与最终回归完成后补充/确认。）
+1. **P1 确定性单程序质量回退**：`fur_pivot_mounted_sand_art-8aaa2272cb--00003` 在 det 前向差分模式下
+   Framed 0.5222→0.3225 且被拒（full-Adam 通过）；det 配置用于回归/验收（较慢），生产配置未改。
+2. **E4 fixture 保真软目标未达**：按 CP2 IoU 匹配口径覆盖率仅 1/47（hybrid_final 的 fixture 位置/尺寸塌缩缺陷），
+   1 对匹配无统计意义；静态审计（轮廓宽度 + 边缘读数）已实现并接入台账，故障注入 15/15 通过；后续需修复 fixture
+   测量区域/摆位与重建盒尺寸保真。
+3. **E6 外观软目标未达**：材质分割（CIELAB 聚类 + 逐区域/逐 geom 拟合）已实现，但观测与渲染像素错位导致
+   Phase 4 一致性门控仍拒绝全部材质候选；亮度降幅维持 3/5 ≥50%，色差 5/5，DINOv3 不变。
+4. **E5 指标替代**：SigLIP-2 已真实接入；Uni3D 运行时依赖（open_clip/pointnet2_ops/deepspeed/open3d）缺失，
+   按计划用 DINOv3 多视角同族替代并注明；`med_electric_breast_pump--00004` GT 拟合被拒，五状态 GT 记 19 合法 +1 例外。
+5. **R1/R2 依赖**：SigLIP-2 依赖安装在 `/mnt/E/pixel2sim/third_party/pydeps`（transformers 5.27.1、tokenizers、
+   kernels==0.19.1），SAM-HQ 0.3 也在此目录；`tools/run.sh` PYTHONPATH 已加入该目录；权重缓存位于
+   `/mnt/E/pixel2sim/models/{siglip2-base-patch16-224,sam-hq}`。
+6. **场景锚定/稳态**：anchored 导出冻结静态 fixture 的非门/抽屉装饰关节（screw/lever 等），门/抽屉保留铰接；
+   free 模式稳态 drift 为报告项，anchored 模式 5/5 无 NaN/warning/drift。
+7. **P9 真实照片**：YCB-Video 5 组（每场景 12 keyframe、MoGe 深度、真值外置），tabletop plan prompt 替代厨房 prompt；
+   可执行率 20/26=0.769、C5 1/5（仅 000050 过 P-Pen/交互门禁），真实光照/遮挡/反光导致测量与几何误差较大；
+   000049/000055 评分子进程异常从 scene.xml 恢复，000057/000051 首轮集成后为控制墙钟终止修复轮（如实记录）。
+8. **R0 确定性配置分离**：`configs/optimizer.det.yaml` 用于回归/验收（固定步数、忽略 deadline、FD 参考梯度，较慢），
+   生产配置 `configs/optimizer.yaml`（full-Adam + 30 s）不变；同一模型多进程并行时注意 GPU 显存（回归与 P9 并行曾 OOM，需顺序运行）。
 
 ## 4. 建议的 Phase 6 方向
 

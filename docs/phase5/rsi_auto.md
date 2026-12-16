@@ -32,5 +32,6 @@
 - CP3：设计会话 `p2s_design` 初审通过（2026-12-15），用户终审批准上线 `centered_below`（2026-12-16）。
   已写入 `src/p2s/dsl/helpers.py`（`HELPER_NAMES` 更新、docstring/单位说明/使用示例）、单测 `tests/unit/dsl/test_helpers.py`、
   `docs/phase3/authoring_guide.md` §7 helper 表补行。
-- 自动回归准入：最终 D1 回归（det 配置，run1/run2）结果与 `admission_report.json` 决策在完成后补记
-  （gate-and-hold 记录：`/mnt/E/pixel2sim/runs_p5/rsi_auto/admission_report.json`）。
+- 自动回归准入：最终 D1 回归 run1（det 配置，commit e73c1a0）`ok=true`（unit 454 passed / 30 skipped、benchmark 30/30、scenes 5/5、objects 20/20）；`admission_report.json` 记录 gate-and-hold 决策 **admitted_pending_cp3**、`pending_cp3`=['centered_below']；
+CP3 终审批准后已写入 `helpers.py`（commit e73c1a0），最终 D1 回归 run1/run2 均 `ok=true`、compare `ok=true`（1e-4），
+E8 闭环；run2 同配置重放结果见 `docs/phase5/regression.md`。

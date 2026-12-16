@@ -93,3 +93,5 @@ full-Adam 对照使用 `optimizer.analytic_fixed.yaml`（同配置、仅关闭 d
 - `configs/optimizer.det.yaml`（回归与验收默认；`tests/regression/run_all.py` 默认配置；`compare.py` 容差 1e-4）。
 - `src/p2s/optimizer/fit.py`：`_finite_difference_grad` 与 `_adam` 的 `finite_difference` 分支；`determinism` 输出字段记录模式、eps、active indices。
 - 生产配置 `configs/optimizer.yaml` 未改（完整 Adam + 30 s deadline）。
+- 最终 D1 回归（commit e73c1a0，det 配置）run1/run2 均 `ok=true`，`regression_p5/final/comparison.json` `ok=true`
+  （1e-4 容差下参数差/Framed 差 0.0；454 passed/30 skipped、benchmark 30/30、scenes 5/5、objects 20/20）。
