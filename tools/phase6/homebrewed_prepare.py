@@ -186,11 +186,30 @@ def adapt_scene(scene: str, val_root: Path, out_dir: Path,
             default=0.0),
     }
     _write_json(truth_dir / "truth.json", truth)
+    # Phase 7 P2: independent metric sensor-depth channel (MoGe depth/ untouched).
+    from p2s.perception.sensor_depth import write_homebrewed_sensor_depth
+
+    dataset_root = None
+    for candidate in [Path(val_root), *Path(val_root).parents]:
+        if (candidate / "hb_val_primesense.zip").exists() or \
+                candidate.name == "homebrewed":
+            dataset_root = candidate
+            break
+    sensor_meta = {}
+    if dataset_root is not None:
+        sensor_meta = write_homebrewed_sensor_depth(scene, dataset_root,
+                                                    out_dir)
     return {"scene": scene, "views": len(views),
             "frames": [int(frame) for frame in chosen],
             "objects": truth["objects"],
             "max_registration_consistency_m": truth["max_registration_consistency_m"],
-            "input_dir": str(out_dir), "truth_dir": str(truth_dir)}
+            "input_dir": str(out_dir), "truth_dir": str(truth_dir),
+            "sensor_depth": {
+                "written": bool(sensor_meta.get("views")),
+                "views": len(sensor_meta.get("views") or []),
+                "consistency_ok": bool(
+                    (sensor_meta.get("consistency") or {}).get("ok")),
+            }}
 
 
 def main(argv: list[str] | None = None) -> int:

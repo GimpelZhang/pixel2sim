@@ -40,11 +40,15 @@ from scipy import ndimage
 from p2s.measurement.fixture_priors import category_prior, load_fixture_priors
 from p2s.scene.copy_pose import Pose, row_initial_poses
 
-TILE_WIDTH_M = 0.85
+TILE_WIDTH_M = 1.0
 WALL_ATTACHED_MAX_M = 1.5
 BASE_HEIGHT_M = 0.89
 UPPER_HEIGHT_M = 0.92
 MISSING_SCALE_FALLBACK = 1.0
+PROFILE_BIN_M = 0.03
+VALLEY_FRACTION = 0.18
+VALLEY_RATIO = 0.35
+SPLIT_MIN_LEN_M = 0.22
 
 # Phase 5 background caps retained only for the legacy before comparison.
 LEGACY_SIZE_CAPS = {
@@ -261,49 +265,35 @@ def _extract_runs(scene_input: Path, cameras: Mapping[str, Any],
                 if len(q) < 150:
                     continue
                 tv = q[:, other]
-                tb = np.arange(tv.min(), tv.max() + 0.03, 0.03)
-                counts, _ = np.histogram(tv, bins=tb)
-                occupied = counts >= 3
-                closed = ndimage.binary_closing(occupied,
-                                                structure=np.ones(9, dtype=bool))
-                labels, count = ndimage.label(closed)
-                for label in range(1, count + 1):
-                    indices = np.where(labels == label)[0]
-                    if len(indices) == 0:
-                        continue
-                    t0 = tb[indices[0]]
-                    t1 = tb[indices[-1] + 1]
-                    region = (tv >= t0) & (tv <= t1)
-                    if region.sum() < 150:
-                        continue
-                    rp = q[region]
-                    tlo, thi = np.percentile(rp[:, other], [2, 98])
-                    if thi - tlo < 0.22:
-                        continue
-                    z02, z98 = np.percentile(rp[:, 2], [2, 98])
-                    if z98 - z02 < 0.18:
-                        continue
-                    n_bins = max(1, int(np.ceil((thi - tlo) / 0.05)))
-                    pedges = np.linspace(tlo, thi, n_bins + 1)
-                    prof, _ = np.histogram(rp[:, other], bins=pedges)
-                    z95: list[float | None] = []
-                    z05: list[float | None] = []
-                    for bi in range(n_bins):
-                        bm = ((rp[:, other] >= pedges[bi])
-                              & (rp[:, other] <= pedges[bi + 1]))
-                        if bm.sum() >= 5:
-                            z95.append(round(float(np.percentile(rp[bm, 2], 95)), 3))
-                            z05.append(round(float(np.percentile(rp[bm, 2], 5)), 3))
-                        else:
-                            z95.append(None)
-                            z05.append(None)
-                    runs.append({
-                        "axis": axis, "sign": sign, "coord": coord,
-                        "t0": float(tlo), "t1": float(thi),
-                        "z0": float(z02), "z1": float(z98), "band": band,
-                        "n": int(region.sum()),
-                        "profile": [int(v) for v in prof],
-                        "pz95": z95, "pz05": z05})
+                # Phase 7 P1: merge the whole plane/band into one wall run
+                # (fine profile bins); narrow support valleys are resolved
+                # later in ``_split_runs``.
+                tlo, thi = np.percentile(tv, [1, 99])
+                if thi - tlo < SPLIT_MIN_LEN_M:
+                    continue
+                z02, z98 = np.percentile(q[:, 2], [2, 98])
+                if z98 - z02 < 0.18:
+                    continue
+                n_bins = max(1, int(np.ceil((thi - tlo) / PROFILE_BIN_M)))
+                pedges = np.linspace(tlo, thi, n_bins + 1)
+                prof, _ = np.histogram(tv, bins=pedges)
+                z95: list[float | None] = []
+                z05: list[float | None] = []
+                for bi in range(n_bins):
+                    bm = ((tv >= pedges[bi]) & (tv <= pedges[bi + 1]))
+                    if bm.sum() >= 5:
+                        z95.append(round(float(np.percentile(q[bm, 2], 95)), 3))
+                        z05.append(round(float(np.percentile(q[bm, 2], 5)), 3))
+                    else:
+                        z95.append(None)
+                        z05.append(None)
+                runs.append({
+                    "axis": axis, "sign": sign, "coord": coord,
+                    "t0": float(tlo), "t1": float(thi),
+                    "z0": float(z02), "z1": float(z98), "band": band,
+                    "n": int(len(q)),
+                    "profile": [int(v) for v in prof],
+                    "pz95": z95, "pz05": z05})
     return {"bounds": bounds, "runs": runs}
 
 
@@ -331,37 +321,69 @@ def _filter_wall_pairs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def _split_runs(runs: list[dict[str, Any]], *, fraction: float = 0.35,
-                min_len: float = 0.22) -> list[dict[str, Any]]:
+def _split_runs(runs: list[dict[str, Any]], *, fraction: float = VALLEY_FRACTION,
+                valley_ratio: float = VALLEY_RATIO,
+                min_len: float = SPLIT_MIN_LEN_M) -> list[dict[str, Any]]:
+    """Split merged wall runs at support valleys (fine-profile resolution).
+
+    Cuts are placed at low-support gaps (below ``max(2, fraction*median)``) and
+    at significant local support valleys (``<= valley_ratio * min(peaks)``);
+    the cut bin is dropped so adjacent tiles keep a small gap.
+    """
     out = []
+    kernel = np.asarray([1.0, 2.0, 3.0, 2.0, 1.0])
+    kernel /= kernel.sum()
     for run in runs:
         profile = np.asarray(run.get("profile") or [], dtype=float)
         z95 = run.get("pz95") or []
         z05 = run.get("pz05") or []
-        if len(profile) == 0:
+        length = len(profile)
+        if length < 2:
             out.append(run)
             continue
-        smooth = np.convolve(profile, [1, 2, 1], mode="same") / 4.0
+        smooth = np.convolve(profile, kernel, mode="same")
         positive = smooth[smooth > 0]
         median = float(np.median(positive)) if len(positive) else 0.0
-        occupied = smooth >= max(2.0, fraction * median)
-        labels, count = ndimage.label(occupied)
-        edges = np.linspace(run["t0"], run["t1"], len(profile) + 1)
-        kept = 0
+        threshold = max(2.0, fraction * median)
+        edges = np.linspace(run["t0"], run["t1"], length + 1)
+        cuts = [0]
+        below = smooth < threshold
+        labels, count = ndimage.label(below)
         for label in range(1, count + 1):
             indices = np.where(labels == label)[0]
-            if len(indices) == 0:
+            if indices[0] == 0 and indices[-1] == length - 1:
                 continue
-            start = float(edges[indices[0]])
-            end = float(edges[indices[-1] + 1])
-            if end - start < min_len:
+            cuts.append(int(round((indices[0] + indices[-1]) / 2.0)))
+        for index in range(1, length - 1):
+            value = float(smooth[index])
+            if (value <= float(smooth[index - 1])
+                    and value <= float(smooth[index + 1]) and value > 0):
+                left_peak = float(np.max(smooth[:index + 1]))
+                right_peak = float(np.max(smooth[index:]))
+                if (value <= valley_ratio * min(left_peak, right_peak)
+                        and min(left_peak, right_peak) > 2.0 * threshold):
+                    cuts.append(index)
+        cuts = sorted(set(cut for cut in cuts if 0 <= cut < length))
+        segments: list[tuple[int, int]] = []
+        for start_bin, end_bin in zip(cuts, cuts[1:] + [length]):
+            # Drop the cut bin on the right side -> a one-bin gap between tiles.
+            first = start_bin if start_bin == 0 else start_bin + 1
+            if first >= end_bin:
                 continue
+            if float(edges[end_bin]) - float(edges[first]) < min_len:
+                continue
+            segments.append((first, end_bin))
+        kept = 0
+        for i0, i1 in segments:
+            start_t = float(edges[i0])
+            end_t = float(edges[i1])
             child = dict(run)
-            child["t0"] = start
-            child["t1"] = end
-            child["profile"] = [int(v) for v in profile[indices[0]:indices[-1] + 1]]
-            child["pz95"] = [z95[i] for i in indices if i < len(z95)]
-            child["pz05"] = [z05[i] for i in indices if i < len(z05)]
+            child["t0"] = start_t
+            child["t1"] = end_t
+            child["profile"] = [int(v) for v in profile[i0:i1]]
+            child["pz95"] = [z95[i] for i in range(i0, i1) if i < len(z95)]
+            child["pz05"] = [z05[i] for i in range(i0, i1) if i < len(z05)]
+            child["n"] = int(sum(profile[i0:i1]))
             out.append(child)
             kept += 1
         if kept == 0:

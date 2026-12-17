@@ -142,10 +142,9 @@ def score_scene_artifacts(scene: str, run_dir: str | Path,
     ppen = scan.get("ppen_percent")
     max_pen = scan.get("max_penetration_m")
     checked = scan.get("checked_pairs")
-    c5_ok = bool(
-        ppen is not None and float(ppen) < 3.0
-        and max_pen is not None and float(max_pen) <= 0.05
-        and (checked or 0) > 0 and bool(interaction.get("ok")))
+    from p2s.metrics.c5 import c5_from_scan
+
+    c5_ok = c5_from_scan(scan, interaction)
     receipts = receipt_counts(run_dir)
     result = {
         "scene_id": scene,
@@ -198,6 +197,19 @@ def describe_returncode(returncode: int | None) -> str:
             name = f"signal {sig}"
         return f"killed by {name} ({sig})"
     return f"exit {returncode}"
+
+
+def scene_depth_entry(scene_input: str | Path, cameras=None, depths=None
+                      ) -> dict[str, Any]:
+    """Phase 7 P2: real-domain depth entry with the absolute scale anchor.
+
+    Sensor-depth alignment is preferred (robust median ratio to the metric
+    BOP sensor depth); without sensor depth the table-plane + fixture-prior
+    fallback is applied.  Returns ``{"depths": ..., "method": ..., ...}``.
+    """
+    from p2s.perception.scale_anchor import anchored_depth_maps
+
+    return anchored_depth_maps(scene_input, cameras=cameras, depths=depths)
 
 
 def run_scene_with_recovery(scene: str, run_dir: str | Path,

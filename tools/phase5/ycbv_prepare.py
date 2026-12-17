@@ -168,11 +168,21 @@ def adapt_scene(scene: str, test_root: Path, out_dir: Path,
             default=0.0),
     }
     _write_json(truth_dir / "truth.json", truth)
+    # Phase 7 P2: independent metric sensor-depth channel (MoGe depth/ untouched).
+    from p2s.perception.sensor_depth import write_ycb_sensor_depth
+
+    sensor_meta = write_ycb_sensor_depth(scene, test_root, out_dir)
     return {"scene": scene, "views": len(views),
             "frames": [int(frame) for frame in chosen],
             "objects": truth["objects"],
             "max_registration_consistency_m": truth["max_registration_consistency_m"],
-            "input_dir": str(out_dir), "truth_dir": str(truth_dir)}
+            "input_dir": str(out_dir), "truth_dir": str(truth_dir),
+            "sensor_depth": {
+                "written": bool(sensor_meta.get("views")),
+                "views": len(sensor_meta.get("views") or []),
+                "consistency_ok": bool(
+                    (sensor_meta.get("consistency") or {}).get("ok")),
+            }}
 
 
 def main(argv: list[str] | None = None) -> int:

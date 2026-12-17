@@ -112,7 +112,8 @@ def measure_desktop_object(object_dir: str | Path, *,
                            samhq_checkpoint: str | Path | None = None,
                            device: str = "cuda",
                            out_dir: str | Path | None = None,
-                           mask_small_area_px: int = 2500
+                           mask_small_area_px: int = 2500,
+                           anchor_scene_dir: str | Path | None = None
                            ) -> dict[str, Any]:
     """Measure one real-tabletop object box and write facts.json."""
     object_dir = Path(object_dir)
@@ -125,6 +126,20 @@ def measure_desktop_object(object_dir: str | Path, *,
               for p in sorted((evidence / "depth").glob("*.npy"))}
     if not depths:
         raise FileNotFoundError(f"depth maps missing under {evidence / 'depth'}")
+    anchor_diagnostics: dict[str, Any] = {}
+    if anchor_scene_dir is not None:
+        # Phase 7 P2: metric sensor-depth anchor (fallback: table plane + priors).
+        from p2s.perception.scale_anchor import anchored_depth_maps
+
+        anchored = anchored_depth_maps(anchor_scene_dir, cameras, depths)
+        for name in list(depths):
+            if name in anchored.get("depths", {}):
+                depths[name] = np.asarray(anchored["depths"][name],
+                                          dtype=np.float32)
+        anchor_diagnostics = {
+            "method": anchored.get("method"),
+            "default_scale": anchored.get("default_scale"),
+        }
     masks = {p.stem: np.load(p).astype(bool)
              for p in sorted((evidence / "mask").glob("*.npy"))}
     samhq_diag: dict[str, Any] = {}
@@ -158,6 +173,7 @@ def measure_desktop_object(object_dir: str | Path, *,
         views=carved.get("views_used") or sorted(masks),
         notes=[f"category={category!r}",
                f"prior_matched={constrained['prior']['matched']}",
+               f"depth_anchor={anchor_diagnostics.get('method', 'none')}",
                f"clipped={constrained['clipped']}",
                f"untrusted={constrained['untrusted']}",
                f"desktop_rules={ {k: v.get('rule') for k, v in refined['diagnostics'].items()} }"]

@@ -1,0 +1,38 @@
+# Phase 7 P7: det FD double-basin sensitivity guard (F6).
+#
+# The D1 comparison contract is untouchable: ok definition, 1e-4 tolerance
+# and the compared object set stay exactly as defined in tests/regression/
+# compare.py.  This guard is diagnostic only: it probes double-basin
+# sensitivity (repeated det runs + multi-eps FD), writes parameter/Framed
+# differences to disk and records a diagnostic entry; it never skips an
+# object and never changes the comparison result.  Any "exemption" list is
+# informational only and cannot substitute for zero-diff or an active guard.
+schema_version: 1
+
+sensitive_objects:
+  - ind_portable_tire_inflator-5359af4b95--00003
+
+probe:
+  repeats: 4
+  fd_eps_values: [1.0e-3, 2.0e-3, 5.0e-3]
+  adaptive_control: true       # experiment only; default config keeps fd_adaptive off
+  seed: 0
+  max_seconds: 30.0
+  config: configs/optimizer.det.yaml
+
+diagnostics:
+  output_root: /mnt/E/pixel2sim/runs_p7/p7/det_guard
+  save_per_run: true
+  record_fields: [object_id, repeats, frameds, admitted, parameters,
+                  basin_detected, eps_table, adaptive_table,
+                  comparison_untouched, diagnostics_path]
+
+rules:
+  # Diagnostic thresholds only (identical to the D1 comparison tolerance).
+  framed_delta_tolerance: 1.0e-4
+  param_fraction_tolerance: 1.0e-4
+  admission_flip_detected: true
+  comparison_untouched: true
+  comparison_definition: tests/regression/compare.py (unchanged)
+  comparison_tolerance: 1.0e-4
+  exempt_list_is_diagnostic_only: true

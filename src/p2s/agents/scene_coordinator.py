@@ -271,11 +271,36 @@ class SceneCoordinator:
             import numpy as np
 
             depth_out = object_dir / "evidence" / "depth"
-            for path in sorted(depth_root.glob("*.npy")):
+            anchored_depths = None
+            if (self.scene_input / "sensor_depth_meta.json").exists():
                 try:
-                    data = np.load(path)
-                except (OSError, ValueError):
-                    continue
+                    from p2s.agents.real_runner import scene_depth_entry
+
+                    entry = scene_depth_entry(self.scene_input)
+                    anchored_depths = entry.get("depths")
+                    anchor_record = {
+                        "method": entry.get("method"),
+                        "default_scale": entry.get("default_scale"),
+                        "scales": entry.get("scales"),
+                    }
+                    anchor_path = self.run_dir / "scene" / "depth_anchor.json"
+                    if not anchor_path.exists():
+                        anchor_path.parent.mkdir(parents=True, exist_ok=True)
+                        anchor_path.write_text(
+                            json.dumps(anchor_record, indent=2) + "\n",
+                            encoding="utf-8")
+                except Exception as exc:
+                    print(f"[coordinator] depth anchor skipped: "
+                          f"{type(exc).__name__}: {exc}", flush=True)
+                    anchored_depths = None
+            for path in sorted(depth_root.glob("*.npy")):
+                if anchored_depths is not None and path.stem in anchored_depths:
+                    data = anchored_depths[path.stem]
+                else:
+                    try:
+                        data = np.load(path)
+                    except (OSError, ValueError):
+                        continue
                 if data.ndim != 2:
                     continue
                 if box is not None:

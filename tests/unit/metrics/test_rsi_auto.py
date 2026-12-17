@@ -124,3 +124,41 @@ def test_admit_gate_and_hold_requires_cp3(tmp_path: Path):
     failed.write_text(json.dumps({"ok": False, "layers": {}}), encoding="utf-8")
     rejected = rsi_auto.admit(_config(), out, failed)
     assert rejected["decision"] == "rejected_regression"
+
+
+def test_structural_templates_generate_and_gate(tmp_path: Path):
+    # Phase 7 P8: structural semantic templates with 3/4 arguments.
+    for index in range(3):
+        program_dir = tmp_path / "runs" / "run1" / "objects" / f"obj{index}"
+        program_dir.mkdir(parents=True)
+        (program_dir / "program.py").write_text(
+            "dim = 1.2\nmargin = 0.05\nbase = 0.1\nextent = 0.4\n"
+            "offset = 0.02\ncoeff = 0.1\n"
+            "a = dim - 0.05\n"
+            "b = base + extent / 2.0\n"
+            "c = dim / 2.0 + 0.02\n"
+            "d = dim - 2.0 * extent - 0.015\n", encoding="utf-8")
+    templates = [
+        {"name": "bevel_margin", "pattern": "Sub(V, K)",
+         "implementation": "def bevel_margin(dim, margin):\n"
+                           "    return dim - margin\n"},
+        {"name": "double_bevel_inset",
+         "pattern": "Sub(Sub(V, Mult(K, V)), K)",
+         "implementation": "def double_bevel_inset(dim, coeff, extent, margin):\n"
+                           "    return dim - coeff * extent - margin\n"},
+    ]
+    config = {
+        "corpus_roots": [str(tmp_path / "runs")],
+        "generation": {"min_objects": 3, "min_occurrences": 3,
+                       "max_candidates": 5, "templates": templates},
+    }
+    index = rsi_auto.generate(config, tmp_path / "out")
+    assert set(index["candidates"]) == {"bevel_margin",
+                                       "double_bevel_inset"}
+    for name in index["candidates"]:
+        candidate = json.loads(
+            (tmp_path / "out" / "candidates" / f"{name}.json").read_text())
+        result = rsi_auto.gate_candidate(candidate, _config())
+        assert result["accepted"] is True, (name, result["reasons"])
+        assert len(candidate["synthetic_cases"][0]["arguments"]) == len(
+            candidate["real_cases"][0]["arguments"])
