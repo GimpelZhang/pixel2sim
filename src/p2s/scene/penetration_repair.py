@@ -708,4 +708,9 @@ def repair_scene(run_dir: str | Path, params: Mapping[str, Any] | None = None,
             "clusters": [], "actions": [], "issues": []}
     repair = repair_penetrations(run_dir, params, apply=apply,
                                  free_objects=free_objects)
-    return {"duplicates": duplicates, "repair": repair}
+    combined = {"duplicates": duplicates, "repair": repair}
+    if apply and (run_dir / "scene" / "scene.xml").exists():
+        (run_dir / "repair_ledger.json").write_text(
+            json.dumps(combined, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8")
+    return combined
