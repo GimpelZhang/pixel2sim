@@ -101,6 +101,88 @@ categories:
     height_m: [0.20, 0.90]
     pose: [floor]
 
+  # Phase 6 P2: real tabletop objects (YCB-Video / HomebrewedDB common props).
+  can:
+    extent_m: [0.03, 0.28]
+    height_m: [0.03, 0.28]
+    pose: [tabletop]
+  canister:
+    extent_m: [0.03, 0.30]
+    height_m: [0.05, 0.30]
+    pose: [tabletop]
+  bottle:
+    extent_m: [0.03, 0.25]
+    height_m: [0.06, 0.35]
+    pose: [tabletop]
+  cleanser:
+    extent_m: [0.03, 0.30]
+    height_m: [0.08, 0.35]
+    pose: [tabletop]
+  box:
+    extent_m: [0.03, 0.35]
+    height_m: [0.015, 0.30]
+    pose: [tabletop]
+  carton:
+    extent_m: [0.03, 0.30]
+    height_m: [0.03, 0.30]
+    pose: [tabletop]
+  package:
+    extent_m: [0.03, 0.35]
+    height_m: [0.015, 0.30]
+    pose: [tabletop]
+  bowl:
+    extent_m: [0.05, 0.35]
+    height_m: [0.02, 0.20]
+    pose: [tabletop]
+  cup:
+    extent_m: [0.03, 0.18]
+    height_m: [0.03, 0.20]
+    pose: [tabletop]
+  mug:
+    extent_m: [0.03, 0.18]
+    height_m: [0.03, 0.20]
+    pose: [tabletop]
+  drill:
+    extent_m: [0.04, 0.35]
+    height_m: [0.02, 0.25]
+    pose: [tabletop]
+  tool:
+    extent_m: [0.02, 0.35]
+    height_m: [0.005, 0.15]
+    pose: [tabletop]
+  clamp:
+    extent_m: [0.02, 0.35]
+    height_m: [0.005, 0.12]
+    pose: [tabletop]
+  scissors:
+    extent_m: [0.02, 0.35]
+    height_m: [0.003, 0.08]
+    pose: [tabletop]
+  marker:
+    extent_m: [0.02, 0.30]
+    height_m: [0.01, 0.08]
+    pose: [tabletop]
+  brick:
+    extent_m: [0.02, 0.25]
+    height_m: [0.01, 0.10]
+    pose: [tabletop]
+  block:
+    extent_m: [0.02, 0.30]
+    height_m: [0.01, 0.25]
+    pose: [tabletop]
+  banana:
+    extent_m: [0.03, 0.30]
+    height_m: [0.01, 0.08]
+    pose: [tabletop]
+  fruit:
+    extent_m: [0.03, 0.25]
+    height_m: [0.02, 0.15]
+    pose: [tabletop]
+  plate:
+    extent_m: [0.05, 0.35]
+    height_m: [0.005, 0.08]
+    pose: [tabletop]
+
 # Pose priors used when validating / placing measured boxes (world +Z up).
 pose_priors:
   floor:

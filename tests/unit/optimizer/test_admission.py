@@ -71,3 +71,11 @@ def test_rejects_a_constant_outside_its_bounds():
 def test_rejects_pose_outside_the_search_box():
     ok, reasons, _ = admit(GOOD_BEFORE, GOOD_AFTER, rpy=(0.5, 0, 0))
     assert not ok and "pose_out_of_bounds" in reasons
+
+
+def test_accepts_float32_rounding_at_bound_and_rejects_real_violation():
+    # sand_art disc_r rounds to hi + 7.2e-9 from a float32 normalized coord.
+    ok, reasons, _ = admit(GOOD_BEFORE, GOOD_AFTER, values={"W": 0.25 + 7.2e-9})
+    assert ok and not reasons
+    ok2, reasons2, _ = admit(GOOD_BEFORE, GOOD_AFTER, values={"W": 0.26})
+    assert not ok2 and any("param_out_of_bounds" in r for r in reasons2)

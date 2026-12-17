@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
@@ -98,6 +99,7 @@ class SceneCoordinator:
         plan_override: dict[str, Any] | None = None,
         frame_check: bool = True,
         hybrid: bool = False,
+        repair_round_wall_seconds: float | None = None,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.scene_input = Path(scene_input_dir)
@@ -110,6 +112,12 @@ class SceneCoordinator:
         self.max_tokens = max_tokens
         self.frame_check = bool(frame_check)
         self.hybrid = bool(hybrid)
+        # Phase 6 P2: explicit per-repair-round wall-clock budget (None keeps
+        # the legacy behaviour of relying on the overall scene budget).
+        self.repair_round_wall_seconds = (
+            float(repair_round_wall_seconds)
+            if repair_round_wall_seconds is not None else None)
+        self.budget_stops: list[str] = []
         self.monitor = None
         # Smoke/testing hook: a fixed plan instead of a planner model call.
         self.plan_override = plan_override
@@ -343,9 +351,11 @@ class SceneCoordinator:
         (self.run_dir / "scene" / "free_objects.json").write_text(
             json.dumps({"free_objects": free_objects}, indent=2) + "\n",
             encoding="utf-8")
+        premeasured = self._premeasure_fixtures(plan)
         author_summaries: list[dict[str, Any]] = []
         for entry in plan["objects"]:
             object_dir = self._prepare_object(entry)
+            self._write_premeasured_facts(object_dir, entry, premeasured)
             if (self.hybrid
                     and entry.get("asset_source") == "dataset"
                     and self._build_hybrid_object(entry, object_dir)):
@@ -357,10 +367,19 @@ class SceneCoordinator:
             if hasattr(author, "extra_instruction"):
                 author.extra_instruction = (
                     f"Scene plan entry: {json.dumps(entry, ensure_ascii=False)}")
-            author_summaries.append(author.run())
+            author_summary = author.run()
+            author_summaries.append(author_summary)
+            failure = str(author_summary.get("failure") or "")
+            if failure in ("budget_exhausted", "wall_clock_exhausted"):
+                # Phase 6 P2: do not force incomplete geometry into the scene;
+                # mark unmeasured so a repair round can complete it.
+                self._mark_unmeasured(self.run_dir / "objects" / entry["object_id"],
+                                      failure, author_summary.get("budget"))
+                continue
             self._ensure_exported(self.run_dir / "objects" / entry["object_id"])
             self._ensure_pose(self.run_dir / "objects" / entry["object_id"])
             if self.time_budget.expired:
+                self.budget_stops.append("scene_wall_seconds_exhausted")
                 break
 
         scene_report: dict[str, Any] | None = None
@@ -395,19 +414,34 @@ class SceneCoordinator:
                           f"{type(exc).__name__}: {exc}", flush=True)
                     loop_report = {"ok": True, "skipped": [str(exc)]}
             checks_ok = bool(loop_report.get("ok", True))
+            unmeasured = sorted(
+                str(entry["object_id"]) for entry in plan["objects"]
+                if (self.run_dir / "objects" / str(entry["object_id"])
+                    / "unmeasured.json").exists())
             if (export_payload.get("ok") and scene_report
-                    and scene_report.get("passed") and checks_ok):
+                    and scene_report.get("passed") and checks_ok
+                    and not unmeasured):
                 summary_text = f"scene passed on round {rounds}"
                 break
             implicated = set(self._implicated_objects(scene_report))
             implicated |= set(loop_report.get("implicated_objects") or [])
+            implicated |= set(unmeasured)
             summary_text = (f"round {rounds} failed; implicated objects: "
                             f"{sorted(implicated)}")
             if rounds == self.max_rounds or self.time_budget.expired:
+                if self.time_budget.expired:
+                    self.budget_stops.append("scene_wall_seconds_exhausted")
                 break
             if not implicated:
                 break
+            round_started = time.monotonic()
             for object_id in sorted(implicated):
+                if self.repair_round_wall_seconds is not None:
+                    elapsed = time.monotonic() - round_started
+                    if elapsed >= self.repair_round_wall_seconds:
+                        self.budget_stops.append(
+                            f"repair_round_wall_seconds_exhausted:round{rounds}")
+                        break
                 if object_id in repaired:
                     print(f"[coordinator] {object_id} still unresolved after its "
                           f"repair; marked unresolved", flush=True)
@@ -417,15 +451,34 @@ class SceneCoordinator:
                               if e["object_id"] == object_id), None)
                 if entry is None:
                     continue
-                author = self.author_factory(
-                    self.run_dir / "objects" / object_id, object_id)
+                object_dir = self.run_dir / "objects" / object_id
+                self._clear_unmeasured(object_dir)
+                author = self.author_factory(object_dir, object_id)
                 if hasattr(author, "extra_instruction"):
                     author.extra_instruction = (
                         "A scene repair round found penetration or export problems for "
                         f"this object. Issues: {json.dumps(scene_report, ensure_ascii=False)[:4000]}. "
                         "Revise the program so the object no longer penetrates its "
                         "neighbours, then finish.")
-                author_summaries.append(author.run())
+                if (self.repair_round_wall_seconds is not None
+                        and hasattr(author, "time_budget")):
+                    from p2s.agents.budget import TimeBudget
+                    remaining = max(
+                        1.0, self.repair_round_wall_seconds
+                        - (time.monotonic() - round_started))
+                    author.time_budget = TimeBudget(
+                        wall_seconds=remaining,
+                        finish_reserve_seconds=min(60.0, remaining / 4.0))
+                author_summary = author.run()
+                author_summaries.append(author_summary)
+                if str(author_summary.get("failure") or "") in (
+                        "budget_exhausted", "wall_clock_exhausted"):
+                    self._mark_unmeasured(object_dir,
+                                          str(author_summary.get("failure")),
+                                          author_summary.get("budget"))
+                else:
+                    self._ensure_exported(object_dir)
+                    self._ensure_pose(object_dir)
 
         self.registry.call(ctx, "finish", {"summary": summary_text or "scene finished"})
         summary = {
@@ -437,6 +490,7 @@ class SceneCoordinator:
             "scene_report": scene_report,
             "scene_loop": loop_report,
             "budget": self.budget.to_dict(),
+            "budget_stops": list(self.budget_stops),
             "time": self.time_budget.to_dict(),
             "total_calls": self.budget.calls_used + sum(
                 int(a.get("budget", {}).get("calls_used", 0)) for a in author_summaries),
@@ -446,6 +500,52 @@ class SceneCoordinator:
             json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return summary
 
+
+    def _premeasure_fixtures(self, plan: dict[str, Any]) -> dict[str, Any]:
+        """Phase 6 P1: measure plan fixtures once from the calibrated scene input."""
+        if not self.hybrid:
+            return {}
+        if not (self.scene_input / "cameras.json").exists():
+            return {}
+        try:
+            from p2s.measurement.scene_fixtures import measure_plan_fixtures
+            result = measure_plan_fixtures(self.scene_input, plan)
+            return result.get("boxes") or {}
+        except Exception as exc:
+            print(f"[coordinator] scene fixture premeasure skipped: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
+            return {}
+
+    @staticmethod
+    def _write_premeasured_facts(object_dir: Path, entry: dict[str, Any],
+                                 premeasured: dict[str, Any]) -> None:
+        """Persist measured fixture boxes before authoring / hybrid insertion."""
+        object_id = str(entry.get("object_id"))
+        if entry.get("free") or object_id not in premeasured:
+            return
+        facts_path = object_dir / "facts.json"
+        if facts_path.exists():
+            return
+        box = premeasured[object_id]
+        try:
+            from p2s.measurement.facts import make_facts, write_facts
+            facts = make_facts(
+                object_id,
+                bbox={"min": box["min"], "max": box["max"],
+                      "size": box["size"], "center": box["center"]},
+                source={"kind": "inferred",
+                        "method": "phase6_scene_fixture_measurement"},
+                notes=[f"category={entry.get('category')!r}",
+                       f"tile_source={box.get('source')}",
+                       f"untrusted={bool(box.get('untrusted'))}"],
+                confidence={"kind": "untrusted" if box.get("untrusted") else "high",
+                            "untrusted": bool(box.get("untrusted")),
+                            "method": "phase6_scene_fixture_measurement"})
+            write_facts(facts_path, facts)
+        except Exception:
+            return
+
+    # ------------------------------------------------------------------
     def _hybrid_measure_box(self, object_dir: Path) -> dict[str, Any]:
         """Robust depth-percentile box for a background entity (P9).
 
@@ -649,13 +749,13 @@ class SceneCoordinator:
 
                 for accepted in self._accepted_centres:
                     if math.dist(center, accepted) < 0.05:
-                        print(f"[coordinator] {object_dir.name} is a same-type "
-                              f"duplicate of an accepted object; compressed",
+                        # Phase 6 P2: duplicate-centre compression must not drop
+                        # a reconstructed object; keep every instance in the
+                        # scene (same-type truth rows are merged at scoring).
+                        print(f"[coordinator] {object_dir.name} shares a measured "
+                              f"centre with an accepted object; instance retained",
                               flush=True)
-                        object_xml = object_dir / "object.xml"
-                        if object_xml.exists():
-                            object_xml.rename(object_dir / "object.xml.duplicate")
-                        return
+                        break
                 self._accepted_centres.append([float(v) for v in center])
         except (OSError, ValueError, TypeError):
             pass
@@ -733,6 +833,26 @@ class SceneCoordinator:
         except Exception as exc:
             print(f"[coordinator] host fit_pose failed for {object_dir.name}: "
                   f"{type(exc).__name__}: {exc}", flush=True)
+
+    @staticmethod
+    def _mark_unmeasured(object_dir: Path, failure: str,
+                         budget: Any = None) -> None:
+        """Record that an author ran out of budget before finishing geometry."""
+        payload = {"object_id": object_dir.name, "status": "unmeasured",
+                   "failure": failure, "budget": budget}
+        object_dir.mkdir(parents=True, exist_ok=True)
+        (object_dir / "unmeasured.json").write_text(
+            json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        print(f"[coordinator] {object_dir.name} marked unmeasured ({failure}); "
+              f"repair round may complete it", flush=True)
+
+    @staticmethod
+    def _clear_unmeasured(object_dir: Path) -> None:
+        marker = object_dir / "unmeasured.json"
+        if marker.exists():
+            marker.unlink()
+            print(f"[coordinator] {object_dir.name} unmeasured marker cleared "
+                  f"for repair", flush=True)
 
     def _free_plan_entry(self, object_id: str) -> dict[str, Any] | None:
         """Return the plan entry when ``object_id`` is a free-standing object."""

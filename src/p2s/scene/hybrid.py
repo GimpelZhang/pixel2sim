@@ -48,35 +48,39 @@ DEFAULT_RULES = {
     "always_rebuild_ids": ["counter_box", "counter_cylinder"],
 }
 
-# Plausible maximum extents (m) for background insertion; a depth fallback box
-# can span a whole wall/counter region and would otherwise swallow free objects.
-SIZE_CAPS = {
-    "refrigerator": (0.95, 0.85, 2.05),
-    "dishwasher": (0.90, 0.70, 0.90),
-    "oven": (0.80, 0.70, 0.90),
-    "microwave": (0.65, 0.55, 0.50),
-    "toaster": (0.40, 0.30, 0.30),
-    "hamper": (0.75, 0.65, 0.90),
-    "rack": (0.80, 0.60, 0.60),
-    "door": (0.90, 0.10, 0.90),
-    "cabinet": (1.20, 0.65, 0.90),
-    "drawer": (1.20, 0.65, 0.90),
-    "organizer": (0.80, 0.65, 0.90),
-    "storage": (1.20, 0.65, 0.90),
-}
+# Phase 6 P1: the size limits below are a fallback only; the single source of
+# truth for fixture extents/heights is configs/fixture_priors.yaml.  The old
+# duplicate SIZE_CAPS table was removed to stop the two tables drifting.
+
+
+def _prior_caps(category: str | None) -> list[float]:
+    from p2s.measurement.fixture_priors import category_prior, load_fixture_priors
+
+    prior = category_prior(category, load_fixture_priors())
+    axes = prior.get("axes_m")
+    if axes and len(axes) == 3:
+        return [max(0.02, float(axes[i][1])) for i in range(3)]
+    extent = prior.get("extent_m") or [0.02, 2.5]
+    height = prior.get("height_m") or extent
+    depth = prior.get("extent_m") or extent
+    cap = [float(extent[1]), float(depth[1]), float(height[1])]
+    thickness = prior.get("thickness_m")
+    if thickness:
+        cap[2] = min(cap[2], float(thickness[1]))
+    return [max(0.02, v) for v in cap]
 
 
 def cap_measured_box(category: str | None, size: list[float],
                      center: list[float]
                      ) -> tuple[list[float], list[float]]:
-    """Clamp a measured box to plausible extents while keeping its placement."""
-    text = str(category or "").lower()
-    cap = (1.0, 0.8, 1.2)
-    for keyword, values in SIZE_CAPS.items():
-        if keyword in text:
-            cap = values
-            break
-    capped = [max(0.05, min(float(size[i]), float(cap[i]))) for i in range(3)]
+    """Clamp a measured box to the fixture-prior category caps.
+
+    A box over its prior bound is clipped to the prior maximum (untrusted
+    measurements are replaced by the prior-box size); placement keeps the
+    measured bottom face on the floor/counter.
+    """
+    cap = _prior_caps(category)
+    capped = [max(0.05, min(float(size[i]), cap[i])) for i in range(3)]
     bottom = float(center[2]) - 0.5 * float(size[2])
     bottom = max(-0.02, bottom)
     z_center = bottom + 0.5 * capped[2]

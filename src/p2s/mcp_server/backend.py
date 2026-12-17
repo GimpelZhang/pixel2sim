@@ -71,10 +71,13 @@ class RealBackend:
     """Deterministic Phase 1/2 pipeline behind the Agent tool surface."""
 
     def __init__(self, *, device: str = "cuda", build_timeout_s: float = 900.0,
-                 fit_config: str = "configs/optimizer.yaml") -> None:
+                 fit_config: str = "configs/optimizer.yaml",
+                 desktop_refine: bool = False) -> None:
         self.device = device
         self.build_timeout_s = build_timeout_s
         self.fit_config = fit_config
+        # Phase 6 P2: real-tabletop colour-seed + SAM-HQ mask refinement.
+        self.desktop_refine = bool(desktop_refine)
 
     # ------------------------------------------------------------------
     # build
@@ -314,6 +317,24 @@ class RealBackend:
         except Exception as exc:
             print(f"[measure] depth alignment skipped: "
                   f"{type(exc).__name__}: {exc}", flush=True)
+        if self.desktop_refine:
+            try:
+                from p2s.perception.desktop_objects import (
+                    refine_masks_with_color_seed)
+                from p2s.measurement.color_seed import load_view_images
+
+                images = load_view_images(object_dir, set(depths))
+                refined = refine_masks_with_color_seed(
+                    masks, images, depths)
+                masks = refined["masks"]
+                mask_dir = evidence_dir / "mask"
+                mask_dir.mkdir(parents=True, exist_ok=True)
+                for name, mask in masks.items():
+                    np.save(mask_dir / f"{name}.npy",
+                            np.asarray(mask, dtype=bool))
+            except Exception as exc:
+                print(f"[measure] desktop refine skipped: "
+                      f"{type(exc).__name__}: {exc}", flush=True)
         carved = carve_bbox(masks, depths, cameras)
         association: dict[str, Any] | None = None
         if need_segment:
