@@ -28,8 +28,9 @@
   - P6/F6：sand_art det 根因修正，Framed 0.3225→0.6615 且 admitted=true、两次零差。
   - P7/F7：Uni3D 依赖按计划放弃并记录（DINOv3 替代延续）；breast_pump perturb0
     admission 通过但 Framed=0 局限如实记录。
-  - P3/F2/F3：真实照片复评结果与双口径判定见 `docs/phase6/real_photos_v2.md`（以最终运行
-    结果为准）；F8 最终回归与合并记录见验收报告。
+  - P3/F2/F3：YCB v2 可执行率 25/25=100%（硬≥85% 通过）、C5 0/5（硬≥3/5 未达如实），
+    HomebrewedDB 5 场景可执行 22/22=100%、C5 0/5；10/10 场景 SIGABRT 后从 scene.xml
+    恢复评分（详见 `docs/phase6/real_photos_v2.md`）；F8 最终回归与合并记录见验收报告。
 - 证据数据根：`/mnt/E/pixel2sim/runs_p6/`、`/mnt/E/pixel2sim/regression_p6/`。
 
 ## 2. 遗留问题与已知限制
@@ -89,7 +90,7 @@ tools/run.sh python tools/phase6/rsi_ci.py run --round 1
 tools/run.sh python tests/regression/run_all.py run --out /mnt/E/pixel2sim/regression_p6/final/run1
 tools/run.sh python tests/regression/run_all.py run --out /mnt/E/pixel2sim/regression_p6/final/run2
 tools/run.sh python tests/regression/run_all.py compare \
-  --a /mnt/E/pixel2sim/regression_p6/final/run1 \
-  --b /mnt/E/pixel2sim/regression_p6/final/run2 \
+  /mnt/E/pixel2sim/regression_p6/final/run1 \
+  /mnt/E/pixel2sim/regression_p6/final/run2 \
   --out /mnt/E/pixel2sim/regression_p6/final/comparison.json
 ```
