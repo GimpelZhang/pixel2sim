@@ -13,9 +13,12 @@ from typing import Sequence
 
 HELPER_NAMES = (
     "arc_points",
+    "bevel_margin",
     "center_z",
     "centered_below",
     "centered_clearance",
+    "centered_offset",
+    "double_bevel_inset",
     "inner_from_wall",
     "inset_dim",
     "inset_panel",
@@ -23,6 +26,7 @@ HELPER_NAMES = (
     "place_above",
     "ratio_dim",
     "row_offsets",
+    "row_step_half",
     "scaled_dim",
     "stack_top",
     "standing_cylinder",
@@ -83,6 +87,26 @@ def offset_value(value, offset):
 def centered_clearance(dim, divisor, clearance):
     """Half-dimension minus a constant clearance."""
     return dim / divisor - clearance
+
+
+def bevel_margin(dim, margin):
+    """Dimension reduced by a constant bevel/edge margin (倒角余量)."""
+    return dim - margin
+
+
+def row_step_half(base, extent, divisor=2.0):
+    """Row/stack offset: base plus a fraction of an extent (成排半距)."""
+    return base + extent / divisor
+
+
+def centered_offset(dim, divisor, offset):
+    """Half-dimension plus a constant offset (居中偏移结构变体)."""
+    return dim / divisor + offset
+
+
+def double_bevel_inset(dim, coeff, extent, margin):
+    """Double-sided inset: dim - coeff*extent - margin (倒角双壁内缩)."""
+    return dim - coeff * extent - margin
 
 
 def inner_from_wall(outer: float, thickness: float) -> float:
