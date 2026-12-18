@@ -155,11 +155,14 @@ def probe_object(object_id: str, program_path: str | Path,
         "framed_iou": runs[0]["framed_iou"],
         "admitted": runs[0]["admitted"],
     }
+    import yaml
+
+    base_det = (yaml.safe_load(base_config.read_text(encoding="utf-8"))
+                or {}).get("determinism") or {}
+    base_eps = float(base_det.get("fd_eps", 1e-3))
     with tempfile.TemporaryDirectory(prefix="p7_eps_") as tmp:
         for eps in eps_values:
-            if abs(float(eps) - float((json.loads(base_config.read_text(
-                    encoding="utf-8")).get("determinism") or {}).get(
-                        "fd_eps", 1e-3))) < 1e-12:
+            if abs(float(eps) - base_eps) < 1e-12:
                 entry = {"fd_eps": float(eps), "same_as_baseline": True,
                          "framed_iou": runs[0]["framed_iou"],
                          "admitted": runs[0]["admitted"],
