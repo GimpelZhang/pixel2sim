@@ -31,6 +31,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+os.environ.setdefault("MUJOCO_GL", "egl")
+
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -220,6 +222,17 @@ def build_scene(scene: str, scene_input: Path, old_root: Path,
                 meta["object_id"], 0))
         write_json(run_dir / "objects" / meta["object_id"]
                    / "evidence" / "meta.json", meta)
+    # fit_program requires a mask file for every camera view; write empty
+    # masks for views where the object's box prompt was degenerate/invisible.
+    resolution = cameras.get("resolution") or [512, 512]
+    height, width = int(resolution[1]), int(resolution[0])
+    for entry in plan.get("objects") or []:
+        mask_dir = run_dir / "objects" / str(entry["object_id"]) / "evidence" / "mask"
+        mask_dir.mkdir(parents=True, exist_ok=True)
+        for view in cameras.get("views") or []:
+            path = mask_dir / f"{str(view['name'])}.npy"
+            if not path.exists():
+                np.save(path, np.zeros((height, width), dtype=bool))
     # Deterministic parameter + pose refit for old-program objects.
     fit_results = []
     for meta in objects_meta:
@@ -263,13 +276,32 @@ def build_scene(scene: str, scene_input: Path, old_root: Path,
                 "framed_iou", "admitted", "kept_initial", "duration_s",
                 "baked_params")}
         except Exception as exc:
-            # Deterministic fallback: keep initial measured pose.
-            bdr._write_program(object_dir, object_id, box,
-                               None, "box", "refit_failed_fallback")
-            meta["structure_source"] = "old_program_refit_failed_primitive"
+            # Keep the old program structure; fall back to the measured-box
+            # initial pose so the structure is never replaced by a primitive.
             fit_results.append({"object_id": object_id,
                                 "error": f"{type(exc).__name__}: {exc}"})
+            fit_payload = {
+                "pose": initial_pose,
+                "source": "refit_failed_initial_pose",
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+            (object_dir / "fit.json").write_text(
+                json.dumps(fit_payload, indent=2) + "\n", encoding="utf-8")
+            meta["fit"] = {"error": fit_payload["error"]}
             print(f"[refit] {scene}: fit {object_id} failed: {exc}", flush=True)
+        finally:
+            # Release cached CUDA blocks between fits (long refit jobs OOM
+            # otherwise after several complex programs in one process).
+            import gc
+            gc.collect()
+            try:
+                import torch
+
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                    torch.cuda.ipc_collect()
+            except Exception:
+                pass
     # Build / export / validate every object with the (baked) program.
     built = []
     for entry in plan.get("objects") or []:

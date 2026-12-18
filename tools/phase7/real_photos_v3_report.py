@@ -93,18 +93,25 @@ def _scene_rows(run_root: Path | None) -> list[dict[str, Any]]:
         summary = _load(scene_dir / "real_summary.json")
         if summary is None:
             continue
-        rows.append({
+        report = _load(scene_dir / "scene" / "scene_report.json") or {}
+        scan = report.get("scan") or {}
+        row = {
             **summary,
             "scene_id": summary.get("scene_id") or scene_dir.name,
             "elapsed_s": _scene_elapsed_s(scene_dir),
-        })
+            "scan_no_exempt": scan.get("ppen_percent_no_exempt"),
+            "max_penetration_all_m": scan.get("max_penetration_all_m"),
+            "exempt_pairs": scan.get("exempt_pairs"),
+            "total_pairs": scan.get("total_pairs"),
+        }
+        rows.append(row)
     return rows
 
 
 def _table(rows: list[dict[str, Any]]) -> list[str]:
     lines = [
-        "| scene | 规划 | 导出 | 可执行率 | 调用 | 墙钟 s | P-Pen% | checked | 最大穿透 m | 交互 | 场景门禁 | C5 | 恢复 | 修复动作/未解 | 备注 |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: | :---: | :---: | :---: | :--- |",
+        "| scene | 规划 | 导出 | 可执行率 | 调用 | 墙钟 s | P-Pen% | checked | 最大穿透 m | P-Pen%（no_exempt） | max_penetration_all m | 交互 | 场景门禁 | C5 | 恢复 | 修复动作/未解 | 备注 |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: | :---: | :---: | :---: | :--- |",
     ]
     for row in rows:
         repair = row.get("repair") or {}
@@ -119,6 +126,8 @@ def _table(rows: list[dict[str, Any]]) -> list[str]:
             f"{_fmt(row.get('elapsed_s'), 1) if row.get('elapsed_s') is not None else '—'} | "
             f"{_fmt(row.get('ppen_percent'))} | {row.get('checked_pairs', '—')} | "
             f"{_fmt(row.get('max_penetration_m'))} | "
+            f"{_fmt(row.get('scan_no_exempt'))} | "
+            f"{_fmt(row.get('max_penetration_all_m'))} | "
             f"{_fmt(bool(row.get('interaction_ok')))} | "
             f"{_fmt(bool(row.get('scene_passed')))} | "
             f"{_fmt(bool(row.get('c5_ok')))} | "
@@ -193,12 +202,13 @@ def main(argv: list[str] | None = None) -> int:
             f"{agg['executable_rate']:.3f} | {agg['c5_pass']}/{agg['scenes']} | "
             f"{agg['interaction_pass']}/{agg['scenes']} | {agg['recovered']} | "
             f"{agg['calls_total']} ({agg['calls_scenes']} 场) |")
-    all_calls = []
-    for agg in summaries.values():
+    v3_calls = []
+    for key in ("YCB v3", "HB v3", "YCB 扩展 v3"):
+        agg = summaries[key]
         if agg.get("available") and agg.get("calls_total") is not None:
-            all_calls.append(agg["calls_total"])
-    if all_calls:
-        lines += ["", f"v3 三批合计调用：{sum(all_calls)} calls（预算 CP2 典型 ~2200、"
+            v3_calls.append(agg["calls_total"])
+    if v3_calls:
+        lines += ["", f"已跑 v3 批次合计调用：{sum(v3_calls)} calls（预算 CP2 典型 ~2200、"
                   "最坏 ≤3120）。"]
     lines += ["", "## 2. YCB-Video v3（000050/000055/000049/000057/000051）", ""]
     lines += _table(ycb_rows) if ycb_rows else ["（未运行）"]
@@ -222,6 +232,12 @@ def main(argv: list[str] | None = None) -> int:
         lines.append("- YCB v3 尚未运行完成。")
     lines += [
         "", "## 6. 运行口径与机制说明", "",
+        "- 表中 `P-Pen%`/`最大穿透 m` 按 checked 对计算（非自由 fixture 对之间按 "
+        "`cross_object_fixture_contact_exempt` 豁免）；`P-Pen%（no_exempt）` "
+        "（`ppen_percent_no_exempt`）与 `max_penetration_all_m` 两列由各场景 "
+        "`scene/scene_report.json` 的 scan 读取，披露豁免对间穿透/重叠（与 RoboCasa "
+        "F1 对照表口径一致）。`checked_pairs` 与 `exempt_pairs` 见 scan；真实桌面场景无 "
+        "fixture，通常 exempt=0。",
         "- 崩溃恢复：子进程在写出 `scene.xml` 后原生 SIGABRT 时父进程从已完成 "
         "`scene.xml` 恢复评分（双口径同时报告记录列与门槛列）。",
         "- P2 锚点接入：协调器 `_prepare_object` 在存在 `sensor_depth_meta.json` 时经 "
@@ -230,7 +246,11 @@ def main(argv: list[str] | None = None) -> int:
         "- P3 治理接入：`run_real_photos.py` 在协调器完成后、评分前执行 "
         "`penetration_repair.repair_scene`（重复实例去重/分摆/unmeasured + 信任区间内"
         "平移/盒体收缩 + 支撑优先 + issue ledger），结果写入 `real_summary.json.repair`；"
-        "修复判定走 `scene_scan` + 统一 C5 谓词。",
+        "修复判定走 `scene_scan` + 统一 C5 谓词；崩溃恢复路径 "
+        "`score_scene_artifacts` 同样先执行治理再评分。",
+        "- 交互口径：真实桌面场景无关节，`interaction.joints_checked = 0`；表中「交互=是」"
+        "仅表示自由体推移测试全部通过（各场景 `free_bodies_pushed` 均通过、无失败），"
+        "**非门/抽屉开合测试**。",
         "- 逐场景墙钟按 `scene/plan.json` 生成到 `real_summary.json` 落盘的 mtime 差近似；"
         "调用数来自 `traces/tool_receipts.jsonl` 回执计数。",
     ]

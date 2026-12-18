@@ -1,55 +1,105 @@
-# Phase 7 P1 · 标定代际重算双栏对照（F1）
+# Phase 7 P1 · 标定代际重算三栏对照（F1，审查修订版）
 
-口径：新代际 = `scenes_p3`（修复后标定输入）上重建的真实交付运行（`runs_p7/p1/delivery`，零 Agent 模型调用；程序中物体几何/掩码/深度/对齐样本齐备）。旧代际 = Phase 3–5 在旧标定输入上的封存证据（只读引用，旧表不改写）。
+> **三栏口径**：
+> 1. **旧标定+旧程序重拟合**（`delivery_refit_old`，输入 `scenes_p3_broken_baseline`，旧程序结构 `runs_p3/p8_scenes_final` 在同一确定性重拟合流程下）；
+> 2. **新标定+旧程序重拟合**（`delivery_refit`，输入 `scenes_p3`，同一旧程序结构+同一重拟合流程；**标定变量隔离列**）；
+> 3. **新标定+新原始几何**（`delivery`，输入 `scenes_p3`，测量盒生成的原始盒/圆柱程序；**几何类不同，单列说明，不参与标定归因**）。
+> **归因规则**：标定效应只从「旧程序两臂」（第 1 栏 vs 第 2 栏，程序结构、重拟合方法与证据生成流程相同，差异仅为输入标定）的差异得出；第 3 栏单列，不跨几何类归因。旧封存 Phase 3–5 交付数字保留在 `docs/phase3..6` 与 `runs_p3`（只读），未被改写。
 
-- 输入：`/mnt/E/pixel2sim/scenes_p3`（新） vs `/mnt/E/pixel2sim/runs_p3`（旧）
-- 校准自检：`/mnt/E/pixel2sim/runs_p7/p1/recalib/render_calibration.json` ok=True
-- 统一 C5 谓词：`ppen_percent < 3.0 and checked_pairs > 0 and abs(max_penetration_m) <= 0.05 and interaction.ok`
+口径：新输入 = `scenes_p3`（修复后标定输入）；统一 C5 谓词 = `ppen_percent < 3.0 and checked_pairs > 0 and abs(max_penetration_m) <= 0.05 and interaction.ok`；所有臂零 Agent 模型调用。
 
-## 1. C5（统一谓词）
+- 新输入校准自检：`/mnt/E/pixel2sim/runs_p7/p1/recalib/render_calibration.json` ok=True
+- 旧输入（损坏基线，仅旧标定臂使用）：`/mnt/E/pixel2sim/scenes_p3_broken_baseline`（已知缺陷输入，不做校准自检）
 
-| scene | 旧 P-Pen% | 旧最大穿透 m | 旧 C5 | 新 P-Pen% | 新 checked | 新最大穿透 m | 新交互 | 新 C5 | 新证据 |
-| :--- | ---: | ---: | :---: | ---: | ---: | ---: | :---: | :---: | :--- |
-| robocasa_layout02_style01 | 0.0000 | 0.0000 | 是 | 0.0000 | 17 | 0.0000 | 是 | 是 | `/mnt/E/pixel2sim/runs_p7/p1/delivery/robocasa_layout02_style01/scene/scene_report.json` |
-| robocasa_layout04_style03 | 0.0000 | 0.0000 | 是 | 0.0000 | 17 | 0.0000 | 是 | 是 | `/mnt/E/pixel2sim/runs_p7/p1/delivery/robocasa_layout04_style03/scene/scene_report.json` |
-| robocasa_layout05_style05 | 0.0000 | 0.0000 | 是 | 0.0000 | 17 | 0.0000 | 是 | 是 | `/mnt/E/pixel2sim/runs_p7/p1/delivery/robocasa_layout05_style05/scene/scene_report.json` |
-| robocasa_layout07_style07 | 0.0000 | 0.0000 | 是 | 0.0000 | 17 | 0.0000 | 是 | 是 | `/mnt/E/pixel2sim/runs_p7/p1/delivery/robocasa_layout07_style07/scene/scene_report.json` |
-| robocasa_layout09_style09 | 0.0000 | 0.0000 | 是 | 0.0000 | 17 | 0.0000 | 是 | 是 | `/mnt/E/pixel2sim/runs_p7/p1/delivery/robocasa_layout09_style09/scene/scene_report.json` |
+## 1. C5（统一谓词；含免豁免与全对穿透披露）
+
+| scene | arm | P-Pen% | checked | 最大穿透 m | P-Pen%（no_exempt） | max_penetration_all m | 交互（joints/free pushed） | C5 | 证据 |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :---: | :--- |
+| robocasa_layout02_style01 | 旧标定+旧程序重拟合 | 2.1538 | 49 | -0.1141 | 32.6154 | -0.5590 | True (16/2) | 否 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/c5.json` |
+| robocasa_layout02_style01 | 新标定+旧程序重拟合 | 2.7692 | 49 | -0.1154 | 32.9231 | -0.5590 | True (16/2) | 否 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/c5.json` |
+| robocasa_layout02_style01 | 新标定+新原始几何 | 0.0000 | 17 | 0.0000 | 2.2222 | -0.1831 | True (0/2) | 是 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/c5.json` |
+| robocasa_layout04_style03 | 旧标定+旧程序重拟合 | 5.6667 | 47 | -0.0880 | 37.0000 | -0.8250 | True (14/2) | 否 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/c5.json` |
+| robocasa_layout04_style03 | 新标定+旧程序重拟合 | 5.0000 | 47 | -0.0880 | 41.6667 | -0.7510 | True (14/2) | 否 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/c5.json` |
+| robocasa_layout04_style03 | 新标定+新原始几何 | 0.0000 | 17 | 0.0000 | 2.2222 | -0.1775 | True (0/2) | 是 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/c5.json` |
+| robocasa_layout05_style05 | 旧标定+旧程序重拟合 | 3.7538 | 71 | -0.1900 | 30.9309 | -0.4210 | True (26/2) | 否 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/c5.json` |
+| robocasa_layout05_style05 | 新标定+旧程序重拟合 | 3.7538 | 71 | -0.1900 | 30.9309 | -0.4210 | True (26/2) | 否 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/c5.json` |
+| robocasa_layout05_style05 | 新标定+新原始几何 | 0.0000 | 17 | 0.0000 | 13.3333 | -0.5000 | True (0/2) | 是 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/c5.json` |
+| robocasa_layout07_style07 | 旧标定+旧程序重拟合 | 2.4024 | 71 | -0.0800 | 24.9249 | -0.3010 | True (25/2) | 否 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/c5.json` |
+| robocasa_layout07_style07 | 新标定+旧程序重拟合 | 1.8018 | 71 | -0.0470 | 22.5225 | -0.3010 | True (25/2) | 是 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/c5.json` |
+| robocasa_layout07_style07 | 新标定+新原始几何 | 0.0000 | 17 | 0.0000 | 6.6667 | -0.4475 | True (0/2) | 是 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/c5.json` |
+| robocasa_layout09_style09 | 旧标定+旧程序重拟合 | 1.8519 | 53 | -0.1881 | 33.0688 | -0.5500 | True (18/2) | 否 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/c5.json` |
+| robocasa_layout09_style09 | 新标定+旧程序重拟合 | 1.8519 | 53 | -0.2470 | 33.0688 | -0.5500 | True (18/2) | 否 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/c5.json` |
+| robocasa_layout09_style09 | 新标定+新原始几何 | 0.0000 | 17 | 0.0000 | 0.0000 | 0.0000 | True (0/2) | 是 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/c5.json` |
+
+**C5 表口径说明**：
+- 豁免结构：`_fixture_exemptions` 将非自由物体之间的 fixture–fixture 对全部标记为 `cross_object_fixture_contact_exempt`（每场景 28 对；理由：盒/原语或简化柜体无法表达 designed assembly 的台面-柜体/嵌入装配配合；Phase 3 既有约定）。因此 checked 对（约 17 对）只含自由物体对与自由物体–fixture 对；`ppen_percent`/`max_penetration_m` 按 checked 对计算，表内同时给出 `ppen_percent_no_exempt` 与 `max_penetration_all_m` 以披露豁免 fixture 对间的穿透/重叠。
+- 交互口径：`interaction` 证据为各臂 `recalib/<arm>/c5.json` 的 `interaction` 字段（含 `joints_checked`、`free_bodies_pushed`、`ok`）；`scene_report.json` 不含 interaction 字段，不作交互证据指针。`joints_checked = 0` 表示这些场景无门/抽屉关节，「交互通过」仅指自由体推移 2/2 通过，非门/抽屉开合测试。
 
 ## 2. D6（场景级 DINOv3 / SigLIP-2）
 
-| scene | 旧 DINOv3 | 旧 SigLIP-2 | 新 DINOv3 | 新 SigLIP-2 | 新证据 |
-| :--- | ---: | ---: | ---: | ---: | :--- |
-| robocasa_layout02_style01 | 0.4303 | —（旧代际未算场景级） | 0.5834 | 0.7782 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/d6.json` |
-| robocasa_layout04_style03 | 0.5316 | —（旧代际未算场景级） | 0.5314 | 0.7140 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/d6.json` |
-| robocasa_layout05_style05 | 0.4952 | —（旧代际未算场景级） | 0.5689 | 0.7518 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/d6.json` |
-| robocasa_layout07_style07 | 0.4853 | —（旧代际未算场景级） | 0.5581 | 0.7515 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/d6.json` |
-| robocasa_layout09_style09 | 0.5138 | —（旧代际未算场景级） | 0.4935 | 0.7288 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/d6.json` |
+| scene | arm | 新 DINOv3 | 新 SigLIP-2 | 证据 |
+| :--- | :--- | ---: | ---: | :--- |
+| robocasa_layout02_style01 | 旧标定+旧程序重拟合 | 0.4348 | 0.7317 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/d6.json` |
+| robocasa_layout02_style01 | 新标定+旧程序重拟合 | 0.4315 | 0.6650 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/d6.json` |
+| robocasa_layout02_style01 | 新标定+新原始几何 | 0.5834 | 0.7782 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/d6.json` |
+| robocasa_layout04_style03 | 旧标定+旧程序重拟合 | 0.4446 | 0.7213 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/d6.json` |
+| robocasa_layout04_style03 | 新标定+旧程序重拟合 | 0.4067 | 0.6405 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/d6.json` |
+| robocasa_layout04_style03 | 新标定+新原始几何 | 0.5314 | 0.7140 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/d6.json` |
+| robocasa_layout05_style05 | 旧标定+旧程序重拟合 | 0.3792 | 0.6932 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/d6.json` |
+| robocasa_layout05_style05 | 新标定+旧程序重拟合 | 0.5213 | 0.7377 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/d6.json` |
+| robocasa_layout05_style05 | 新标定+新原始几何 | 0.5689 | 0.7518 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/d6.json` |
+| robocasa_layout07_style07 | 旧标定+旧程序重拟合 | 0.4829 | 0.7255 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/d6.json` |
+| robocasa_layout07_style07 | 新标定+旧程序重拟合 | 0.3836 | 0.6288 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/d6.json` |
+| robocasa_layout07_style07 | 新标定+新原始几何 | 0.5581 | 0.7515 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/d6.json` |
+| robocasa_layout09_style09 | 旧标定+旧程序重拟合 | 0.5632 | 0.7470 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/d6.json` |
+| robocasa_layout09_style09 | 新标定+旧程序重拟合 | 0.4534 | 0.7048 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/d6.json` |
+| robocasa_layout09_style09 | 新标定+新原始几何 | 0.4935 | 0.7288 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/d6.json` |
 
-对象级 D6（20 测试物体）不消费 `scenes_p3`（证据来自 `testset_p3`），按输入消费面清单不属重算范围；如需同口径复核由 `tools/phase5/metrics_v2_eval.py`参数化入口复跑。
+⚠ D6 绝对数值同样受几何类影响：旧程序两臂（第 1/2 栏）之间可比并用于标定归因；第 3 栏为原始几何臂，仅单列参考。旧封存 Phase 4 DINOv3 场景列保留在 `runs_p4/metrics/metrics.json`（只读）。
 
 ## 3. appearance（亮度/色差/DINOv3）
 
-| scene | 旧亮度前 | 旧亮度后 | 新亮度前 | 新亮度后 | 旧色差前 | 旧色差后 | 新色差前 | 新色差后 | 旧 DINOv3 前→后 | 新 DINOv3 前→后 | 新材质采纳 |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- | ---: |
-| robocasa_layout02_style01 | 0.6198 | 0.0693 | 0.2779 | 0.2779 | 0.4006 | 0.1345 | 0.2840 | 0.2840 | 0.4303→0.4344 | 0.5834→0.5998 | 3 |
-| robocasa_layout04_style03 | 0.7582 | 0.2819 | 0.3694 | 0.3694 | 1.1932 | 0.3840 | 0.2270 | 0.2270 | 0.5316→0.5108 | 0.5314→0.5314 | 0 |
-| robocasa_layout05_style05 | 0.7701 | 0.6138 | 0.6504 | 0.6504 | 0.4866 | 0.3797 | 0.4059 | 0.4059 | 0.4952→0.5009 | 0.5689→0.5652 | 2 |
-| robocasa_layout07_style07 | 0.6186 | 0.6060 | 0.5137 | 0.5137 | 0.6929 | 0.5439 | 0.5787 | 0.5787 | 0.4853→0.4614 | 0.5581→0.5595 | 2 |
-| robocasa_layout09_style09 | 0.8371 | 0.1892 | 0.9196 | 0.8166 | 1.1356 | 0.2364 | 0.2070 | 0.1928 | 0.5138→0.4909 | 0.4935→0.4880 | 2 |
+| scene | arm | 亮度前 | 亮度后 | 色差前 | 色差后 | DINOv3 前→后 | 采纳材质 | 证据 |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: | :--- |
+| robocasa_layout02_style01 | 旧标定+旧程序重拟合 | 0.6733 | 0.6733 | 0.4183 | 0.4183 | 0.4348→0.4348 | 0 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/appearance.json` |
+| robocasa_layout02_style01 | 新标定+旧程序重拟合 | 0.4992 | 0.3512 | 0.1814 | 0.1341 | 0.4315→0.4376 | 1 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/appearance.json` |
+| robocasa_layout02_style01 | 新标定+新原始几何 | 0.2779 | 0.2779 | 0.2840 | 0.2840 | 0.5834→0.5998 | 3 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/appearance.json` |
+| robocasa_layout04_style03 | 旧标定+旧程序重拟合 | 0.7950 | 0.7950 | 0.9069 | 0.9069 | 0.4446→0.4446 | 0 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/appearance.json` |
+| robocasa_layout04_style03 | 新标定+旧程序重拟合 | 0.2112 | 0.2112 | 0.0810 | 0.0810 | 0.4067→0.4067 | 0 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/appearance.json` |
+| robocasa_layout04_style03 | 新标定+新原始几何 | 0.3694 | 0.3694 | 0.2270 | 0.2270 | 0.5314→0.5314 | 0 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/appearance.json` |
+| robocasa_layout05_style05 | 旧标定+旧程序重拟合 | 2.2103 | 2.2103 | 0.1427 | 0.1427 | 0.3792→0.3792 | 0 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/appearance.json` |
+| robocasa_layout05_style05 | 新标定+旧程序重拟合 | 0.6214 | 0.6214 | 0.5449 | 0.5449 | 0.5213→0.5213 | 0 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/appearance.json` |
+| robocasa_layout05_style05 | 新标定+新原始几何 | 0.6504 | 0.6504 | 0.4059 | 0.4059 | 0.5689→0.5652 | 2 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/appearance.json` |
+| robocasa_layout07_style07 | 旧标定+旧程序重拟合 | 0.7003 | 0.7003 | 0.7276 | 0.7276 | 0.4829→0.4829 | 0 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/appearance.json` |
+| robocasa_layout07_style07 | 新标定+旧程序重拟合 | 0.5305 | 0.5305 | 0.1723 | 0.1723 | 0.3836→0.3836 | 0 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/appearance.json` |
+| robocasa_layout07_style07 | 新标定+新原始几何 | 0.5137 | 0.5137 | 0.5787 | 0.5787 | 0.5581→0.5595 | 2 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/appearance.json` |
+| robocasa_layout09_style09 | 旧标定+旧程序重拟合 | 0.7182 | 0.7182 | 1.0261 | 1.0261 | 0.5632→0.5632 | 0 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/appearance.json` |
+| robocasa_layout09_style09 | 新标定+旧程序重拟合 | 1.0457 | 0.6083 | 0.2395 | 0.1187 | 0.4534→0.4551 | 1 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/appearance.json` |
+| robocasa_layout09_style09 | 新标定+新原始几何 | 0.9196 | 0.8166 | 0.2070 | 0.1928 | 0.4935→0.4880 | 2 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/appearance.json` |
 
 ## 4. frame check（轮廓宽度 12% / 边缘行 2 cm / 射线交会 3 cm / 面偏移 3 cm）
 
-| scene | 旧 silhouette issues | 旧 edge issues | 新 silhouette issues | 新 edge issues | 新证据 |
-| :--- | ---: | ---: | ---: | ---: | :--- |
-| robocasa_layout02_style01 | 2 | 3 | 10 | 8 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/frame_check.json` |
-| robocasa_layout04_style03 | 0 | 1 | 9 | 6 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/frame_check.json` |
-| robocasa_layout05_style05 | 1 | 1 | 6 | 6 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/frame_check.json` |
-| robocasa_layout07_style07 | 3 | 2 | 9 | 8 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/frame_check.json` |
-| robocasa_layout09_style09 | 0 | 0 | 9 | 10 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/frame_check.json` |
+| scene | arm | silhouette issues | edge issues | 证据 |
+| :--- | :--- | ---: | ---: | :--- |
+| robocasa_layout02_style01 | 旧标定+旧程序重拟合 | 5 | 7 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/frame_check.json` |
+| robocasa_layout02_style01 | 新标定+旧程序重拟合 | 7 | 8 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/frame_check.json` |
+| robocasa_layout02_style01 | 新标定+新原始几何 | 10 | 8 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/frame_check.json` |
+| robocasa_layout04_style03 | 旧标定+旧程序重拟合 | 6 | 20 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/frame_check.json` |
+| robocasa_layout04_style03 | 新标定+旧程序重拟合 | 9 | 6 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/frame_check.json` |
+| robocasa_layout04_style03 | 新标定+新原始几何 | 9 | 6 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/frame_check.json` |
+| robocasa_layout05_style05 | 旧标定+旧程序重拟合 | 5 | 14 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/frame_check.json` |
+| robocasa_layout05_style05 | 新标定+旧程序重拟合 | 8 | 7 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/frame_check.json` |
+| robocasa_layout05_style05 | 新标定+新原始几何 | 6 | 6 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/frame_check.json` |
+| robocasa_layout07_style07 | 旧标定+旧程序重拟合 | 8 | 17 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/frame_check.json` |
+| robocasa_layout07_style07 | 新标定+旧程序重拟合 | 7 | 8 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/frame_check.json` |
+| robocasa_layout07_style07 | 新标定+新原始几何 | 9 | 8 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/frame_check.json` |
+| robocasa_layout09_style09 | 旧标定+旧程序重拟合 | 9 | 15 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/old_input_refit/frame_check.json` |
+| robocasa_layout09_style09 | 新标定+旧程序重拟合 | 7 | 10 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_refit/frame_check.json` |
+| robocasa_layout09_style09 | 新标定+新原始几何 | 9 | 10 | `/mnt/E/pixel2sim/runs_p7/p1/recalib/new_input_primitive/frame_check.json` |
 
-## 5. 说明
+## 5. 标定归因与局限
 
-- 旧代际列只读引用封存证据（`runs_p3/…/scene_report.json`、`runs_p4/appearance/appearance.json`、`runs_p4/metrics/metrics.json`、`runs_p5/static_audit/audit_eval_phase3.json`），未改写旧文档数字。
+- **标定变量隔离**：第 1 栏与第 2 栏使用同一旧程序结构（`runs_p3/p8_scenes_final`）、同一证据生成流程与同一确定性重拟合配置（`configs/optimizer.det.yaml`），仅输入标定不同；标定效应 = 两栏差值。第 3 栏为原始几何臂（单盒/圆柱原语），几何类不同，不参与标定归因（用户确认口径 (a)）。
+- 各臂对无旧程序的物体使用测量盒原始几何补位（逐物体 `structure_source` 记录于交付 summary）；旧程序结构未被修改，仅重拟合参数默认值与位姿并重新构建。
 - 新代际四类指标只认真实交付运行产物；box-proxy replay 的数字不进入本表。
-- 旧代际 DINOv3 场景列取自 Phase 4 metrics 表；Phase 6 P4 的 appearance 在新标定输入 + P1 fixed replay 上的软指标结果见 `docs/phase6/appearance_v3.md`，为框体几何上的单列重评，不替代本表真实交付运行数字。
+- fixture 保真重试结果见 `docs/phase7/fixture_fidelity_p7.md`（硬门禁通过、软 60% 未达如实）。
