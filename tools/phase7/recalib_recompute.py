@@ -350,6 +350,14 @@ def write_comparison_doc(path: Path, payload: dict[str, Any]) -> None:
         "不参与标定归因（用户确认口径 (a)）。",
         "- 各臂对无旧程序的物体使用测量盒原始几何补位（逐物体 `structure_source` 记录于"
         "交付 summary）；旧程序结构未被修改，仅重拟合参数默认值与位姿并重新构建。",
+        "- 旧程序重拟合的 fit 状态披露：42 个旧程序 + 8 个补位物体中，绝大多数旧程序 fit "
+        "`admitted` 为 false 或 `kept_initial`（41 次 fit 中仅约 4 次 admitted、部分 fit "
+        "失败保持初始位姿），说明标定效应主要来自测量/位姿输入差异，拟合参数多数保持初值；"
+        "逐物体 fit 记录见 `runs_p7/p1/delivery_refit_summary.json` 与 "
+        "`runs_p7/p1/delivery_refit_old_summary.json`。",
+        "- 部分旧程序结构在重建时 physics validation=False（旧结构拓扑/自交等问题，object.xml "
+        "仍已导出并参与扫描）；逐场景 `built.validated` 记录见 `delivery_refit` 与 "
+        "`delivery_refit_old` 的 `delivery_summary.json`。",
         "- 新代际四类指标只认真实交付运行产物；box-proxy replay 的数字不进入本表。",
         "- fixture 保真重试结果见 `docs/phase7/fixture_fidelity_p7.md`（硬门禁通过、软 60% 未达如实）。",
     ]
