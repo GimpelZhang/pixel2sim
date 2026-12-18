@@ -139,12 +139,12 @@ def test_structural_templates_generate_and_gate(tmp_path: Path):
             "c = dim / 2.0 + 0.02\n"
             "d = dim - 2.0 * extent - 0.015\n", encoding="utf-8")
     templates = [
-        {"name": "bevel_margin", "pattern": "Sub(V, K)",
-         "implementation": "def bevel_margin(dim, margin):\n"
+        {"name": "test_struct_bevel", "pattern": "Sub(V, K)",
+         "implementation": "def test_struct_bevel(dim, margin):\n"
                            "    return dim - margin\n"},
-        {"name": "double_bevel_inset",
+        {"name": "test_struct_double_bevel",
          "pattern": "Sub(Sub(V, Mult(K, V)), K)",
-         "implementation": "def double_bevel_inset(dim, coeff, extent, margin):\n"
+         "implementation": "def test_struct_double_bevel(dim, coeff, extent, margin):\n"
                            "    return dim - coeff * extent - margin\n"},
     ]
     config = {
@@ -153,8 +153,13 @@ def test_structural_templates_generate_and_gate(tmp_path: Path):
                        "max_candidates": 5, "templates": templates},
     }
     index = rsi_auto.generate(config, tmp_path / "out")
-    assert set(index["candidates"]) == {"bevel_margin",
-                                       "double_bevel_inset"}
+    assert set(index["candidates"]) == {"test_struct_bevel",
+                                       "test_struct_double_bevel"}
+    # The accepted Phase 7 helpers are skipped by the generator now that they
+    # are part of HELPER_NAMES (strict de-duplication).
+    from p2s.dsl.helpers import HELPER_NAMES
+    assert "bevel_margin" in HELPER_NAMES
+    assert "double_bevel_inset" in HELPER_NAMES
     for name in index["candidates"]:
         candidate = json.loads(
             (tmp_path / "out" / "candidates" / f"{name}.json").read_text())
