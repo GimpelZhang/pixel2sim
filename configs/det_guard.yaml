@@ -10,7 +10,27 @@
 schema_version: 1
 
 sensitive_objects:
+  # Originally listed from the Phase 6/P1 single-point flip history; after the
+  # P7 all-20-object probe, the 15 objects whose multi-eps FD / fd_adaptive
+  # experiment crossed the diagnostic tolerance are added (tire_inflator
+  # itself was invariant across eps/adaptive in that probe but stays listed as
+  # the historical single-point flip object).  Diagnostic only.
   - ind_portable_tire_inflator-5359af4b95--00003
+  - aud_adjustable_loudspeaker-ddf8e3b3c2--00008
+  - bath_adjustable_grooming_mirror-4fa48b8a51--00005
+  - carry_bolt_snap_connector-f9487411cf--00001
+  - ce_adjustable_all_in_one_computer-b57530c9ae--00003
+  - fur_adjustable_bed_base-8a8f280a44--00002
+  - garden_folding_snow_shovel-0ebcd3c3a3--00001
+  - hh_adjustable_cleaning_squeegee-03647922a7--00002
+  - kit_adjustable_charcoal_grill-e5de7fa67d--00003
+  - med_electric_breast_pump-c4f869c539--00004
+  - lv_motorcycle_luggage_case-fac0d69df0--00001
+  - oe_adhesive_transfer_applicator-34161dfae0--00002
+  - opt_adjustable_digital_projector-de3d4b9cb7--00002
+  - retail_capsule_vending_machine-bced84ce86--00001
+  - safety_compact_security_safe-05e3dffd1c--00002
+  - spr_abdominal_rollout_wheel-b89f15b555--00002
 
 probe:
   repeats: 4
