@@ -44,3 +44,10 @@ CI 一条命令：`tools/phase6/rsi_ci.py run --round N` 执行 生成 → 双�
   `centered_offset`、`double_bevel_inset`）合入 `src/p2s/dsl/helpers.py`，
   `HELPER_NAMES` 14→18，单测 `tests/unit/dsl/test_helpers.py` 更新；
   记录 `runs_p7/p8/rsi_ci/cp3_approval.json`。软目标合入 ≥2 个新 helper 达成。
+
+## 4. CP3 后验证
+
+- 4 个 helpers 合入后单测更新（`tests/unit/dsl/test_helpers.py`、
+  `tests/unit/metrics/test_rsi_auto.py`）通过；最终 D1 回归
+  `regression_p7/final/run1,run2` 均 `ok=true`、`comparison.json ok=true`
+  （commit `0fb90f3`，unit 532 passed / 30 skipped / 0 failed，含新 helper/门禁测试）。

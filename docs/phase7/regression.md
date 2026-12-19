@@ -62,3 +62,18 @@
 - 每项任务完成后：先跑 D1 回归，再由独立审查环节检查；审查挂起时请 `p2s_design` 审。
 - 阶段末最终回归：`regression_p7/final/run1,run2` 并 `compare --out final/comparison.json`。
 - 回归产物保存在 `/mnt/E/pixel2sim/regression_p7/`，不入库。
+
+## 5. 最终回归（Phase 7 收尾，commit `0fb90f3`）
+
+- `regression_p7/final/run1`：`ok=true`，1644.3 s；unit 532 passed / 30 skipped / 0 failed，
+  benchmark 30/30 build/export/parity，scenes 5/5 load+interaction，objects 20/20
+  build/export/validate（physics 10/20）。
+- `regression_p7/final/run2`：`ok=true`，1625.5 s；同层计数一致。
+- `regression_p7/final/comparison.json`：**`ok=true`**（1e-4 容差；五层全 true、
+  unit notes=[]；参数与 Framed 逐项零差）。
+- 诚实记录：首次最终尝试 `run1_attempt1` 因 `tests/unit/scene/test_mesh_sanitize.py`
+  的退化网格夹具未触发预期 MuJoCo 错误而 unit failed（returncode=1），已保留该目录；
+  修正夹具（4+ 共点视觉网格）并单测通过后重跑 run1/run2/compare，全绿。未改回归
+  阈值/比较逻辑。
+- 诊断记录：`runs_p7/p7/det_guard/regression_guard_record.json`（16 个 sensitive
+  物体逐项零差、`comparison_untouched=true`）。
