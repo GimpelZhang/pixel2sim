@@ -352,7 +352,8 @@ def main(argv: list[str] | None = None) -> int:
         "时会多报通过——v3/v4 批次无此类场景，故通过数差异为 0；v2（Phase 6）栏保留为"
         "旧口径对照。真实域光照/材质/域差距分析见 `docs/phase7/sim2real_boundary.md`。",
         "- 双代际口径：v3 与 v4 调用分开统计；v3 总计 2373 calls，v4 总计见 §1 行内"
-        "「调用合计」（扩展 v4 为 3 场景重试后合计）。",
+        "（每代际三批分别对照 CP2 预算最坏 ≤3120 calls）；v3 返工代际与 v4 修复代际"
+        "合计成本如实并列，不再以 v3 覆盖 v4 或反之。",
     ]
     from p2s.io.legacy_guard import write_text
 
