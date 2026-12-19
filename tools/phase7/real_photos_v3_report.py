@@ -43,7 +43,8 @@ def _latest(root: Path) -> Path | None:
 def _aggregate(payload: dict[str, Any] | None) -> dict[str, Any]:
     if not payload:
         return {"available": False}
-    scenes = [row for row in payload.get("scenes") or [] if not row.get("error")]
+    scenes = list(payload.get("scenes") or [])
+    error_scenes = sum(1 for row in scenes if row.get("error"))
     planned = sum(int(row.get("planned_count") or 0) for row in scenes)
     exported = sum(len(row.get("exported_objects") or []) for row in scenes)
     calls = [int(row["total_calls"]) for row in scenes
@@ -52,9 +53,11 @@ def _aggregate(payload: dict[str, Any] | None) -> dict[str, Any]:
         "available": True,
         "run_id": payload.get("run_id"),
         "scenes": len(scenes),
+        "error_scenes": error_scenes,
         "planned": planned,
         "exported": exported,
-        "executable_rate": (exported / planned) if planned else 0.0,
+        "executable_rate": (exported / planned
+                            if planned and error_scenes == 0 else None),
         "c5_pass": sum(1 for row in scenes if row.get("c5_ok")),
         "scene_gate_pass": sum(1 for row in scenes if row.get("scene_passed")),
         "interaction_pass": sum(1 for row in scenes
@@ -86,24 +89,47 @@ def _fmt(value: Any, digits: int = 3) -> str:
 
 
 def _scene_rows(run_root: Path | None) -> list[dict[str, Any]]:
-    rows = []
+    rows: list[dict[str, Any]] = []
     if run_root is None or not run_root.is_dir():
         return rows
-    for scene_dir in sorted(p for p in run_root.iterdir() if p.is_dir()):
-        summary = _load(scene_dir / "real_summary.json")
-        if summary is None:
-            continue
-        report = _load(scene_dir / "scene" / "scene_report.json") or {}
+    payload = _load(run_root / "real_photos_summary.json")
+    if payload and payload.get("scenes"):
+        records = list(payload.get("scenes") or [])
+    else:
+        records = []
+        for scene_dir in sorted(p for p in run_root.iterdir() if p.is_dir()):
+            summary = _load(scene_dir / "real_summary.json")
+            if summary is not None:
+                records.append({**summary, "run_dir": str(scene_dir),
+                                "scene_id": summary.get("scene_id")
+                                or scene_dir.name})
+    for record in records:
+        scene_id = record.get("scene_id") or ""
+        run_dir = (Path(record["run_dir"]) if record.get("run_dir")
+                   else run_root / scene_id)
+        report = _load(run_dir / "scene" / "scene_report.json") or {}
         scan = report.get("scan") or {}
         row = {
-            **summary,
-            "scene_id": summary.get("scene_id") or scene_dir.name,
-            "elapsed_s": _scene_elapsed_s(scene_dir),
+            **record,
+            "scene_id": scene_id,
+            "elapsed_s": _scene_elapsed_s(run_dir),
             "scan_no_exempt": scan.get("ppen_percent_no_exempt"),
             "max_penetration_all_m": scan.get("max_penetration_all_m"),
             "exempt_pairs": scan.get("exempt_pairs"),
             "total_pairs": scan.get("total_pairs"),
         }
+        planned = record.get("planned_objects") or []
+        exported = set(record.get("exported_objects") or [])
+        missing = []
+        for name in planned:
+            if name in exported:
+                continue
+            unmeasured = _load(run_dir / "objects" / str(name)
+                               / "unmeasured.json") or {}
+            failure = unmeasured.get("failure")
+            missing.append(f"{name}（{failure}）" if failure else str(name))
+        if missing:
+            row["missing_objects"] = missing
         rows.append(row)
     return rows
 
@@ -115,9 +141,16 @@ def _table(rows: list[dict[str, Any]]) -> list[str]:
     ]
     for row in rows:
         repair = row.get("repair") or {}
-        note = row.get("recovery_reason") or ""
+        notes = []
+        if row.get("recovery_reason"):
+            notes.append(str(row["recovery_reason"]))
         if row.get("error"):
-            note = f"{note}; error: {row['error']}".strip("; ")
+            notes.append(f"error: {row['error']}")
+        if row.get("missing_objects"):
+            notes.append("未导出: " + ", ".join(row["missing_objects"]))
+        for item in row.get("sanitized_meshes") or []:
+            notes.append(f"网格消毒移除 {item.get('mesh')}（{item.get('error')}）")
+        note = "; ".join(notes)
         lines.append(
             f"| {row.get('scene_id')} | {row.get('planned_count', '—')} | "
             f"{len(row.get('exported_objects') or [])} | "
@@ -133,7 +166,8 @@ def _table(rows: list[dict[str, Any]]) -> list[str]:
             f"{_fmt(bool(row.get('c5_ok')))} | "
             f"{_fmt(bool(row.get('recovered_from_scene_xml')))} | "
             f"{repair.get('duplicate_actions', 0)}/{repair.get('penetration_adjustments', 0)}/"
-            f"{len(repair.get('untrusted_objects') or [])} | {note[:110]} |")
+            f"{len(repair.get('untrusted_objects') or [])} | "
+            f"{note[:200].replace('|', '/')} |")
     return lines
 
 
@@ -196,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
                      or {row.get("scene_id") for row in _scene_rows(exp_v3_root)
                          if row.get("scene_id")})
     lines = [
-        "# Phase 7 P5 · 真实照片 C5 复评 v3（YCB + HomebrewedDB + 扩展）", "",
+        "# Phase 7 P5 · 真实照片 C5 复评 v3/v4 双代际（YCB + HomebrewedDB + 扩展）", "",
         "口径：P2 传感器深度绝对尺度锚点 + P3 场景穿透/重叠治理 + **统一 C5 谓词**"
         "（`src/p2s/metrics/c5.py`：`ppen_percent < 3.0 and checked_pairs > 0 and "
         "abs(max_penetration_m) <= 0.05 and interaction.ok`）。真实照片结果同时报告"
@@ -206,16 +240,19 @@ def main(argv: list[str] | None = None) -> int:
         f"- 预算（CP2 确认）：三批合计典型 ~2200、最坏 ≤3120 calls；单场景协调器 ≤64、"
         "物体作者 ≤24 calls/物体；修复轮 ≤3 轮/单轮 ≤1200s/场景 ≤10800s/物体 ≤1800s。", "",
         "## 1. 汇总对照", "",
-        "| 数据列 | 场景数 | 规划物体 | 导出物体 | 可执行率 | C5 通过 | 交互通过 | 崩溃恢复 | 调用合计（有记录场景） |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| 数据列 | 场景数 | 错误场景 | 规划物体 | 导出物体 | 可执行率 | C5 通过 | 交互通过 | 崩溃恢复 | 调用合计（有记录场景） |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for name, agg in summaries.items():
         if not agg.get("available"):
-            lines.append(f"| {name} | — | — | — | — | — | — | — | 未运行 |")
+            lines.append(f"| {name} | — | — | — | — | — | — | — | — | 未运行 |")
             continue
+        rate_text = (f"{agg['executable_rate']:.3f}"
+                     if agg.get("executable_rate") is not None else "—")
         lines.append(
-            f"| {name} | {agg['scenes']} | {agg['planned']} | {agg['exported']} | "
-            f"{agg['executable_rate']:.3f} | {agg['c5_pass']}/{agg['scenes']} | "
+            f"| {name} | {agg['scenes']} | {agg.get('error_scenes', 0)} | "
+            f"{agg['planned']} | {agg['exported']} | "
+            f"{rate_text} | {agg['c5_pass']}/{agg['scenes']} | "
             f"{agg['interaction_pass']}/{agg['scenes']} | {agg['recovered']} | "
             f"{agg['calls_total']} ({agg['calls_scenes']} 场) |")
     for label, keys in (
@@ -231,11 +268,26 @@ def main(argv: list[str] | None = None) -> int:
         if calls:
             lines += ["", f"已跑 {label} 批次合计调用：{sum(calls)} calls"
                       "（单批预算 CP2 典型 ≤1040、最坏 ≤3120 三批总）。"]
-    lines += ["", "## 2. YCB-Video v3（000050/000055/000049/000057/000051）", ""]
+    if ycb_rows and ycb_v4_root.is_dir() and any(
+            row.get("scene_id") in {"000050", "000055", "000049", "000057", "000051"}
+            for row in _scene_rows(ycb_v4_root)):
+        ycb_title = "## 2. YCB-Video v4（pose-z 修复；000050/000055/000049/000057/000051）"
+    else:
+        ycb_title = "## 2. YCB-Video v3（pose-z 缺陷代际；000050/000055/000049/000057/000051）"
+    if hb_rows and hb_v4_root.is_dir() and any(
+            row.get("scene_id") in {"000001", "000003", "000004", "000007", "000008"}
+            for row in _scene_rows(hb_v4_root)):
+        hb_title = "## 3. HomebrewedDB v4（pose-z 修复；000001/000003/000004/000007/000008）"
+    else:
+        hb_title = "## 3. HomebrewedDB v3（pose-z 缺陷代际；000001/000003/000004/000007/000008）"
+    exp_title = ("## 4. YCB-Video 扩展 v4（pose-z 修复；CP0① 批准 5 组）"
+                 if _scene_rows(exp_v4_root) else
+                 "## 4. YCB-Video 扩展 v3（pose-z 缺陷代际；CP0① 批准 5 组）")
+    lines += ["", ycb_title, ""]
     lines += _table(ycb_rows) if ycb_rows else ["（未运行）"]
-    lines += ["", "## 3. HomebrewedDB v3（000001/000003/000004/000007/000008）", ""]
+    lines += ["", hb_title, ""]
     lines += _table(hb_rows) if hb_rows else ["（未运行）"]
-    lines += ["", "## 4. YCB-Video 扩展 v3（CP0① 批准 5 组）", ""]
+    lines += ["", exp_title, ""]
     lines += _table(exp_rows) if exp_rows else ["（未运行）"]
     lines += [
         "", "## 5. F4 判定（YCB 5 组复评，双口径）", "",
@@ -281,8 +333,26 @@ def main(argv: list[str] | None = None) -> int:
         "- 交互口径：真实桌面场景无关节，`interaction.joints_checked = 0`；表中「交互=是」"
         "仅表示自由体推移测试全部通过（各场景 `free_bodies_pushed` 均通过、无失败），"
         "**非门/抽屉开合测试**。",
+        "- 退化网格消毒（v4 修复）：000051 的 `lying_food_can__v_body` 在导出时被 MuJoCo "
+        "以 `mesh surface area is too small` 拒绝；`mesh_sanitize.py` 确定性移除该视觉 "
+        "geom（保留碰撞 body），修复后重评分 000051 的 C5 通过（P-Pen 0%、maxpen 0 m、"
+        "interaction 通过）。该物体渲染无视觉网格，P6 材质/域迁移维度据此披露。",
+        "- 未导出物体：000055 的 `small_food_can` 因物体作者预算耗尽 "
+        "（`unmeasured.json`: `budget_exhausted`，24/24 calls）未导出；YCB v4 可执行率 "
+        "26/27 = 0.963 ≥ 0.85 硬门禁，未改预算/阈值。",
+        "- 请求限流重试：扩展 v4 首轮 000056/000058/000059 在规划阶段遇 HTTP 429 "
+        "（0 calls、无 scene.xml），经 watchdog 单独重跑补齐；重试结果并入扩展 v4 汇总，"
+        "首轮失败记录保留在进程日志与 `exp_v4_retry` 目录。",
         "- 逐场景墙钟按 `scene/plan.json` 生成到 `real_summary.json` 落盘的 mtime 差近似；"
         "调用数来自 `traces/tool_receipts.jsonl` 回执计数。",
+        "- 统一谓词前后差异：Phase 6 旧口径使用 `max_pen <= 0.05`（负穿透恒满足，"
+        "符号方向缺陷）且各工具实现分散；Phase 7 统一为 "
+        "`abs(max_penetration_m) <= 0.05`（`src/p2s/metrics/c5.py`）。本报告 v3/v4 "
+        "所有场景按统一谓词重判；旧谓词仅在 `max_penetration_m < -0.05` 且 P-Pen < 3% "
+        "时会多报通过——v3/v4 批次无此类场景，故通过数差异为 0；v2（Phase 6）栏保留为"
+        "旧口径对照。真实域光照/材质/域差距分析见 `docs/phase7/sim2real_boundary.md`。",
+        "- 双代际口径：v3 与 v4 调用分开统计；v3 总计 2373 calls，v4 总计见 §1 行内"
+        "「调用合计」（扩展 v4 为 3 场景重试后合计）。",
     ]
     from p2s.io.legacy_guard import write_text
 

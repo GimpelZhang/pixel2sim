@@ -52,6 +52,7 @@ def _write_json(path: Path, payload: Any) -> None:
 def _compact(result: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "parameters": result.get("parameters") or {},
+        "bounds": result.get("bounds") or {},
         "pose": result.get("pose") or {},
         "framed_iou": result.get("framed_iou"),
         "mean_iou": result.get("mean_iou"),
@@ -150,8 +151,9 @@ def probe_object(object_id: str, program_path: str | Path,
     eps_table = []
     baseline_full = {
         "parameters": runs[0]["parameters"],
-        "bounds": json.loads((obj_dir / "repeat_0.json").read_text(
-            encoding="utf-8")).get("bounds") or {},
+        "bounds": (runs[0].get("bounds")
+                   or json.loads((obj_dir / "repeat_0.json").read_text(
+                       encoding="utf-8")).get("bounds") or {}),
         "framed_iou": runs[0]["framed_iou"],
         "admitted": runs[0]["admitted"],
     }

@@ -397,17 +397,33 @@ def evaluate_dimensions(scenes: list[dict[str, Any]],
 
 def _sim_reference_ceiling() -> float | None:
     """DINOv3 scene similarity of the P1 RoboCasa delivery runs (if present)."""
-    path = DATA_ROOT / "runs_p7" / "p1" / "recalib" / "d6.json"
-    if not path.exists():
+    candidates = [
+        DATA_ROOT / "runs_p7" / "p1" / "recalib" / "new_input_primitive"
+        / "d6.json",
+        DATA_ROOT / "runs_p7" / "p1" / "recalib" / "d6.json",
+    ]
+    payload = None
+    for path in candidates:
+        if path.exists():
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                break
+            except (OSError, ValueError):
+                payload = None
+    if payload is None:
+        summary = DATA_ROOT / "runs_p7" / "p1" / "recalib" / "recompute_summary.json"
+        try:
+            data = json.loads(summary.read_text(encoding="utf-8"))
+            payload = (((data.get("arms") or {}).get("new_input_primitive")
+                        or {}).get("d6"))
+        except (OSError, ValueError):
+            payload = None
+    if not isinstance(payload, dict):
         return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        values = [((item or {}).get("dinov3") or {}).get("mean")
-                  for item in payload.values()]
-        values = [float(v) for v in values if v is not None]
-        return float(sum(values) / len(values)) if values else None
-    except (OSError, ValueError):
-        return None
+    values = [((item or {}).get("dinov3") or {}).get("mean")
+              for item in payload.values()]
+    values = [float(v) for v in values if v is not None]
+    return float(sum(values) / len(values)) if values else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -419,11 +435,11 @@ def main(argv: list[str] | None = None) -> int:
                         default=str(DATA_ROOT / "runs_p7" / "p6"
                                     / "sim2real_gate.json"))
     parser.add_argument("--ycb-run-root",
-                        default=str(DATA_ROOT / "runs_p6" / "p3" / "ycb"
-                                    / "ycb_v2"))
+                        default=str(DATA_ROOT / "runs_p7" / "p5" / "ycb"
+                                    / "ycb_v4"))
     parser.add_argument("--hb-run-root",
-                        default=str(DATA_ROOT / "runs_p6" / "p3" / "homebrewed"
-                                    / "hb_v2"))
+                        default=str(DATA_ROOT / "runs_p7" / "p5" / "hb"
+                                    / "hb_v4"))
     parser.add_argument("--views", type=int, default=None)
     parser.add_argument("--negative-test", action="store_true",
                         help="evaluate a deterministically degraded input and "
