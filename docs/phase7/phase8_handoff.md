@@ -8,7 +8,8 @@
   objects 20/20，physics 10/20；20 物体参数与 Framed 逐项零差）。
 - 验收报告：`docs/phase7/acceptance_report.md`；F1–F8 判定齐备：F1 硬过/软未达、
   F2 过、F3 硬过/软未达、F4 硬未达（C5 2/5）、F5 按计划字面未达（exit 1，光照/材质
-  需干预；机制子项全过，两口径并列交用户终审）、F6 过、F7 过、F8 完成。
+  需干预；机制子项全过；用户终审维持字面「未达」，机制完备备选口径仅历史记录）、
+  F6 过、F7 过、F8 完成。
 - Phase 7 文档包：`docs/phase7/{c5_unification,fixture_fidelity_p7,input_consumption,
   recalib_comparison,scale_anchor,penetration_governance,real_photos_v3,
   sim2real_boundary,det_quality_v2,rsi_ci,regression,acceptance_report}.md`。
@@ -56,8 +57,8 @@
    - F1 fixture 软覆盖 15/40=37.5%（目标 ≥60%）：上柜/多墙面归属与深度偏置；
    - F2 无传感器回退仅 000055 3.66%（其余 4 组 >10%）；
    - F3 软目标（YCB P-Pen 全部下降且 ≥3/5 <3%）v4 仍未达（见 F4）；
-   - F4 双代际成本 4435 calls 如实保留；F5 两口径（字面未达 vs 机制完备通过）待用户
-     终审结论；
+   - F4 双代际成本 4435 calls 如实保留；F5 用户终审维持字面「未达」（机制完备备选口径
+     仅作历史记录）；
    - P0/P1 曾出现的 tire_inflator 0.7519 偶发盆地：P7 守护已诊断记录，后续若再触发
      通过 `runs_p7/p7/det_guard/regression_guard_record.json` 轨迹排查。
 
