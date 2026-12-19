@@ -331,7 +331,16 @@ def deduplicate_instances(run_dir: str | Path,
         boxes = {}
         xml = run_dir / "scene" / "scene.xml"
         if xml.exists():
-            boxes = world_object_boxes(xml)
+            try:
+                boxes = world_object_boxes(xml)
+            except ValueError as exc:
+                from p2s.scene.mesh_sanitize import (is_mesh_surface_error,
+                                                     sanitize_invalid_meshes)
+
+                if not is_mesh_surface_error(exc):
+                    raise
+                sanitize_invalid_meshes(xml)
+                boxes = world_object_boxes(xml)
         for item in group:
             if item["object_id"] in boxes:
                 continue
@@ -545,8 +554,18 @@ def repair_penetrations(run_dir: str | Path,
         if apply:
             integrated = integrate(run_dir)
             xml = Path(integrated["scene_xml"])
-        scan = scene_scan(xml, gates=None, exempt_objects=exempt,
-                          free_objects=free_objects)
+        try:
+            scan = scene_scan(xml, gates=None, exempt_objects=exempt,
+                              free_objects=free_objects)
+        except ValueError as exc:
+            from p2s.scene.mesh_sanitize import (is_mesh_surface_error,
+                                                 sanitize_invalid_meshes)
+
+            if not is_mesh_surface_error(exc):
+                raise
+            sanitize_invalid_meshes(xml)
+            scan = scene_scan(xml, gates=None, exempt_objects=exempt,
+                              free_objects=free_objects)
         if before_scan is None:
             before_scan = scan
         pairs = _penetrating_pairs(scan)

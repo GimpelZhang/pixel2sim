@@ -259,8 +259,19 @@ def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
     if anchored:
         removed_freejoints, frozen_joints = _strip_freejoints(xml, anchored_ids)
     exempt = _fixture_exemptions(included, free)
-    scan = scene_scan(xml, gates=gates, exempt_objects=exempt,
-                      free_objects=free)
+    sanitized_meshes: list[dict[str, Any]] = []
+    try:
+        scan = scene_scan(xml, gates=gates, exempt_objects=exempt,
+                          free_objects=free)
+    except ValueError as exc:
+        from p2s.scene.mesh_sanitize import (is_mesh_surface_error,
+                                             sanitize_invalid_meshes)
+
+        if not is_mesh_surface_error(exc):
+            raise
+        sanitized_meshes = sanitize_invalid_meshes(xml)
+        scan = scene_scan(xml, gates=gates, exempt_objects=exempt,
+                          free_objects=free)
     steady = steady_state_scene(xml, anchored=anchored)
     sweep = joint_sweep_scene(xml)
     # Free objects settle/roll and hinged doors may swing under gravity; only
@@ -269,6 +280,7 @@ def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
                 if failure.get("check") not in ("drift", "speed", "joint_drift")]
     report = {**integrated, "scan": scan, "steady": steady,
               "steady_blocking_failures": blocking, "joint_sweep": sweep,
+              "sanitized_meshes": sanitized_meshes,
               "anchored": bool(anchored),
               "anchored_objects": sorted(anchored_ids) if anchored else [],
               "removed_freejoints": removed_freejoints,

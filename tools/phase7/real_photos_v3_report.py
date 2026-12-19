@@ -145,6 +145,12 @@ def main(argv: list[str] | None = None) -> int:
         DATA_ROOT / "runs_p7" / "p5" / "hb" / "hb_v3"))
     parser.add_argument("--exp-v3", default=str(
         DATA_ROOT / "runs_p7" / "p5" / "expansion" / "exp_v3"))
+    parser.add_argument("--ycb-v4", default=str(
+        DATA_ROOT / "runs_p7" / "p5" / "ycb" / "ycb_v4"))
+    parser.add_argument("--hb-v4", default=str(
+        DATA_ROOT / "runs_p7" / "p5" / "hb" / "hb_v4"))
+    parser.add_argument("--exp-v4", default=str(
+        DATA_ROOT / "runs_p7" / "p5" / "expansion" / "exp_v4"))
     parser.add_argument("--ycb-v2", default=str(
         DATA_ROOT / "runs_p6" / "p3" / "ycb" / "ycb_v2"))
     parser.add_argument("--hb-v2", default=str(
@@ -155,6 +161,9 @@ def main(argv: list[str] | None = None) -> int:
     ycb_v3_root = Path(args.ycb_v3)
     hb_v3_root = Path(args.hb_v3)
     exp_v3_root = Path(args.exp_v3)
+    ycb_v4_root = Path(args.ycb_v4)
+    hb_v4_root = Path(args.hb_v4)
+    exp_v4_root = Path(args.exp_v4)
     ycb_v2_root = Path(args.ycb_v2)
     hb_v2_root = Path(args.hb_v2)
 
@@ -165,20 +174,27 @@ def main(argv: list[str] | None = None) -> int:
     ycb_v3 = payload_of(ycb_v3_root)
     hb_v3 = payload_of(hb_v3_root)
     exp_v3 = payload_of(exp_v3_root)
+    ycb_v4 = payload_of(ycb_v4_root)
+    hb_v4 = payload_of(hb_v4_root)
+    exp_v4 = payload_of(exp_v4_root)
     ycb_v2 = payload_of(ycb_v2_root)
     hb_v2 = payload_of(hb_v2_root)
     summaries = {
         "YCB v2 (Phase 6)": _aggregate(ycb_v2),
-        "YCB v3": _aggregate(ycb_v3),
+        "YCB v3（pose-z 缺陷代际）": _aggregate(ycb_v3),
+        "YCB v4（pose-z 修复）": _aggregate(ycb_v4),
         "HB v2 (Phase 6)": _aggregate(hb_v2),
-        "HB v3": _aggregate(hb_v3),
-        "YCB 扩展 v3": _aggregate(exp_v3),
+        "HB v3（pose-z 缺陷代际）": _aggregate(hb_v3),
+        "HB v4（pose-z 修复）": _aggregate(hb_v4),
+        "YCB 扩展 v3（pose-z 缺陷代际）": _aggregate(exp_v3),
+        "YCB 扩展 v4（pose-z 修复）": _aggregate(exp_v4),
     }
-    ycb_rows = _scene_rows(ycb_v3_root)
-    hb_rows = _scene_rows(hb_v3_root)
-    exp_rows = _scene_rows(exp_v3_root)
-    exp_ids = sorted({row.get("scene_id") for row in exp_rows
-                      if row.get("scene_id")})
+    ycb_rows = _scene_rows(ycb_v4_root) or _scene_rows(ycb_v3_root)
+    hb_rows = _scene_rows(hb_v4_root) or _scene_rows(hb_v3_root)
+    exp_rows = _scene_rows(exp_v4_root) or _scene_rows(exp_v3_root)
+    exp_ids = sorted({row.get("scene_id") for row in _scene_rows(exp_v4_root)}
+                     or {row.get("scene_id") for row in _scene_rows(exp_v3_root)
+                         if row.get("scene_id")})
     lines = [
         "# Phase 7 P5 · 真实照片 C5 复评 v3（YCB + HomebrewedDB + 扩展）", "",
         "口径：P2 传感器深度绝对尺度锚点 + P3 场景穿透/重叠治理 + **统一 C5 谓词**"
@@ -202,14 +218,19 @@ def main(argv: list[str] | None = None) -> int:
             f"{agg['executable_rate']:.3f} | {agg['c5_pass']}/{agg['scenes']} | "
             f"{agg['interaction_pass']}/{agg['scenes']} | {agg['recovered']} | "
             f"{agg['calls_total']} ({agg['calls_scenes']} 场) |")
-    v3_calls = []
-    for key in ("YCB v3", "HB v3", "YCB 扩展 v3"):
-        agg = summaries[key]
-        if agg.get("available") and agg.get("calls_total") is not None:
-            v3_calls.append(agg["calls_total"])
-    if v3_calls:
-        lines += ["", f"已跑 v3 批次合计调用：{sum(v3_calls)} calls（预算 CP2 典型 ~2200、"
-                  "最坏 ≤3120）。"]
+    for label, keys in (
+            ("v3（pose-z 缺陷代际）", ("YCB v3（pose-z 缺陷代际）",
+                                      "HB v3（pose-z 缺陷代际）",
+                                      "YCB 扩展 v3（pose-z 缺陷代际）")),
+            ("v4（pose-z 修复）", ("YCB v4（pose-z 修复）",
+                                  "HB v4（pose-z 修复）",
+                                  "YCB 扩展 v4（pose-z 修复）"))):
+        calls = [summaries[key]["calls_total"] for key in keys
+                 if summaries[key].get("available")
+                 and summaries[key].get("calls_total") is not None]
+        if calls:
+            lines += ["", f"已跑 {label} 批次合计调用：{sum(calls)} calls"
+                      "（单批预算 CP2 典型 ≤1040、最坏 ≤3120 三批总）。"]
     lines += ["", "## 2. YCB-Video v3（000050/000055/000049/000057/000051）", ""]
     lines += _table(ycb_rows) if ycb_rows else ["（未运行）"]
     lines += ["", "## 3. HomebrewedDB v3（000001/000003/000004/000007/000008）", ""]
@@ -219,9 +240,14 @@ def main(argv: list[str] | None = None) -> int:
     lines += [
         "", "## 5. F4 判定（YCB 5 组复评，双口径）", "",
     ]
-    ycb_agg = summaries["YCB v3"]
+    ycb_agg = summaries["YCB v4（pose-z 修复）"]
+    gen_label = "v4（pose-z 修复后，F4 重判）"
+    if not ycb_agg.get("available"):
+        ycb_agg = summaries["YCB v3（pose-z 缺陷代际）"]
+        gen_label = "v3（pose-z 缺陷代际；v4 修复代际未跑）"
     if ycb_agg.get("available"):
         lines += [
+            f"- 判定代际：{gen_label}",
             f"- 可执行率（硬 ≥0.85）：{ycb_agg['executable_rate']:.3f} -> "
             f"{'通过' if ycb_agg['executable_rate'] >= 0.85 else '未达'}",
             f"- 场景门禁 C5（硬 ≥3/5，统一谓词）：{ycb_agg['c5_pass']}/5 -> "
@@ -229,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
             f"- 软目标 5/5：{'达成' if ycb_agg['c5_pass'] == 5 else '未达如实'}",
         ]
     else:
-        lines.append("- YCB v3 尚未运行完成。")
+        lines.append("- YCB 尚未运行完成。")
     lines += [
         "", "## 6. 运行口径与机制说明", "",
         "- 表中 `P-Pen%`/`最大穿透 m` 按 checked 对计算（非自由 fixture 对之间按 "
@@ -248,6 +274,10 @@ def main(argv: list[str] | None = None) -> int:
         "平移/盒体收缩 + 支撑优先 + issue ledger），结果写入 `real_summary.json.repair`；"
         "修复判定走 `scene_scan` + 统一 C5 谓词；崩溃恢复路径 "
         "`score_scene_artifacts` 同样先执行治理再评分。",
+        "- 代际说明：v3 为发现并修复 pose-z（优化器位姿 z 固定 0）缺陷前的代际，"
+        "v4 为修复后管线（measured initial z 作为放置偏移，5D 搜索与 D1 基线不变）"
+        "重跑的代际；v3 数字保留为「pose-z 缺陷代际」单列不覆盖，v4 为 F4 重判代际。"
+        "debug 修复差异仅在真实域 initial_pose 路径；RoboCasa D1 回归零差。",
         "- 交互口径：真实桌面场景无关节，`interaction.joints_checked = 0`；表中「交互=是」"
         "仅表示自由体推移测试全部通过（各场景 `free_bodies_pushed` 均通过、无失败），"
         "**非门/抽屉开合测试**。",

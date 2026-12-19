@@ -101,6 +101,14 @@ def score_scene_artifacts(scene: str, run_dir: str | Path,
     free_names = [str(entry["object_id"]) for entry in plan.get("objects") or []
                   if entry.get("free")]
     xml = run_dir / "scene" / "scene.xml"
+    sanitized_meshes: list[dict[str, Any]] = []
+    if xml.exists():
+        try:
+            from p2s.scene.mesh_sanitize import sanitize_invalid_meshes
+
+            sanitized_meshes = sanitize_invalid_meshes(xml)
+        except Exception:
+            sanitized_meshes = []
     repair_ledger: dict[str, Any] | None = _read_json(
         run_dir / "repair_ledger.json")
     if xml.exists() and repair_ledger is None:
@@ -210,6 +218,7 @@ def score_scene_artifacts(scene: str, run_dir: str | Path,
                          if isinstance(repair_ledger.get("repair"), dict) else []),
             "applied_on_recovery": bool(xml.exists() and repair_ledger),
         },
+        "sanitized_meshes": sanitized_meshes,
     }
     if not xml.exists():
         result["error"] = "no scene.xml"
