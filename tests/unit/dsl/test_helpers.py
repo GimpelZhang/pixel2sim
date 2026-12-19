@@ -6,20 +6,22 @@ import math
 
 import pytest
 
-from p2s.dsl.helpers import (HELPER_NAMES, arc_points, center_z,
-                             centered_below, centered_clearance,
+from p2s.dsl.helpers import (HELPER_NAMES, arc_points, bevel_margin,
+                             center_z, centered_below, centered_clearance,
+                             centered_offset, double_bevel_inset,
                              inner_from_wall, inset_dim, inset_panel,
                              offset_value, place_above, ratio_dim,
-                             row_offsets, scaled_dim, stack_top,
-                             standing_cylinder)
+                             row_offsets, row_step_half, scaled_dim,
+                             stack_top, standing_cylinder)
 
 
 def test_helper_names_are_the_accepted_set():
     assert set(HELPER_NAMES) == {
-        "arc_points", "center_z", "centered_below", "centered_clearance",
+        "arc_points", "bevel_margin", "center_z", "centered_below",
+        "centered_clearance", "centered_offset", "double_bevel_inset",
         "inner_from_wall", "inset_dim", "inset_panel", "offset_value",
-        "place_above", "ratio_dim", "row_offsets", "scaled_dim",
-        "stack_top", "standing_cylinder"}
+        "place_above", "ratio_dim", "row_offsets", "row_step_half",
+        "scaled_dim", "stack_top", "standing_cylinder"}
 
 
 def test_derived_dimension_helpers():
@@ -37,6 +39,14 @@ def test_derived_dimension_helpers():
     assert inset_panel(0.52, 0.04) == pytest.approx(0.48)
     assert offset_value(0.3, 0.012) == pytest.approx(0.312)
     assert centered_clearance(0.4, 2.0, 0.01) == pytest.approx(0.19)
+
+
+def test_structural_semantic_helpers_phase7():
+    assert bevel_margin(1.2, 0.05) == pytest.approx(1.15)
+    assert row_step_half(0.1, 0.4) == pytest.approx(0.3)
+    assert row_step_half(0.1, 0.4, divisor=4.0) == pytest.approx(0.2)
+    assert centered_offset(1.2, 2.0, 0.02) == pytest.approx(0.62)
+    assert double_bevel_inset(1.0, 2.0, 0.1, 0.015) == pytest.approx(0.785)
 
 
 def test_standing_cylinder_kwargs_fit_cylinder_api():

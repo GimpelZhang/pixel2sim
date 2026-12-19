@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
-"""Verify the five delivered scene.xml files against the C5 evidence table.
+"""Re-verify the five delivered scene.xml files against the C5 evidence table.
 
 Loads each combined scene, counts bodies/joints/free objects, and re-runs the
 P-Pen scan directly on that file (no re-export) so the numbers are tied to the
 delivered artifact rather than an intermediate run directory.
+
+Phase 7 P1: parameterised (``--runs`` / ``--out``); outputs default under a
+Phase 7 root and sealed Phase 3-6 roots are refused unless
+``--allow-legacy-write`` is given explicitly.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 
 RUNS = [
     "/mnt/E/pixel2sim/runs_p3/p8_scene_relax/robocasa_layout02_style01",
@@ -19,16 +27,25 @@ RUNS = [
     "/mnt/E/pixel2sim/runs_p3/p8_scenes_relax79/robocasa_layout07_style07",
     "/mnt/E/pixel2sim/runs_p3/p8_scenes_relax79/robocasa_layout09_style09",
 ]
+DEFAULT_OUT = "/mnt/E/pixel2sim/runs_p7/p1/c5_verify.json"
 
 
 def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runs", default=",".join(RUNS))
+    parser.add_argument("--out", default=DEFAULT_OUT)
+    parser.add_argument("--allow-legacy-write", action="store_true")
+    args = parser.parse_args(argv)
     import mujoco
 
+    from p2s.io.legacy_guard import write_json
+    from p2s.metrics.c5 import c5_details
     from p2s.scene.assembly import _fixture_exemptions, _load_free_objects
     from p2s.scene.scan import scene_scan
 
+    run_dirs = [item.strip() for item in args.runs.split(",") if item.strip()]
     out = {}
-    for run_dir in RUNS:
+    for run_dir in run_dirs:
         run = Path(run_dir)
         xml = run / "scene" / "scene.xml"
         model = mujoco.MjModel.from_xml_path(str(xml))
@@ -75,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
                 scan.get(k) == recorded.get(k) for k in
                 ("total_pairs", "exempt_pairs", "checked_pairs",
                  "penetrating_pairs", "ppen_percent", "max_penetration_m")),
+            "c5": c5_details(scan, interaction),
             "interaction_report": (str(interaction_path)
                                    if interaction is not None else None),
             "interaction": ({
@@ -88,9 +106,8 @@ def main(argv: list[str] | None = None) -> int:
         }
         print(json.dumps({run.name: out[run_dir]}, ensure_ascii=False),
               flush=True)
-    Path("/mnt/E/pixel2sim/runs_p3/c5_verify.json").write_text(
-        json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print("WROTE /mnt/E/pixel2sim/runs_p3/c5_verify.json")
+    write_json(Path(args.out), out, allow_legacy=args.allow_legacy_write)
+    print(f"WROTE {args.out}")
     return 0
 
 

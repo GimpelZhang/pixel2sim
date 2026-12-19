@@ -114,3 +114,22 @@ def test_cap_measured_box_reads_fixture_priors_authority():
     # bottom face preserved against the floor
     assert center[2] - 0.5 * capped[2] == pytest.approx(0.0, abs=1e-6)
     assert not hasattr(__import__("p2s.scene.hybrid", fromlist=["x"]), "SIZE_CAPS")
+
+
+def test_split_runs_resolves_fine_valley_between_cabinets():
+    # Two occupied blocks separated by a support valley (5 fine bins).
+    profile = [40] * 8 + [1] * 5 + [40] * 8
+    run = {"axis": 0, "sign": -1, "coord": 0.0, "t0": 0.0, "t1": 1.0,
+           "z0": 0.05, "z1": 0.89, "band": "base", "n": 801,
+           "profile": profile, "pz95": [0.85] * len(profile),
+           "pz05": [0.05] * len(profile)}
+    split = _split_runs([run])
+    assert len(split) == 2
+    assert split[0]["t1"] < split[1]["t0"]
+    assert split[0]["n"] > 0 and split[1]["n"] > 0
+
+
+def test_tile_width_prior_is_one_metre():
+    from p2s.measurement.scene_fixtures import TILE_WIDTH_M
+
+    assert TILE_WIDTH_M == pytest.approx(1.0)

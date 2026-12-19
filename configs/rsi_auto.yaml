@@ -9,7 +9,7 @@ corpus_roots:
 generation:
   min_objects: 3          # pattern must recur in at least this many programs
   min_occurrences: 3
-  max_candidates: 5
+  max_candidates: 12
   # Templates the clusterer may turn into pure helper drafts.  Each entry is a
   # structural AST pattern -> helper name/signature/implementation.
   templates:
@@ -100,6 +100,63 @@ generation:
             """Shrink a dimension by a scaled margin."""
             return dim - coeff * margin
       rationale: "dim - coeff * margin (double-sided inset)"
+    # ---- Phase 7 P8: structural semantic templates (arc / row / bevel /
+    # rotational array + structural variants).  Strictly de-duplicated against
+    # the 9 templates above and the 14 helpers.py functions.
+    - name: bevel_margin
+      signature: "bevel_margin(dim, margin)"
+      params: [dim, margin]
+      pattern: "Sub(V, K)"
+      implementation: |
+        def bevel_margin(dim, margin):
+            """Dimension reduced by a constant bevel/edge margin (倒角余量)."""
+            return dim - margin
+      rationale: "倒角：dim - margin（倒边余量/结构内缩；与 inset_panel 的 V-V 不同）"
+    - name: row_step_half
+      signature: "row_step_half(base, extent, divisor=2.0)"
+      params: [base, extent, divisor]
+      pattern: "Add(V, Div(V, K))"
+      implementation: |
+        def row_step_half(base, extent, divisor=2.0):
+            """Row/stack offset: base plus a fraction of an extent (成排半距)."""
+            return base + extent / divisor
+      rationale: "成排/叠放：base + extent / divisor（行节距起点；与 half_plus_offset 参数顺序/结构不同）"
+    - name: centered_offset
+      signature: "centered_offset(dim, divisor, offset)"
+      params: [dim, divisor, offset]
+      pattern: "Add(Div(V, K), K)"
+      implementation: |
+        def centered_offset(dim, divisor, offset):
+            """Half-dimension plus a constant offset (居中偏移结构变体)."""
+            return dim / divisor + offset
+      rationale: "居中偏移变体：dim / divisor + offset（与 centered_clearance 的减号、inset_panel 的 V-V 均不同）"
+    - name: double_bevel_inset
+      signature: "double_bevel_inset(dim, coeff, extent, margin)"
+      params: [dim, coeff, extent, margin]
+      pattern: "Sub(Sub(V, Mult(K, V)), K)"
+      implementation: |
+        def double_bevel_inset(dim, coeff, extent, margin):
+            """Double-sided inset: dim - coeff*extent - margin (倒角双壁内缩)."""
+            return dim - coeff * extent - margin
+      rationale: "倒角变体：双壁内缩 dim - k*extent - margin（与 inset_by_coeff 单层内缩不同）"
+    - name: arc_span_step
+      signature: "arc_span_step(span_start, span_end, segments)"
+      params: [span_start, span_end, segments]
+      pattern: "Div(Sub(V, V), K)"
+      implementation: |
+        def arc_span_step(span_start, span_end, segments):
+            """Angular/anchor step of an arc span divided into segments (圆弧分段)."""
+            return (span_end - span_start) / segments
+      rationale: "圆弧：圆弧跨度按段数均分 (end - start) / segments"
+    - name: rotational_array_pitch
+      signature: "rotational_array_pitch(index, spacing)"
+      params: [index, spacing]
+      pattern: "Mult(V, V)"
+      implementation: |
+        def rotational_array_pitch(index, spacing):
+            """Index-scaled angular/radial pitch of a rotational array (旋转阵列节距)."""
+            return index * spacing
+      rationale: "旋转阵列：index * spacing（方位/径向节距）"
 
 gate:
   tolerance: 1.0e-6

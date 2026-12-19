@@ -318,19 +318,26 @@ def generate(config: dict[str, Any], out_dir: Path) -> dict[str, Any]:
             real_cases.append({"arguments": item["arguments"],
                                "object_id": item["object_id"],
                                "source": item["source"]})
-        synthetic_cases = [
-            {"name": "positive", "arguments": [0.5, 0.12, 2.0] if len(real_cases[0]["arguments"]) >= 3 else [0.3, 0.7]},
-        ]
-        if len(real_cases[0]["arguments"]) >= 3:
-            synthetic_cases += [
-                {"name": "negative_top", "arguments": [-0.2, 0.1, 2.0]},
-                {"name": "divisor_four", "arguments": [1.0, 0.25, 4.0]},
-            ]
+        n_args = len(real_cases[0]["arguments"])
+        presets = {
+            2: ([0.5, 0.12], [-0.2, 0.1], [12.25, -4.75]),
+            3: ([0.5, 0.12, 2.0], [-0.2, 0.1, 2.0], [1.0, 0.25, 4.0]),
+            4: ([0.5, 0.12, 0.3, 0.04], [-0.2, 0.1, 0.25, 0.03],
+                [12.25, -4.75, 0.5, 0.1]),
+        }
+        if n_args in presets:
+            positive, negative, scaled = presets[n_args]
         else:
-            synthetic_cases += [
-                {"name": "negative", "arguments": [-1.5, 0.5]},
-                {"name": "scaled", "arguments": [12.25, -4.75]},
-            ]
+            positive = [0.5] + [0.05 * ((i % 3) + 1) for i in range(1, n_args)]
+            negative = [-0.2] + [0.03 * ((i % 3) + 1)
+                                 for i in range(1, n_args)]
+            scaled = [12.25] + [(-4.75 if i == 1 else 0.2 * i)
+                                for i in range(1, n_args)]
+        synthetic_cases = [
+            {"name": "positive", "arguments": list(positive)},
+            {"name": "negative", "arguments": list(negative)},
+            {"name": "scaled", "arguments": list(scaled)},
+        ]
         implementation = (template.get("implementation") or "").strip() + "\n"
         candidate = {
             "schema_version": 1,

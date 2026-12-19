@@ -1,0 +1,60 @@
+# Phase 7 P2: real-domain absolute scale anchor contract (CP0② approved).
+#
+# Engineering column: align MoGe relative depth to the metric BOP sensor depth
+# (PrimeSense / YCB depth) via a robust median ratio with iterative trimming.
+# Fallback when no sensor depth exists: table-plane RANSAC + fixture priors
+# (40 categories in configs/fixture_priors.yaml).  Paper-faithful column:
+# pure MoGe cross-view alignment (relative scales only), reported as scale
+# dispersion (IQR / median); never compared directly with the engineering
+# column.  Sensor depth is used for engineering alignment and scoring only and
+# never mixed into the paper-faithful column.
+
+schema_version: 1
+
+inputs:
+  sensor_depth_channel: sensor_depth          # <scene>/sensor_depth/<view>.npy (metres)
+  sensor_depth_meta: sensor_depth_meta.json   # sensor_depth=true, depth_scale, unit=m
+  moge_depth_channel: depth                   # <scene>/depth/<view>.npy (unchanged)
+  moge_depth_meta: depth_meta.json
+  required_meta_fields: [sensor_depth, depth_scale, unit, source]
+  unit: m
+  bop_depth_to_metres: "raw_png * depth_scale * 0.001"
+
+anchor:
+  primary: sensor_depth_alignment
+  fallback: table_plane_plus_fixture_priors
+  robust_fit:
+    method: median_ratio_iterative_trimming
+    iterations: 5
+    mad_multiplier: 3.0
+    min_valid_pixels: 200
+    scale_bounds: [0.05, 20.0]
+  held_out:
+    scheme: leave_one_view_out
+    min_fit_views: 3
+    s_ref_definition: "median(sensor_depth / moge_depth) on the held-out frame"
+    s_est_definition: "median of per-view robust ratios fitted on the training views"
+  fallback:
+    plane_ransac:
+      iterations: 200
+      inlier_threshold_rel: 0.008
+      min_inlier_fraction: 0.10
+    foreground:
+      margin_rel: 0.02
+      min_area_px: 250
+      max_extent_rel: 0.60
+    priors_source: configs/fixture_priors.yaml
+    prior_pose_filter: tabletop
+    scale_estimator: geometric_midpoint_of_feasible_interval
+  thresholds:
+    hard_rel_error: 0.05        # F2 hard gate (scene median over YCB 5)
+    soft_rel_error: 0.02        # F2 soft target
+    fallback_pass_rel_error: 0.10  # fallback pass line on >=1 no-sensor scene
+  paper_faithful:
+    method: pure_moge_cross_view_alignment
+    dispersion_metric: iqr_over_median
+
+integration:
+  desktop_measure: src/p2s/measurement/desktop_measure.py
+  real_runner_depth_entry: src/p2s/agents/real_runner.py
+  scene_coordinator_prepare: src/p2s/agents/scene_coordinator.py

@@ -1,0 +1,25 @@
+# Phase 7 P3: scene-level penetration / overlap governance parameters.
+schema_version: 1
+
+trust_interval:
+  # |delta| <= max(relative * |v|, floor_m), capped at half_size_cap * half size
+  relative: 0.25
+  floor_m: 0.025
+  half_size_cap_fraction: 0.5
+
+penetration:
+  margin_m: 0.004
+  max_iterations: 24
+  # tolerance comes from configs/scene_gates.yaml (penetration_tol_m=0.002)
+
+duplicates:
+  center_merge_m: 0.05
+  min_evidence_points: 30
+  peak_separation_m: 0.08
+  merge_aabb_iou: 0.50
+  max_peaks: 4
+
+repair:
+  protect_support: true      # support/wall/table-top contact wins over freeing a pair
+  allow_size_shrink: true    # box-primitive objects may shrink along the separation axis
+  unmeasured_action: rename  # unresolved objects go to the issue ledger and leave the scene

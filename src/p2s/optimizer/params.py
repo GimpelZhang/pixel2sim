@@ -3,12 +3,25 @@
 from __future__ import annotations
 
 import math
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 import torch
 
 from p2s.dsl.twin.scene import TwinProgram, TwinScene
+
+# Phase 7 P5 fix: the optimizer searches 5D pose (rpy 3 + lateral x/y 2) so the
+# verified D1 baseline stays bit-identical.  The world placement height/depth
+# z is an external offset from the measured box centre (initial_pose.xyz[2]);
+# scene construction and pose outputs read it from this context variable.
+POSE_Z_OFFSET: ContextVar[float] = ContextVar("p2s_pose_z_offset", default=0.0)
+
+
+def _resolve_z_offset(z_offset: float | None) -> float:
+    if z_offset is None:
+        return float(POSE_Z_OFFSET.get())
+    return float(z_offset)
 
 
 @dataclass
@@ -55,25 +68,39 @@ POSE_ROT = math.radians(20.0)
 POSE_TRANS = 0.2
 
 
-def pose_from_unit(u: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """u: (..., 5) in [0,1] -> (xyz (3,), rpy (3,))."""
+def pose_from_unit(u: torch.Tensor, *, z_offset: float | None = None
+                   ) -> tuple[torch.Tensor, torch.Tensor]:
+    """u: (..., 5) in [0,1] -> (xyz (3,), rpy (3,)).
+
+    The lateral x/y are the searched 2D translation; z is the external
+    placement offset (measured box centre z), not a search variable.
+    """
     rpy = (u[..., 0:3] * 2.0 - 1.0) * POSE_ROT
+    z = torch.full_like(u[..., 3], _resolve_z_offset(z_offset))
     xyz = torch.stack([(u[..., 3] * 2.0 - 1.0) * POSE_TRANS,
                        (u[..., 4] * 2.0 - 1.0) * POSE_TRANS,
-                       torch.zeros_like(u[..., 3])], dim=-1)
+                       z], dim=-1)
     return xyz, rpy
 
 
-def pose_from_raw(raw: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+def pose_from_raw(raw: torch.Tensor, *, z_offset: float | None = None
+                  ) -> tuple[torch.Tensor, torch.Tensor]:
     rpy = torch.tanh(raw[..., 0:3]) * POSE_ROT
+    z = torch.full_like(raw[..., 3], _resolve_z_offset(z_offset))
     xyz = torch.stack([torch.tanh(raw[..., 3]) * POSE_TRANS,
                        torch.tanh(raw[..., 4]) * POSE_TRANS,
-                       torch.zeros_like(raw[..., 3])], dim=-1)
+                       z], dim=-1)
     return xyz, rpy
 
 
-def pose_to_unit(rpy: Sequence[float], xyz: Sequence[float]) -> torch.Tensor:
-    """Inverse of `pose_from_unit` for an initial measured pose."""
+def pose_to_unit(rpy: Sequence[float], xyz: Sequence[float],
+                 *, z_offset: float | None = None) -> torch.Tensor:
+    """Inverse of `pose_from_unit` for an initial measured pose.
+
+    The measured z is carried as the external placement offset (default: the
+    active ``POSE_Z_OFFSET`` context); only rpy and lateral x/y map into the
+    5D unit vector.
+    """
     r = torch.tensor([float(v) / POSE_ROT for v in rpy], dtype=torch.float32)
     t = torch.tensor([float(xyz[0]) / POSE_TRANS, float(xyz[1]) / POSE_TRANS],
                      dtype=torch.float32)
@@ -82,9 +109,20 @@ def pose_to_unit(rpy: Sequence[float], xyz: Sequence[float]) -> torch.Tensor:
     return u.clamp(0.0, 1.0)
 
 
-def pose_in_bounds(rpy, xyz) -> bool:
+def pose_in_bounds(rpy, xyz, *, z_offset: float | None = None) -> bool:
+    """Three-dimensional pose bounds check (rpy + xyz relative to z offset)."""
+    xyz_t = torch.as_tensor(xyz, dtype=torch.float32).flatten()
+    if xyz_t.numel() == 3:
+        z_resolved = _resolve_z_offset(z_offset)
+        z_delta = float(torch.as_tensor(
+            xyz_t[2] - z_resolved).abs())
+        lateral_ok = (float(xyz_t[0].abs()) <= POSE_TRANS + 1e-9
+                      and float(xyz_t[1].abs()) <= POSE_TRANS + 1e-9)
+        xyz_ok = lateral_ok and z_delta <= POSE_TRANS + 1e-9
+    else:
+        xyz_ok = float(xyz_t.abs().max()) <= POSE_TRANS + 1e-9
     return (float(torch.as_tensor(rpy).abs().max()) <= POSE_ROT + 1e-9
-            and float(torch.as_tensor(xyz).abs().max()) <= POSE_TRANS + 1e-9)
+            and bool(xyz_ok))
 
 
 # --- mesh stretch ----------------------------------------------------------

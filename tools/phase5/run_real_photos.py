@@ -148,6 +148,15 @@ def run_scene(scene: str, run_root: Path) -> dict[str, Any]:
     for entry in plan.get("objects") or []:
         if entry.get("free"):
             free_objects.add(str(entry.get("object_id")))
+    # Phase 7 P3: scene-level duplicate / penetration governance before scoring.
+    repair_result: dict[str, Any] = {}
+    try:
+        from p2s.scene.penetration_repair import (load_config as _repair_config,
+                                                  repair_scene as _repair_scene)
+        repair_result = _repair_scene(run_dir, _repair_config(), apply=True,
+                                      free_objects=free_objects)
+    except Exception as exc:
+        repair_result = {"error": f"{type(exc).__name__}: {exc}"}
     interaction_mod = _interaction_module()
     interaction = (interaction_mod.run(xml, free_objects=free_objects,
                                        anchored=False)
@@ -155,6 +164,12 @@ def run_scene(scene: str, run_root: Path) -> dict[str, Any]:
                                          "failures": ["no scene.xml"]})
     _write_json(run_dir / "scene" / "interaction_report.json", interaction)
     report = summary.get("scene_report") or {}
+    scene_report_path = run_dir / "scene" / "scene_report.json"
+    if repair_result and not repair_result.get("error") and scene_report_path.exists():
+        try:
+            report = json.loads(scene_report_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
     scan = report.get("scan") or {}
     planned = [str(entry.get("object_id")) for entry in plan.get("objects") or []]
     exported = []
@@ -169,10 +184,9 @@ def run_scene(scene: str, run_root: Path) -> dict[str, Any]:
     ppen = scan.get("ppen_percent")
     max_pen = scan.get("max_penetration_m")
     checked = scan.get("checked_pairs")
-    c5_ok = bool(
-        ppen is not None and float(ppen) < 3.0
-        and max_pen is not None and float(max_pen) <= 0.05
-        and (checked or 0) > 0 and bool(interaction.get("ok")))
+    from p2s.metrics.c5 import c5_from_scan
+
+    c5_ok = c5_from_scan(scan, interaction)
     return {
         "scene_id": scene,
         "run_dir": str(run_dir),
@@ -203,6 +217,13 @@ def run_scene(scene: str, run_root: Path) -> dict[str, Any]:
         "time": summary.get("time"),
         "budget_stops": summary.get("budget_stops") or [],
         "recovered_from_scene_xml": False,
+        "repair": {
+            "error": repair_result.get("error") if isinstance(repair_result, dict) else None,
+            "duplicate_actions": len(((repair_result or {}).get("duplicates") or {}).get("actions") or []),
+            "penetration_adjustments": len(((repair_result or {}).get("repair") or {}).get("adjustments") or []),
+            "issues": (((repair_result or {}).get("duplicates") or {}).get("issues") or []) + (((repair_result or {}).get("repair") or {}).get("issues") or []),
+            "untrusted_objects": ((repair_result or {}).get("repair") or {}).get("untrusted_objects") or [],
+        },
     }
 
 

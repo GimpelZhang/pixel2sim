@@ -37,12 +37,16 @@ VIEW_ORDER = ["front", "isometric", "side", "top_front_30"]
 
 
 def _write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-                    encoding="utf-8")
+    import sys as _sys
+
+    _sys.path.insert(0, str(ROOT / "src"))
+    from p2s.io.legacy_guard import write_json
+
+    write_json(path, payload)
 
 
-def _five_state_completeness() -> dict[str, Any]:
+def _five_state_completeness(gt_run: Path | None = None) -> dict[str, Any]:
+    gt_run = Path(gt_run) if gt_run is not None else GT_RUN
     rows = [json.loads(line) for line in
             (TESTSET / "selection.jsonl").read_text(encoding="utf-8").splitlines()
             if line.strip()]
@@ -77,7 +81,7 @@ def _five_state_completeness() -> dict[str, Any]:
             articulation = {}
     exceptions = []
     for object_id in complete:
-        fit_path = GT_RUN / "objects" / object_id / "fit.json"
+        fit_path = gt_run / "objects" / object_id / "fit.json"
         admitted = None
         if fit_path.exists():
             try:
@@ -153,10 +157,13 @@ def _fmt(value: Any, digits: int = 4) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", default=str(DATA_ROOT / "runs_p5" / "metrics"
+    parser.add_argument("--out", default=str(DATA_ROOT / "runs_p7" / "p1"
                                              / "metrics_v2.json"))
-    parser.add_argument("--doc", default=str(ROOT / "docs" / "phase5"
-                                             / "metrics_table_v2.md"))
+    parser.add_argument("--doc", default=str(ROOT / "docs" / "phase7"
+                                             / "metrics_v2_eval.md"))
+    parser.add_argument("--gt-run", default=str(GT_RUN))
+    parser.add_argument("--perceived-run", default=str(PERCEIVED_RUN))
+    parser.add_argument("--allow-legacy-write", action="store_true")
     parser.add_argument("--phase4-metrics", default=str(PHASE4_METRICS))
     parser.add_argument("--phase4-articulation", default=str(PHASE4_ARTIC))
     parser.add_argument("--aor", default=str(DATA_ROOT / "runs_p5" / "metrics"
@@ -189,9 +196,17 @@ def main(argv: list[str] | None = None) -> int:
         for mode in ("gt", "perceived"):
             entry = record.get(mode) or {}
             entry["uni3d_similarity"] = (entry.get("similarity") or {}).get("mean")
-    gt_completeness = _five_state_completeness()
+    gt_run = Path(args.gt_run)
+    perceived_run = Path(args.perceived_run)
+    gt_completeness = _five_state_completeness(gt_run)
     payload = {
         "schema_version": 2,
+        "inputs": {
+            "gt_run": str(gt_run),
+            "perceived_run": str(perceived_run),
+            "phase4_metrics": str(args.phase4_metrics),
+            "aor": str(args.aor),
+        },
         "encoders": {
             "dinov3": encoder_notes("dinov3"),
             "siglip2": siglip_status,
@@ -280,7 +295,12 @@ def _write_doc(path: Path, payload: dict[str, Any]) -> None:
               "`configs/metrics.yaml`（`frozen: true` 以 v2 口径为准）。",
               "- 旧 AOR 列（PCA 主轴旋转误差，弧度）与 v2 AOR（兄弟框 IoU，无量纲）不可比。"]
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    import sys as _sys
+
+    _sys.path.insert(0, str(ROOT / "src"))
+    from p2s.io.legacy_guard import write_text
+
+    write_text(path, "\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":

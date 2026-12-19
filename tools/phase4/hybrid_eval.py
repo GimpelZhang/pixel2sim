@@ -242,10 +242,11 @@ def _write_doc(path: Path, payload: dict[str, Any]) -> None:
         checked = hybrid.get("checked_pairs")
         max_pen = hybrid.get("max_penetration_m")
         interaction_ok = bool(hybrid.get("interaction_ok"))
-        c5_ok = (ppen is not None and float(ppen) < 3.0
-                 and checked is not None and int(checked) > 0
-                 and max_pen is not None and float(max_pen) >= -0.05
-                 and interaction_ok)
+        from p2s.metrics.c5 import c5_passed
+
+        c5_ok = c5_passed(
+            ppen_percent=ppen, checked_pairs=checked,
+            max_penetration_m=max_pen, interaction_ok=interaction_ok)
         dino_b = baseline.get("dino_similarity")
         dino_h = hybrid.get("dino_similarity")
         d6_ok = (dino_b is None or dino_h is None
@@ -429,7 +430,7 @@ def replay_all(plan_root: Path, out_root: Path, run_id: str,
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--single", default=None, help="run one scene")
-    parser.add_argument("--out", default=str(DATA_ROOT / "runs_p4" / "hybrid"))
+    parser.add_argument("--out", default=None)
     parser.add_argument("--run-id", default=None)
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--scenes", default=None, help="comma-separated subset")
@@ -445,12 +446,25 @@ def main(argv: list[str] | None = None) -> int:
                         help="Phase 6 P1 deterministic box-proxy replay (no models)")
     parser.add_argument("--plan-root", default=str(DATA_ROOT / "scenes_p3"))
     parser.add_argument("--priors", default=None)
+    parser.add_argument("--allow-legacy-write", action="store_true",
+                        help="explicitly allow writing under sealed legacy roots")
     args = parser.parse_args(argv)
     if args.replay:
+        import sys as _sys
+        _sys.path.insert(0, str(ROOT / "src"))
+        from p2s.io.legacy_guard import assert_writable
+
+        if args.out is None:
+            args.out = str(DATA_ROOT / "runs_p7" / "p1" / "replay")
+        out_root = assert_writable(Path(args.out),
+                                   allow_legacy=args.allow_legacy_write)
+        run_id = args.run_id or f"{args.replay}_replay"
         scenes = (args.scenes.split(",") if args.scenes else None)
-        replay_all(Path(args.plan_root), Path(args.out), args.run_id,
+        replay_all(Path(args.plan_root), out_root, run_id,
                    args.replay, scenes, priors_path=args.priors)
         return 0
+    if args.out is None:
+        args.out = str(DATA_ROOT / "runs_p4" / "hybrid")
     if args.single:
         return run_single(args.single, Path(args.out), args.planner,
                           args.plan_source)

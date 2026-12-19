@@ -101,6 +101,32 @@ def score_scene_artifacts(scene: str, run_dir: str | Path,
     free_names = [str(entry["object_id"]) for entry in plan.get("objects") or []
                   if entry.get("free")]
     xml = run_dir / "scene" / "scene.xml"
+    sanitized_meshes: list[dict[str, Any]] = []
+    if xml.exists():
+        try:
+            from p2s.scene.mesh_sanitize import sanitize_invalid_meshes
+
+            sanitized_meshes = sanitize_invalid_meshes(xml)
+        except Exception:
+            sanitized_meshes = []
+    repair_ledger: dict[str, Any] | None = _read_json(
+        run_dir / "repair_ledger.json")
+    if xml.exists() and repair_ledger is None:
+        # Phase 7 P3: the worker may crash natively before running the scene
+        # governance; apply the deterministic repair on the recovered XML so
+        # every scored scene goes through the same dedupe / penetration stage.
+        try:
+            from p2s.scene.penetration_repair import (load_config as _repair_cfg,
+                                                      repair_scene as _repair)
+
+            _repair(run_dir, _repair_cfg(), apply=True,
+                    free_objects=set(free_names))
+        except Exception as exc:
+            repair_ledger = {"error": f"{type(exc).__name__}: {exc}"}
+        else:
+            repair_ledger = _read_json(run_dir / "repair_ledger.json")
+    if repair_ledger is None:
+        repair_ledger = {}
     exported = []
     for object_id in planned:
         object_dir = run_dir / "objects" / object_id
@@ -142,10 +168,9 @@ def score_scene_artifacts(scene: str, run_dir: str | Path,
     ppen = scan.get("ppen_percent")
     max_pen = scan.get("max_penetration_m")
     checked = scan.get("checked_pairs")
-    c5_ok = bool(
-        ppen is not None and float(ppen) < 3.0
-        and max_pen is not None and float(max_pen) <= 0.05
-        and (checked or 0) > 0 and bool(interaction.get("ok")))
+    from p2s.metrics.c5 import c5_from_scan
+
+    c5_ok = c5_from_scan(scan, interaction)
     receipts = receipt_counts(run_dir)
     result = {
         "scene_id": scene,
@@ -180,6 +205,20 @@ def score_scene_artifacts(scene: str, run_dir: str | Path,
         "recovered_from_scene_xml": bool(recovered),
         "child_returncode": child_returncode,
         "recovery_reason": recovery_reason or child_note,
+        "repair": {
+            "error": repair_ledger.get("error"),
+            "duplicate_actions": len((repair_ledger.get("duplicates") or {}).get("actions") or []),
+            "penetration_adjustments": len((repair_ledger.get("repair") or {}).get(
+                "adjustments") or []) if isinstance(repair_ledger.get("repair"), dict) else 0,
+            "untrusted_objects": ((repair_ledger.get("repair") or {}).get(
+                "untrusted_objects") or []) if isinstance(repair_ledger.get("repair"), dict) else [],
+            "issues": (((repair_ledger.get("duplicates") or {}).get("issues") or [])
+                       if isinstance(repair_ledger.get("duplicates"), dict) else [])
+                      + (((repair_ledger.get("repair") or {}).get("issues") or [])
+                         if isinstance(repair_ledger.get("repair"), dict) else []),
+            "applied_on_recovery": bool(xml.exists() and repair_ledger),
+        },
+        "sanitized_meshes": sanitized_meshes,
     }
     if not xml.exists():
         result["error"] = "no scene.xml"
@@ -198,6 +237,19 @@ def describe_returncode(returncode: int | None) -> str:
             name = f"signal {sig}"
         return f"killed by {name} ({sig})"
     return f"exit {returncode}"
+
+
+def scene_depth_entry(scene_input: str | Path, cameras=None, depths=None
+                      ) -> dict[str, Any]:
+    """Phase 7 P2: real-domain depth entry with the absolute scale anchor.
+
+    Sensor-depth alignment is preferred (robust median ratio to the metric
+    BOP sensor depth); without sensor depth the table-plane + fixture-prior
+    fallback is applied.  Returns ``{"depths": ..., "method": ..., ...}``.
+    """
+    from p2s.perception.scale_anchor import anchored_depth_maps
+
+    return anchored_depth_maps(scene_input, cameras=cameras, depths=depths)
 
 
 def run_scene_with_recovery(scene: str, run_dir: str | Path,

@@ -1,0 +1,58 @@
+# Phase 7 P7: det FD double-basin sensitivity guard (F6).
+#
+# The D1 comparison contract is untouchable: ok definition, 1e-4 tolerance
+# and the compared object set stay exactly as defined in tests/regression/
+# compare.py.  This guard is diagnostic only: it probes double-basin
+# sensitivity (repeated det runs + multi-eps FD), writes parameter/Framed
+# differences to disk and records a diagnostic entry; it never skips an
+# object and never changes the comparison result.  Any "exemption" list is
+# informational only and cannot substitute for zero-diff or an active guard.
+schema_version: 1
+
+sensitive_objects:
+  # Originally listed from the Phase 6/P1 single-point flip history; after the
+  # P7 all-20-object probe, the 15 objects whose multi-eps FD / fd_adaptive
+  # experiment crossed the diagnostic tolerance are added (tire_inflator
+  # itself was invariant across eps/adaptive in that probe but stays listed as
+  # the historical single-point flip object).  Diagnostic only.
+  - ind_portable_tire_inflator-5359af4b95--00003
+  - aud_adjustable_loudspeaker-ddf8e3b3c2--00008
+  - bath_adjustable_grooming_mirror-4fa48b8a51--00005
+  - carry_bolt_snap_connector-f9487411cf--00001
+  - ce_adjustable_all_in_one_computer-b57530c9ae--00003
+  - fur_adjustable_bed_base-8a8f280a44--00002
+  - garden_folding_snow_shovel-0ebcd3c3a3--00001
+  - hh_adjustable_cleaning_squeegee-03647922a7--00002
+  - kit_adjustable_charcoal_grill-e5de7fa67d--00003
+  - med_electric_breast_pump-c4f869c539--00004
+  - lv_motorcycle_luggage_case-fac0d69df0--00001
+  - oe_adhesive_transfer_applicator-34161dfae0--00002
+  - opt_adjustable_digital_projector-de3d4b9cb7--00002
+  - retail_capsule_vending_machine-bced84ce86--00001
+  - safety_compact_security_safe-05e3dffd1c--00002
+  - spr_abdominal_rollout_wheel-b89f15b555--00002
+
+probe:
+  repeats: 4
+  fd_eps_values: [1.0e-3, 2.0e-3, 5.0e-3]
+  adaptive_control: true       # experiment only; default config keeps fd_adaptive off
+  seed: 0
+  max_seconds: 30.0
+  config: configs/optimizer.det.yaml
+
+diagnostics:
+  output_root: /mnt/E/pixel2sim/runs_p7/p7/det_guard
+  save_per_run: true
+  record_fields: [object_id, repeats, frameds, admitted, parameters,
+                  basin_detected, eps_table, adaptive_table,
+                  comparison_untouched, diagnostics_path]
+
+rules:
+  # Diagnostic thresholds only (identical to the D1 comparison tolerance).
+  framed_delta_tolerance: 1.0e-4
+  param_fraction_tolerance: 1.0e-4
+  admission_flip_detected: true
+  comparison_untouched: true
+  comparison_definition: tests/regression/compare.py (unchanged)
+  comparison_tolerance: 1.0e-4
+  exempt_list_is_diagnostic_only: true

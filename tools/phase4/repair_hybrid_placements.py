@@ -268,8 +268,9 @@ def repair_scene(scene_dir: Path) -> dict:
     checked = int(scan.get("checked_pairs") or 0)
     max_pen = float(scan.get("max_penetration_m") or 0.0)
     ppen = float(scan.get("ppen_percent") or 0.0)
-    c5_ok = bool(ppen < 3.0 and checked > 0 and max_pen >= -0.05
-                 and interaction.get("ok"))
+    from p2s.metrics.c5 import c5_from_scan
+
+    c5_ok = bool(c5_from_scan(scan, interaction))
     # Keep the coordinator summary consistent with the repaired scene so a
     # reader never sees the pre-repair scan numbers.
     coord_path = scene_dir / "summary.json"
