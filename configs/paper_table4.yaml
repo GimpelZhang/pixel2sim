@@ -1,0 +1,50 @@
+# Paper reference values (arXiv:2610.27690 v2 Table 4 + Table E.5; v1 Table 5).
+# Extracted from the local v2 PDF (SHA-256 26629304...) and v1 PDF
+# (SHA-256 22eb490c...) — see docs/phase8/provenance.md.
+source:
+  v2: "arXiv:2610.27690v2 Table 4 (RoboCasa365 scenes 02-10) + Table E.5 (ablation contributions)"
+  v1: "arXiv:2610.27690v1 Table 5 (old known-camera protocol; absolute values not comparable)"
+
+table4_v2:
+  columns: [obj_at_25, pair_at_10cm, ocd_cm, dinov3, complete, layout, function, closed_percent]
+  rows:
+    direct_gpt:            {obj_at_25: 0.118, pair_at_10cm: 0.007, ocd_cm: 109.1, dinov3: 0.662, complete: 3.37, layout: 3.30, function: 3.56, closed_percent: 98.3}
+    viga:                  {obj_at_25: 0.288, pair_at_10cm: 0.018, ocd_cm: 42.5,  dinov3: 0.785, complete: 4.48, layout: 4.81, function: 4.59, closed_percent: 91.5}
+    codex:                 {obj_at_25: 0.270, pair_at_10cm: 0.012, ocd_cm: 50.6,  dinov3: 0.743, complete: 4.15, layout: 4.04, function: 4.19, closed_percent: 82.5}
+    codex_blendermcp:      {obj_at_25: 0.197, pair_at_10cm: 0.005, ocd_cm: 56.9,  dinov3: 0.761, complete: 4.22, layout: 4.07, function: 4.70, closed_percent: 99.9}
+    codex_neomcp:          {obj_at_25: 0.412, pair_at_10cm: 0.069, ocd_cm: 27.8,  dinov3: 0.846, complete: 4.74, layout: 5.19, function: 5.37, closed_percent: 96.2}
+    neoworld3_single_agent:{obj_at_25: 0.419, pair_at_10cm: 0.072, ocd_cm: 28.0,  dinov3: 0.809, complete: 4.30, layout: 4.85, function: 4.78, closed_percent: 99.1}
+    neoworld3_wo_fitting:  {obj_at_25: 0.640, pair_at_10cm: 0.233, ocd_cm: 19.4,  dinov3: 0.832, complete: 4.44, layout: 4.74, function: 5.07, closed_percent: 100.0}
+    neoworld3_wo_repair:   {obj_at_25: 0.685, pair_at_10cm: 0.284, ocd_cm: 15.6,  dinov3: 0.863, complete: 4.85, layout: 5.37, function: 5.78, closed_percent: 77.9}
+    neoworld3_full:        {obj_at_25: 0.685, pair_at_10cm: 0.284, ocd_cm: 15.6,  dinov3: 0.863, complete: 4.85, layout: 5.37, function: 5.78, closed_percent: 100.0}
+
+table_e5_v2:
+  hierarchy: {delta_obj_at_25: 0.160, delta_pair_at_10cm: 0.073, delta_ocd_cm: -5.5}
+  critic:    {delta_obj_at_25: 0.003, delta_pair_at_10cm: 0.031, delta_ocd_cm: -1.1}
+  repairs:   {delta_obj_at_25: 0.077, delta_pair_at_10cm: 0.079, delta_ocd_cm: -4.6}
+
+table_e4_v2:
+  object_tree_r6: {calls: 1085, input_tokens_m: 32.9, output_tokens_m: 0.17, wall_hours: 4.8, obj_at_25: 0.660, pair_at_10cm: 0.255, ocd_cm: 16.7}
+  object_tree_r1: {calls: 197, obj_at_25: 0.583, pair_at_10cm: 0.176, ocd_cm: 21.3}
+  single_scene_agent: {calls: 64, obj_at_25: 0.419, pair_at_10cm: 0.072, ocd_cm: 28.0}
+
+# v1 Table 5 (old protocol; only the P-Pen delta story is compared,
+# never absolute values; ablation = replacing the whole NeoMCP+NeoSDK stack
+# with BlenderMCP per the v1 table note).
+table5_v1:
+  note: "v1 old protocol (RGB + known cameras, 10 target scenes, old metric definitions); absolute values NOT comparable with v2"
+  neoworld3_blendermcp:
+    dinov3: 0.7644
+    complete: 4.4667
+    layout: 4.2333
+    function: 4.6333
+    ppen_percent: 45.41
+    ocd_cm: 47.4549
+  neoworld3_full:
+    dinov3: 0.8142
+    complete: 4.3667
+    layout: 4.9333
+    function: 4.8667
+    ppen_percent: 0.67
+    ocd_cm: 25.9445
+  ppen_delta_percent: 44.74   # 45.41 -> 0.67 absolute reduction (delta story only)

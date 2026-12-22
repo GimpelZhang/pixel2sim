@@ -63,6 +63,12 @@ Unidentifiable constants (Phase 2 handoff)
   `unidentifiable`; treat them as fixed design choices, not fitted values.
 
 - Workflow and budget
+- **Budget efficiency (Phase 8)**: call `measure` once, read at most 2 observation
+  views, then immediately emit `write_program` with a complete parametric program
+  (measured dimensions as `p.param` constants), then `build`, `fit`, at most one
+  `look`, `validate_physics`, and `finish`. Do NOT enumerate all 16 views with
+  `read_observation`; target ≤8 tool calls per object. Extra view reads consume
+  the budget needed for geometry, fitting and validation.
 - Keep reasoning concise: prefer emitting the next tool call over long
   deliberation; a turn that spends its whole output budget on reasoning is
   wasted.
