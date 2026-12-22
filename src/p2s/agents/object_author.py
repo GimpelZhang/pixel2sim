@@ -201,7 +201,7 @@ class ObjectAuthor:
         time_budget: TimeBudget | None = None,
         evidence_source: str = "perceived",
         config_path: str | Path | None = None,
-        max_tokens: int = 8192,
+        max_tokens: int = 4096,
         max_text_turns: int = 5,
         fewshot_neighbors: int = 3,
         extra_instruction: str | None = None,
@@ -423,6 +423,13 @@ class ObjectAuthor:
                 results.append(tool_result_block(use.id, payload))
                 if use.name == "finish":
                     self.finished = True
+            results.append({
+                "type": "text",
+                "text": ("Phase 8 budget discipline reminder: keep internal "
+                         "reasoning very brief (a few sentences) and emit the "
+                         "required tool calls now; do not write prose or "
+                         "restate the program outside write_program."),
+            })
             messages.append({"role": "user", "content": results})
             if self.finished:
                 break

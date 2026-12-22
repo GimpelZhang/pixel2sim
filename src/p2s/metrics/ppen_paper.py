@@ -644,59 +644,68 @@ def evaluate_scene_v1(scene_xml: str | Path, *,
     delta comparison against v1 Table 5 (45.41 -> 0.67).
     """
     scene = SceneLinks(scene_xml)
-    pair_ids = all_link_pairs(scene)
     links_by_id = {link["id"]: link for link in scene.links}
     scene.reset_qpos()
     rots, poss = scene.body_poses()
     world = scene.world_manifolds(rots, poss)
 
     objects_with_links = sorted({link["object_id"] for link in scene.links})
-    intra_pairs: dict[str, list[tuple[str, str]]] = {
-        object_id: [] for object_id in objects_with_links}
-    for id_a, id_b in pair_ids:
-        oa = str(links_by_id[id_a]["object_id"])
-        ob = str(links_by_id[id_b]["object_id"])
-        if oa == ob:
-            intra_pairs[oa].append((id_a, id_b))
+    # v1 "constituent parts": all solid components of an object, including
+    # multiple components inside one link (e.g. a box union in a single link).
+    object_parts: dict[str, list[dict[str, Any]]] = {
+        oid: [] for oid in objects_with_links}
+    for link in scene.links:
+        world_items = world.get(link["id"], [])
+        for comp_index, (manifold, box) in enumerate(world_items):
+            object_parts[str(link["object_id"])].append({
+                "link_id": link["id"],
+                "link_object_id": str(link["object_id"]),
+                "body": link["anchor_body_name"],
+                "manifold": manifold,
+                "box": box,
+            })
 
     intersecting_objects: list[str] = []
     details: list[dict[str, Any]] = []
     for object_id in objects_with_links:
+        parts = object_parts.get(object_id) or []
         hit = None
-        for id_a, id_b in intra_pairs.get(object_id, []):
-            found = False
-            best_volume = 0.0
-            for world_a, box_a in world.get(id_a, ()):
-                for world_b, box_b in world.get(id_b, ()):
-                    if not _aabb_overlap(box_a, box_b):
-                        continue
-                    try:
-                        inter = world_a ^ world_b
-                    except Exception:
-                        continue
-                    if inter.is_empty():
-                        continue
-                    try:
-                        parts = inter.decompose()
-                    except Exception:
-                        parts = [inter]
-                    for part in parts:
-                        if part.is_empty():
-                            continue
-                        volume = float(part.volume())
-                        if volume > best_volume:
-                            best_volume = volume
-                        if volume > min_volume_m3:
-                            found = True
-            if found:
-                hit = {
-                    "object_id": object_id,
-                    "link_a": id_a, "link_b": id_b,
-                    "body_a": links_by_id[id_a]["anchor_body_name"],
-                    "body_b": links_by_id[id_b]["anchor_body_name"],
-                    "intersection_volume_m3": best_volume,
-                }
+        for i in range(len(parts)):
+            if hit is not None:
                 break
+            for j in range(i + 1, len(parts)):
+                part_a, part_b = parts[i], parts[j]
+                if not _aabb_overlap(part_a["box"], part_b["box"]):
+                    continue
+                try:
+                    inter = part_a["manifold"] ^ part_b["manifold"]
+                except Exception:
+                    continue
+                if inter.is_empty():
+                    continue
+                try:
+                    shells = inter.decompose()
+                except Exception:
+                    shells = [inter]
+                best_volume = 0.0
+                found = False
+                for part in shells:
+                    if part.is_empty():
+                        continue
+                    volume = float(part.volume())
+                    if volume > best_volume:
+                        best_volume = volume
+                    if volume > min_volume_m3:
+                        found = True
+                if found:
+                    hit = {
+                        "object_id": object_id,
+                        "link_a": part_a["link_id"],
+                        "link_b": part_b["link_id"],
+                        "body_a": part_a["body"], "body_b": part_b["body"],
+                        "intersection_volume_m3": best_volume,
+                    }
+                    break
         if hit is not None:
             intersecting_objects.append(object_id)
             details.append(hit)

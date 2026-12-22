@@ -106,6 +106,8 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
                 "declared_exempt_pairs": 0,
                 "max_penetration_declared_m": 0.0,
                 "declared_exempt_list": [],
+                "ppen_max_percent": threshold["ppen_max_percent"],
+                "max_penetration_limit_m": threshold["max_penetration_m"],
                 "tol_m": threshold["penetration_tol_m"],
                 "details": [], "gates": threshold, "bodies": names}
 
