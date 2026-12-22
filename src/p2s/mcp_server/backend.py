@@ -161,20 +161,54 @@ class RealBackend:
             if not prefit.exists():
                 shutil.copy2(program, prefit)
             initial_pose = self._initial_pose(object_dir)
-            result = fit_program(program, evidence_dir, object_dir / "fit.json",
-                                 max_seconds=max_seconds, seed=seed,
-                                 config_path=self.fit_config, device=self.device,
-                                 initial_pose=initial_pose)
+            result = fit_program(
+                program, evidence_dir, object_dir / "fit.json",
+                max_seconds=max_seconds, seed=seed,
+                config_path=self.fit_config, device=self.device,
+                initial_pose=initial_pose,
+                pose_base_xy=(tuple(initial_pose["xyz"][:2])
+                              if initial_pose else None))
         except (FitError, FileNotFoundError, ValueError) as exc:
             raise BackendError(f"fit failed: {exc}") from exc
         return _fit_summary(result)
 
     @staticmethod
-    def _initial_pose(object_dir: Path) -> dict[str, Any] | None:
-        """Start the pose search at the measured scene-frame bbox centre.
+    def _local_bbox_center(program_path: Path, base_dir: Path) -> list[float]:
+        """Local-frame bounding-box centre of a built program (no pose)."""
+        try:
+            from p2s.dsl.twin.scene import evaluate, run_program
 
-        Object programs are built in a local frame; without this the search
-        starts at the world origin and cannot reach a fixture 2 m away.
+            spec = run_program(program_path, None)
+            scene = evaluate(spec, None, base_dir=base_dir)
+            chunks = []
+            for link in scene.links:
+                verts = link.verts.detach().double().cpu().numpy()
+                pose = link.pose
+                try:
+                    pmat = pose.detach().double().cpu().numpy()
+                except Exception:
+                    pmat = None
+                if pmat is not None and pmat.shape[:2] == (4, 4):
+                    verts = verts @ pmat[:3, :3].T + pmat[:3, 3]
+                chunks.append(verts)
+            if not chunks:
+                return [0.0, 0.0, 0.0]
+            allv = np.concatenate(chunks, axis=0)
+            lo, hi = allv.min(axis=0), allv.max(axis=0)
+            return [float(v) for v in (lo + hi) / 2.0]
+        except Exception:
+            return [0.0, 0.0, 0.0]
+
+    @staticmethod
+    def _initial_pose(object_dir: Path) -> dict[str, Any] | None:
+        """Measured world placement of the object's local geometry.
+
+        The authored program is modelled in its own local frame (often with
+        z starting at 0); the facts bbox gives the measured world box, so the
+        initial placement pose is ``world_bbox_center - local_bbox_center``.
+        Phase 8 fixes the scene-scale placement: the 5-D pose search in
+        ``fit_program`` is centred on the measured x/y base (``pose_base_xy``)
+        and z is the measured placement offset.
         """
         facts_path = Path(object_dir) / "facts.json"
         if not facts_path.exists():
@@ -190,7 +224,14 @@ class RealBackend:
                       for a, b in zip(bbox["min"], bbox["max"])]
         if center is None:
             return None
-        return {"xyz": [float(v) for v in center], "rpy": [0.0, 0.0, 0.0]}
+        local_center = [0.0, 0.0, 0.0]
+        program = Path(object_dir) / "program.py"
+        if program.exists():
+            local_center = RealBackend._local_bbox_center(program, Path(object_dir))
+        return {
+            "xyz": [float(center[i]) - float(local_center[i]) for i in range(3)],
+            "rpy": [0.0, 0.0, 0.0],
+        }
 
     def fit_pose(self, object_dir: str | Path, evidence_dir: str | Path, *,
                  max_seconds: float = 30.0, seed: int = 0) -> dict[str, Any]:

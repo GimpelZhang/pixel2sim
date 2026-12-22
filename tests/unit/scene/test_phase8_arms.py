@@ -28,6 +28,26 @@ def test_arm_settings_env(monkeypatch):
     assert arms.fit_enabled() is False
 
 
+def test_pose_base_xy_search_center_roundtrip():
+    import torch
+    from p2s.optimizer.params import (POSE_XY_BASE, pose_from_unit,
+                                      pose_in_bounds, pose_to_unit)
+
+    token = POSE_XY_BASE.set((2.0, -1.5))
+    try:
+        xyz, rpy = pose_from_unit(torch.full((5,), 0.5))
+        assert xyz.tolist() == pytest.approx([2.0, -1.5, 0.0], abs=1e-6)
+        unit = pose_to_unit(rpy.tolist(), xyz.tolist())
+        assert unit.tolist() == pytest.approx([0.5] * 5, abs=1e-6)
+        assert pose_in_bounds([0, 0, 0], [2.1, -1.4, 0.0], z_offset=0.0)
+        assert not pose_in_bounds([0, 0, 0], [2.25, -1.5, 0.0], z_offset=0.0)
+    finally:
+        POSE_XY_BASE.reset(token)
+    # default base stays (0,0) -> Phase 1-7 behaviour
+    xyz, _ = pose_from_unit(torch.full((5,), 0.5))
+    assert xyz.tolist() == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
+
+
 def _box(lo, hi):
     lo = np.asarray(lo, dtype=float)
     hi = np.asarray(hi, dtype=float)

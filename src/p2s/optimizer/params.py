@@ -16,12 +16,22 @@ from p2s.dsl.twin.scene import TwinProgram, TwinScene
 # z is an external offset from the measured box centre (initial_pose.xyz[2]);
 # scene construction and pose outputs read it from this context variable.
 POSE_Z_OFFSET: ContextVar[float] = ContextVar("p2s_pose_z_offset", default=0.0)
+# Phase 8 scene-scale placement: the searched lateral x/y offsets are centred
+# on this measured world base (default (0, 0) keeps all Phase 1-7 callers
+# bit-identical).
+POSE_XY_BASE: ContextVar[tuple[float, float]] = ContextVar(
+    "p2s_pose_xy_base", default=(0.0, 0.0))
 
 
 def _resolve_z_offset(z_offset: float | None) -> float:
     if z_offset is None:
         return float(POSE_Z_OFFSET.get())
     return float(z_offset)
+
+
+def _resolve_xy_base() -> tuple[float, float]:
+    base = POSE_XY_BASE.get()
+    return float(base[0]), float(base[1])
 
 
 @dataclass
@@ -77,8 +87,9 @@ def pose_from_unit(u: torch.Tensor, *, z_offset: float | None = None
     """
     rpy = (u[..., 0:3] * 2.0 - 1.0) * POSE_ROT
     z = torch.full_like(u[..., 3], _resolve_z_offset(z_offset))
-    xyz = torch.stack([(u[..., 3] * 2.0 - 1.0) * POSE_TRANS,
-                       (u[..., 4] * 2.0 - 1.0) * POSE_TRANS,
+    base_x, base_y = _resolve_xy_base()
+    xyz = torch.stack([base_x + (u[..., 3] * 2.0 - 1.0) * POSE_TRANS,
+                       base_y + (u[..., 4] * 2.0 - 1.0) * POSE_TRANS,
                        z], dim=-1)
     return xyz, rpy
 
@@ -87,8 +98,9 @@ def pose_from_raw(raw: torch.Tensor, *, z_offset: float | None = None
                   ) -> tuple[torch.Tensor, torch.Tensor]:
     rpy = torch.tanh(raw[..., 0:3]) * POSE_ROT
     z = torch.full_like(raw[..., 3], _resolve_z_offset(z_offset))
-    xyz = torch.stack([torch.tanh(raw[..., 3]) * POSE_TRANS,
-                       torch.tanh(raw[..., 4]) * POSE_TRANS,
+    base_x, base_y = _resolve_xy_base()
+    xyz = torch.stack([base_x + torch.tanh(raw[..., 3]) * POSE_TRANS,
+                       base_y + torch.tanh(raw[..., 4]) * POSE_TRANS,
                        z], dim=-1)
     return xyz, rpy
 
@@ -99,10 +111,12 @@ def pose_to_unit(rpy: Sequence[float], xyz: Sequence[float],
 
     The measured z is carried as the external placement offset (default: the
     active ``POSE_Z_OFFSET`` context); only rpy and lateral x/y map into the
-    5D unit vector.
+    5D unit vector (lateral offsets are relative to ``POSE_XY_BASE``).
     """
+    base_x, base_y = _resolve_xy_base()
     r = torch.tensor([float(v) / POSE_ROT for v in rpy], dtype=torch.float32)
-    t = torch.tensor([float(xyz[0]) / POSE_TRANS, float(xyz[1]) / POSE_TRANS],
+    t = torch.tensor([(float(xyz[0]) - base_x) / POSE_TRANS,
+                      (float(xyz[1]) - base_y) / POSE_TRANS],
                      dtype=torch.float32)
     u = torch.cat([(r.clamp(-1.0, 1.0) + 1.0) / 2.0,
                    (t.clamp(-1.0, 1.0) + 1.0) / 2.0])
@@ -110,14 +124,15 @@ def pose_to_unit(rpy: Sequence[float], xyz: Sequence[float],
 
 
 def pose_in_bounds(rpy, xyz, *, z_offset: float | None = None) -> bool:
-    """Three-dimensional pose bounds check (rpy + xyz relative to z offset)."""
+    """Three-dimensional pose bounds check (rpy + xyz relative to base/z)."""
     xyz_t = torch.as_tensor(xyz, dtype=torch.float32).flatten()
+    base_x, base_y = _resolve_xy_base()
     if xyz_t.numel() == 3:
         z_resolved = _resolve_z_offset(z_offset)
         z_delta = float(torch.as_tensor(
             xyz_t[2] - z_resolved).abs())
-        lateral_ok = (float(xyz_t[0].abs()) <= POSE_TRANS + 1e-9
-                      and float(xyz_t[1].abs()) <= POSE_TRANS + 1e-9)
+        lateral_ok = (abs(float(xyz_t[0]) - base_x) <= POSE_TRANS + 1e-9
+                      and abs(float(xyz_t[1]) - base_y) <= POSE_TRANS + 1e-9)
         xyz_ok = lateral_ok and z_delta <= POSE_TRANS + 1e-9
     else:
         xyz_ok = float(xyz_t.abs().max()) <= POSE_TRANS + 1e-9
