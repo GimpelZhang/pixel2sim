@@ -191,9 +191,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scenes", default=str(DATA_ROOT / "scenes_p3"))
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--only", default=None)
+    parser.add_argument("--pairs", default=None,
+                        help="optional layout:style,... override for new scenes "
+                             "(Phase 8)")
+    parser.add_argument("--out-root", default=None,
+                        help="optional output root override (default: --scenes)")
     args = parser.parse_args(argv)
-    out_root = Path(args.scenes)
-    for scene_id, layout, style in SCENES:
+    out_root = Path(args.out_root) if args.out_root else Path(args.scenes)
+    pairs = SCENES
+    if args.pairs:
+        pairs = []
+        for item in args.pairs.split(","):
+            layout, style = (int(value) for value in item.split(":", 1))
+            pairs.append((f"robocasa_layout{layout:02d}_style{style:02d}",
+                          layout, style))
+    for scene_id, layout, style in pairs:
         if args.only and args.only not in scene_id:
             continue
         extract_scene(scene_id, layout, style, args.seed, out_root)

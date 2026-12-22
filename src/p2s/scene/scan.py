@@ -71,7 +71,20 @@ def _local_radius(model: Any, geom_id: int) -> float:
 def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
                distmax: float = 0.02,
                exempt_objects: set[frozenset[str]] | None = None,
-               free_objects: set[str] | None = None) -> dict[str, Any]:
+               free_objects: set[str] | None = None,
+               declared_exempt_objects: set[frozenset[str]] | None = None
+               ) -> dict[str, Any]:
+    """Scan all link-body pairs at rest with ``mj_geomDistance``.
+
+    The legacy fields (``ppen_percent`` / ``ppen_percent_checked`` /
+    ``ppen_percent_no_exempt`` ...) are computed exactly as before so every
+    existing C5 input and historical number is unchanged.  In addition the
+    report always carries a *declared-exemption* view (``ppen_percent_declared``
+    and companions): only object pairs explicitly listed in
+    ``declared_exempt_objects`` (plus the caller's declaration file) are
+    exempt; free-standing objects can never be exempt.  With no declarations
+    this equals the no-exemption control.
+    """
     import mujoco
 
     threshold = _gates(gates)
@@ -87,6 +100,12 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
                 "checked_pairs": 0, "exempt_pairs": 0,
                 "exempt_by_reason": {}, "exempt_list": [],
                 "max_penetration_m": 0.0, "max_penetration_all_m": 0.0,
+                "ppen_percent_declared": 0.0,
+                "penetrating_pairs_declared": 0,
+                "checked_pairs_declared": 0,
+                "declared_exempt_pairs": 0,
+                "max_penetration_declared_m": 0.0,
+                "declared_exempt_list": [],
                 "tol_m": threshold["penetration_tol_m"],
                 "details": [], "gates": threshold, "bodies": names}
 
@@ -101,6 +120,7 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
                 if name.startswith("p3_free")}
     else:
         free = set(free_objects)
+    declared = declared_exempt_objects or set()
     tol = threshold["penetration_tol_m"]
     total = 0
     penetrating = 0
@@ -108,6 +128,11 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
     exempt_penetrating = 0
     max_penetration = 0.0
     max_penetration_all = 0.0
+    declared_checked = 0
+    declared_penetrating = 0
+    declared_exempt_hits = 0
+    declared_max = 0.0
+    declared_exempt_list: list[dict[str, Any]] = []
     for i, name_a in enumerate(names):
         for name_b in names[i + 1:]:
             total += 1
@@ -144,6 +169,24 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
                     if best is None or distance < best:
                         best = distance
                         best_pair = (ga, gb)
+            # Declared-exemption view (new independent fields).  Only pairs
+            # explicitly declared (and never free-object pairs) are exempt.
+            declared_key = frozenset({object_a, object_b})
+            declared_exempt = (declared_key in declared
+                               and object_a not in free and object_b not in free)
+            if declared_exempt:
+                declared_exempt_hits += 1
+                declared_exempt_list.append({
+                    "body_a": name_a, "body_b": name_b,
+                    "objects": [object_a, object_b],
+                    "distance_m": round(best, 6) if best is not None else None,
+                    "penetrating": bool(best is not None and best < -tol),
+                })
+            else:
+                declared_checked += 1
+                if best is not None and best < -tol:
+                    declared_penetrating += 1
+                    declared_max = min(declared_max, best)
             # Exempt pairs are still measured so the report can carry a no-
             # exemption P-Pen as a control number; they never count as checked.
             if reason is not None:
@@ -178,6 +221,14 @@ def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,
         "ppen_percent": _percent(penetrating, total),
         "ppen_percent_checked": _percent(penetrating, checked),
         "ppen_percent_no_exempt": _percent(penetrating + exempt_penetrating, total),
+        "ppen_percent_declared": _percent(declared_penetrating, declared_checked),
+        "penetrating_pairs_declared": declared_penetrating,
+        "checked_pairs_declared": declared_checked,
+        "declared_exempt_pairs": declared_exempt_hits,
+        "max_penetration_declared_m": round(declared_max, 6),
+        "declared_exempt_list": sorted(
+            declared_exempt_list,
+            key=lambda d: (d["objects"], d["body_a"], d["body_b"]))[:400],
         "ppen_max_percent": threshold["ppen_max_percent"],
         "max_penetration_limit_m": threshold["max_penetration_m"],
         "penetrating_pairs": penetrating,
