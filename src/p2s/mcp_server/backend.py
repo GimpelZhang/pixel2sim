@@ -17,6 +17,7 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
+from p2s.gpu_lock import gpu_serialized
 from p2s.measurement import carve_bbox, fit_planes, make_facts, write_facts
 
 
@@ -121,6 +122,7 @@ class RealBackend:
     # ------------------------------------------------------------------
     # fit
     # ------------------------------------------------------------------
+    @gpu_serialized
     def fit(self, object_dir: str | Path, evidence_dir: str | Path, *,
             max_seconds: float = 30.0, seed: int = 0) -> dict[str, Any]:
         from p2s.optimizer.fit import FitError, fit_program
@@ -280,6 +282,7 @@ class RealBackend:
     # ------------------------------------------------------------------
     # look
     # ------------------------------------------------------------------
+    @gpu_serialized
     def look(self, object_dir: str | Path, evidence_dir: str | Path,
              views: Sequence[str] | None = None) -> dict[str, Any]:
         import torch
@@ -344,6 +347,7 @@ class RealBackend:
     # ------------------------------------------------------------------
     # measurement
     # ------------------------------------------------------------------
+    @gpu_serialized
     def measure(self, object_dir: str | Path, evidence_dir: str | Path, *,
                 prompt: str | None, how: str = "final",
                 segment: bool = False, source_kind: str = "observed") -> dict[str, Any]:
@@ -522,6 +526,7 @@ class RealBackend:
     # ------------------------------------------------------------------
     # scene
     # ------------------------------------------------------------------
+    @gpu_serialized
     def measure_region(self, object_dir: str | Path, evidence_dir: str | Path, *,
                        source_kind: str = "inferred") -> dict[str, Any]:
         """Fixture-specific fallback: a metric box from depth in the cropped views.
@@ -637,6 +642,7 @@ class RealBackend:
         write_facts(object_dir / "facts.json", facts)
         return facts
 
+    @gpu_serialized
     def measure_free_object(self, object_dir: str | Path,
                             evidence_dir: str | Path, *,
                             color: tuple[float, float, float],

@@ -750,6 +750,7 @@ class SceneCoordinator:
                                            source_kind="inferred")
                     print(f"[coordinator] depth-region fallback measured "
                           f"{object_dir.name}", flush=True)
+                    self._apply_fallback_initial_pose(object_dir)
                 except Exception as exc:
                     print(f"[coordinator] depth-region fallback failed for "
                           f"{object_dir.name}: {type(exc).__name__}: {exc}",
@@ -848,6 +849,44 @@ class SceneCoordinator:
                     print(f"[coordinator] fallback export failed for "
                           f"{object_dir.name}: {type(second).__name__}: {second}",
                           flush=True)
+
+    @staticmethod
+    def _apply_fallback_initial_pose(object_dir: Path) -> None:
+        """Place a program measured only by the host depth-region fallback.
+
+        The author may have run ``fit`` before facts existed (pose kept at
+        (0,0,0), ``kept_initial=true``).  Once the host fallback produces
+        facts, write the measured placement pose (world bbox centre minus the
+        program's local bbox centre) so integration places the object at its
+        measurement instead of the world origin.
+        """
+        try:
+            from p2s.mcp_server.backend import RealBackend
+
+            initial_pose = RealBackend._initial_pose(object_dir)
+            if initial_pose is None:
+                return
+            fit_path = object_dir / "fit.json"
+            fit = {}
+            if fit_path.exists():
+                try:
+                    fit = json.loads(fit_path.read_text(encoding="utf-8")) or {}
+                except (OSError, ValueError):
+                    fit = {}
+            keep = fit.get("pose") if fit and not fit.get("kept_initial") \
+                and fit.get("source") not in (
+                    "phase8_arm_no_fitting_measurement_initial",
+                    "depth_region_fallback_initial_pose") else None
+            if keep is not None and any(abs(float(v)) > 1e-9 for v in
+                                        (keep.get("xyz") or [0, 0, 0])):
+                return
+            fit["pose"] = initial_pose
+            fit["source"] = "depth_region_fallback_initial_pose"
+            fit.setdefault("kept_initial", True)
+            fit_path.write_text(json.dumps(fit, indent=2) + "\n", encoding="utf-8")
+        except Exception as exc:
+            print(f"[coordinator] fallback initial pose skipped for "
+                  f"{object_dir.name}: {type(exc).__name__}: {exc}", flush=True)
 
     def _ensure_pose(self, object_dir: Path) -> None:
         """Ensure a scene-frame pose exists before integration.
