@@ -12,7 +12,7 @@
 
 | 项 | 论文 v2 原文设定 |
 | :--- | :--- |
-| 场景集 | RoboCasa365 9 个 held-out 场景 02–10（scene 01 仅开发；E.1 Table E.1） |
+| 场景集 | RoboCasa365 9 个 held-out 场景 02–10（scene 01 仅开发；E.1 Table E.1）。**CP1 决定（2026-12-22）**：新 4 场景一律 style01（`robocasa_layout03_style01`、`06_style01`、`08_style01`、`10_style01`）；历史 5 场景保持 `02_style01`、`04_style03`、`05_style05`、`07_style07`、`09_style09` |
 | 输入 | 每场景 16 张 RGB 图像；**No ground-truth camera, depth, or layout enters a run**（A.2.1） |
 | 相机 | **VGGT-Ω** [35] 由 RGB 估计（A.2.1） |
 | 深度 | **MoGe-3** [14] 由 RGB 预测（A.2.1） |
@@ -58,6 +58,13 @@
     全部 link 对数`；**次列 = 物体对计数** `100 × 穿透物体对 / 全部物体对`（披露）；
     失败/未交付场景在 F6 口径插最差分 100%。旧 `mj_geomDistance` 2 mm 口径
     （`ppen_percent`，C5 谓词输入）保持原义不变，与论文口径并行报告不混用。
+- **v1 口径 P-Pen 变体（CP1 新增决定，2026-12-22）**：四臂上另算 v1 Table 5 旧定义
+  「reconstructed articulated objects whose constituent parts intersect」的对象级部件自交占比：
+  分母=已重建物体（含 link 的交付物体），分子=存在至少一对同物体 link 实体交集
+  `V > 1e-12 m³`（严格正体积，v1 未给阈值故披露 epsilon）的物体；rest 状态、manifold3d
+  双精度。仅用于 w/o both→full 的 **delta 方向/幅度**对照 v1 Table 5 的 45.41→0.67
+  （归因=整套 BlenderMCP vs NeoMCP+NeoSDK）；绝对值因相机协议不同源不并排，永久标注
+  「v1 旧协议，绝对值不可比」。
 - **E.7 场景消融构念**：`w/o repair` = 仅关闭导出期水密修复；场景构建、拟合、
   迭代修复在四臂保持一致；我方新增的 `penetration_repair` 默认四臂关闭，仅作 F5
   构念注披露。
@@ -123,8 +130,10 @@ temperature/重试/解析失败处置写入配置。
 - F6 硬门禁：① 论文口径 P-Pen 全 9 场景中位 ≤10% 且相对 full 臂基线中位下降 ≥50%；
   ② manifold3d 穿透对象数逐场景 ≤1 的场景 ≥8/9；③ OCD 全 9 场景均值较基线下降 ≥30%。
   F7 硬门禁：Scene DINOv3（16 固定对、有效场景等权）≥0.65 且绝对提升 ≥0.10；
-  Closed 主口径 ≥95%。软目标见计划 §1（P-Pen 中位 ≤1% 仅当 F1① 确认 0.67% 同定义时
-  对标——本阶段已确认 0.67% 为 v1 旧协议数字，**不满足同定义条件，软目标不以此为对标**）。
+  Closed 主口径 ≥95%。软目标见计划 §1（P-Pen 中位 ≤1% 原以 0.67% 同定义
+  为条件——F1① 已证 0.67% 出自 v1 旧协议/旧定义，**同定义条件不成立**；CP1 决定改为
+  四臂 v1 口径 P-Pen 的 w/o both→full delta 方向/幅度对照 v1 Table 5 的 45.41→0.67，
+  绝对值不并排）。
 - **基线配对**：F6/F7 相对基线 = P3 full 臂在 `runs_p8/p3/` 的产出；疑点/终评在
   `runs_p8/p7/` 同一 run 根配对比较；若 P6 走 (ii) 则重跑后重新派生四臂并保持配对。
 
@@ -155,9 +164,13 @@ temperature/重试/解析失败处置写入配置。
   v4 2062 calls/3 批。CP0④ 后输入链更难，200-call 级不预期 Table 4 full 质量。
 - 熔断：超 CP2 上限即停 → F4 判未达，可另行申请延期预算；不默认重复烧模型。
 
-## 8. 待 CP1 确认项
+## 8. CP1 确认（2026-12-22 已确认）
 
-1. 溯源结论与 `docs/phase8/provenance.md`（F1① 已找到 + v2 证伪限已检索版本）。
+1. 溯源结论与 `docs/phase8/provenance.md`（F1① 已找到 + v2 证伪限已检索版本；
+   归因=NeoMCP+NeoSDK 整套 vs BlenderMCP）。
 2. 勘误 §4.1 处置选项 (a) 落地（独立字段 + 5 场景重算披露；已实现并单测）。
 3. 本协议对齐矩阵（相机/深度/计划三条按 CP0④ 对齐；残余偏离=编排深度/模型/判分器/
    拟合/导出等已逐条披露）；GT 防泄漏结论与 P2 强制项。
+4. 对比设计：v2 协议主实验 + 四臂 v1 口径 P-Pen delta（w/o both→full）对照 v1
+   Table 5 45.41→0.67；绝对值不并排。
+5. 新场景样式：03/06/08/10 一律 style01。

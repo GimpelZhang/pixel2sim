@@ -112,3 +112,61 @@ def assert_no_gt_fields(payload: Mapping[str, Any]) -> None:
     leaked = sorted(key for key in payload if key in FORBIDDEN_META_KEYS)
     if leaked:
         raise GTLeakError(f"runtime payload carries forbidden GT fields: {leaked}")
+
+
+DERIVED_FORBIDDEN_GT = {
+    "scene_truth.json", "fixture_boxes.json", "gt_objects.json",
+    "gt_entity_plan.json", "legacy_old_protocol", "sensor_depth_meta.json",
+}
+
+
+def assert_derived_runtime_input(runtime_dir: str | Path) -> dict[str, Any]:
+    """Check a derived runtime input (from RGB-only) carries no GT artifacts.
+
+    The derived runtime directory legitimately contains the pipeline's own
+    *estimated* cameras and *predicted* depth (computed from RGB); the raw
+    RGB-only package assertion is enforced separately by ``assert_rgb_only``.
+    """
+    root = Path(runtime_dir)
+    violations: list[str] = []
+    for name in sorted(set(p.name for p in root.iterdir())):
+        if name in DERIVED_FORBIDDEN_GT:
+            violations.append(f"GT artifact present in runtime input: {name}")
+    cameras_path = root / "cameras.json"
+    if not cameras_path.exists():
+        violations.append("derived cameras.json missing")
+    else:
+        try:
+            cameras = json.loads(cameras_path.read_text(encoding="utf-8")) or {}
+        except ValueError as exc:
+            cameras = {}
+            violations.append(f"unreadable derived cameras.json: {exc}")
+        if not cameras.get("estimated"):
+            violations.append("derived cameras.json is not flagged estimated=true")
+        meta = cameras.get("meta") or {}
+        if str(meta.get("input") or "") != "rgb_only":
+            violations.append("derived cameras.json meta.input must be rgb_only")
+    depth_meta = root / "depth_meta.json"
+    if not depth_meta.exists():
+        violations.append("derived depth_meta.json missing")
+    else:
+        try:
+            meta = json.loads(depth_meta.read_text(encoding="utf-8")) or {}
+        except ValueError as exc:
+            meta = {}
+            violations.append(f"unreadable depth_meta.json: {exc}")
+        source = str(meta.get("source") or "").lower()
+        if "moge" not in source or "rgb" not in source:
+            violations.append("derived depth_meta must declare MoGe RGB depth")
+    meta_path = root / "scene_meta.json"
+    if meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8")) or {}
+            if str(meta.get("input_mode") or "") != "rgb_only":
+                violations.append("derived scene_meta.input_mode must be rgb_only")
+        except ValueError:
+            violations.append("unreadable derived scene_meta.json")
+    if violations:
+        raise GTLeakError("derived runtime input guard failed: "
+                          + "; ".join(violations))
+    return {"ok": True, "runtime_dir": str(root)}

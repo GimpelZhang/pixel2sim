@@ -628,6 +628,92 @@ def _state_plan(scene: SceneLinks, object_id: str) -> list[tuple[str, dict[int, 
     return states
 
 
+def evaluate_scene_v1(scene_xml: str | Path, *,
+                      min_volume_m3: float = 1e-12) -> dict[str, Any]:
+    """v1 Table 5 P-Pen variant (old definition, delta comparison only).
+
+    v1 definition (arXiv:2610.27690v1 §4.1): "the proportion of reconstructed
+    articulated objects whose constituent parts intersect".  v1 gives no
+    intersection threshold, so this implementation uses manifold3d in double
+    precision and counts an object as intersecting when any pair of its own
+    link solids has a strictly positive intersection volume above
+    ``min_volume_m3`` (1e-12 m^3, disclosed).  Rest state only.
+
+    This number is NOT comparable in absolute terms with v2 protocol runs
+    (v1 used known cameras); it is reported only for the w/o both -> full
+    delta comparison against v1 Table 5 (45.41 -> 0.67).
+    """
+    scene = SceneLinks(scene_xml)
+    pair_ids = all_link_pairs(scene)
+    links_by_id = {link["id"]: link for link in scene.links}
+    scene.reset_qpos()
+    rots, poss = scene.body_poses()
+    world = scene.world_manifolds(rots, poss)
+
+    objects_with_links = sorted({link["object_id"] for link in scene.links})
+    intra_pairs: dict[str, list[tuple[str, str]]] = {
+        object_id: [] for object_id in objects_with_links}
+    for id_a, id_b in pair_ids:
+        oa = str(links_by_id[id_a]["object_id"])
+        ob = str(links_by_id[id_b]["object_id"])
+        if oa == ob:
+            intra_pairs[oa].append((id_a, id_b))
+
+    intersecting_objects: list[str] = []
+    details: list[dict[str, Any]] = []
+    for object_id in objects_with_links:
+        hit = None
+        for id_a, id_b in intra_pairs.get(object_id, []):
+            found = False
+            best_volume = 0.0
+            for world_a, box_a in world.get(id_a, ()):
+                for world_b, box_b in world.get(id_b, ()):
+                    if not _aabb_overlap(box_a, box_b):
+                        continue
+                    try:
+                        inter = world_a ^ world_b
+                    except Exception:
+                        continue
+                    if inter.is_empty():
+                        continue
+                    try:
+                        parts = inter.decompose()
+                    except Exception:
+                        parts = [inter]
+                    for part in parts:
+                        if part.is_empty():
+                            continue
+                        volume = float(part.volume())
+                        if volume > best_volume:
+                            best_volume = volume
+                        if volume > min_volume_m3:
+                            found = True
+            if found:
+                hit = {
+                    "object_id": object_id,
+                    "link_a": id_a, "link_b": id_b,
+                    "body_a": links_by_id[id_a]["anchor_body_name"],
+                    "body_b": links_by_id[id_b]["anchor_body_name"],
+                    "intersection_volume_m3": best_volume,
+                }
+                break
+        if hit is not None:
+            intersecting_objects.append(object_id)
+            details.append(hit)
+    total = len(objects_with_links)
+    return {
+        "definition": "v1_table5_object_constituent_parts_intersect",
+        "ppen_v1_percent": (100.0 * len(intersecting_objects) / total) if total else 0.0,
+        "total_objects": total,
+        "objects_with_self_intersection": len(intersecting_objects),
+        "intersecting_objects": intersecting_objects,
+        "min_intersection_volume_m3": float(min_volume_m3),
+        "details": details,
+        "comparable_absolute": False,
+        "note": "v1 old definition/protocol (known cameras); use delta only",
+    }
+
+
 def evaluate_scene(scene_xml: str | Path, *,
                    state_mode: str = "rest",
                    threshold: float = D_THRESHOLD,

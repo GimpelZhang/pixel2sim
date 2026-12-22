@@ -22,6 +22,7 @@
 | MLLM 三分 | E.3.3 | 同一提示词；16 对视图 32 图；标注 view ID + GT/prediction；长边 640 px；一次响应三整数分 1–7 与 evidence；重复平均、有效场景等权 | `src/p2s/metrics/mllm_score.py` + `configs/judge.yaml` | `test_mllm_prompt_matches_paper_and_32_labeled_images`、`test_mllm_parse_response_and_repeat_averaging`、`test_mllm_judge_scene_averages_repeats` |
 | E.6 穿透预处理 + 求交 | E.6 | fixed follower 并入 rigid link；连通分量；顶点 1e−8 D 合并；去退化/重复面；闭分量向外定向，开分量不补洞复检；manifold3d 双精度；d=2V/(AD)>0.005 | `src/p2s/metrics/ppen_paper.py::_clean_and_split_components` / `_orient_component` / `SceneLinks` / `_intersection_thickness` | `test_manifold3d_import_and_thickness_threshold` |
 | E.6 场景论文 P-Pen | E.6（按计划 P0 口径） | 全部 link 对求交、不豁免；主列=对计数%，次列=物体对计数%；状态集并集对象计数 | `ppen_paper.py::evaluate_scene`（`state_mode="rest"|"all"`）/ `evaluate_run` | `test_ppen_paper_separated_boxes_and_object_pair_column`、`test_ppen_paper_state_sweep_reports_object_union` |
+| v1 口径 P-Pen 变体（CP1 新增） | v1 Table 5 §4.1 | 「reconstructed articulated objects whose constituent parts intersect」对象级部件自交占比；v1 无阈值 → disclosed `V>1e-12 m³`；rest；仅 delta（w/o both→full）对照 v1 Table 5 45.41→0.67，绝对值不并排 | `ppen_paper.py::evaluate_scene_v1` | `test_ppen_v1_object_self_intersection_variant` |
 | 聚合规则 | 计划 §1 F6/F7 | P-Pen/OCD：全 9 场景最差分插补；Closed/DINOv3：有效/已交付场景等权 | `src/p2s/metrics/aggregation.py::worst_fill_mean` / `valid_equal_mean` / `summarize_family` | `test_aggregation_policies_differ_for_failed_scenes` |
 | P-Pen 声明式豁免字段 | 勘误 §4.1 选项 (a) | 新增独立字段 `ppen_percent_declared` 等；既有 `ppen_percent`/C5 不变 | `scan.py::scene_scan`（新增 declared 字段）、`assembly.py::_fixture_exemptions(declared=...)` | `tests/unit/scene/test_scene_assembly.py::test_declared_exemption_path_is_independent_of_legacy_fields` 等 |
 
@@ -51,10 +52,11 @@
 | Pair@10cm 偏移误差维度 | "relative offset is within 10 cm" | 三维偏移向量误差的欧氏范数；邻接资格仅水平 1.5 m | 原文区分「horizontally」修饰邻接与偏移；垂直误差算偏移 |
 | 面积加权闭壳的耳切 | E.7 场景 USD 多边形面保边界耳切 | 交付 OBJ 为三角网格（无多边形面），直接使用索引闭壳检查；保留边界由三角化拓扑保证 | 本栈导出为三角形网格；不引入重三角化改变几何 |
 | 场景 GT 物体集 | 论文未在 E.3.3 展开 RoboCasa 场景 GT 对象清单 | 采用项目确定性 10 实体 GT（8 fixture + 2 自由件，与模型计划无关，只读 `_gt/`） | 与 Phase 3 协议一致；`scene_gt_align.py` 固化并在报告披露 |
+| v1 P-Pen 阈值/分母（CP1 决定） | v1 只说「reconstructed articulated objects whose constituent parts intersect」，无阈值与精确分母 | 分母=交付且含 link 的物体（含单 link 自由件；另披露 total_objects）；分子=任一同物体 link 对交集体积 `V>1e-12 m³`；rest；只算 delta | v1 原文未给出；按 CP1 决定披露 epsilon；绝对数不与本协议并排 |
 
 ## 4. 运行/验证
 
-- 单测：`tools/run.sh python -m pytest tests/unit/metrics/test_phase8_paper_metrics.py tests/unit/scene/test_scene_assembly.py -q`（31 passed）。
+- 单测：`tools/run.sh python -m pytest tests/unit/metrics/test_phase8_paper_metrics.py tests/unit/scene/test_scene_assembly.py -q`（32 passed）。
 - 口径落地：`docs/phase8/protocol.md`、`configs/paper_protocol.yaml`。
 - P-Pen declared 重算：`/mnt/E/pixel2sim/runs_p8/p0/ppen_declared_recompute.json`
   （legacy 0% 复现；declared = no-exempt 31.82/53.57/6.67/7.27/58.33%）。

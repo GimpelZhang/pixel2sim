@@ -90,8 +90,16 @@ metrics:
       F6_failed_scene_fill_percent: 100.0
     soft:
       ppen_median_target_percent: 1.0
-      ppen_soft_benchmark_condition: "only if F1 provenance confirms 0.67% same definition (NOT met: v1 old protocol)"
+      ppen_soft_benchmark_condition: "CP1 2026-12-22: 0.67% is v1 old-protocol/old-definition; soft condition replaced by v1-definition delta comparison (w/o both -> full) vs v1 Table 5 45.41->0.67; absolute values not comparable"
       ocd_mean_target_cm: 20.0
+  ppen_v1_object_self_intersection:
+    definition: "v1 Table 5: proportion of reconstructed articulated objects whose constituent parts intersect"
+    denominator: delivered_objects_with_links
+    numerator: objects_with_intra_object_link_intersection
+    intersection: manifold3d_double_precision_positive_volume
+    min_intersection_volume_m3: 1.0e-12
+    state: rest
+    comparison: "delta w/o both -> full only; absolute values not comparable (v1 known-camera protocol)"
   visual_fidelity:
     scene_dinov3:
       hard_min: 0.65

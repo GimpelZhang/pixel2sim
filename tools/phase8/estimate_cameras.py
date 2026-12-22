@@ -100,17 +100,29 @@ def run_vggt(image_paths: list[str], *, repo: Path, checkpoint: Path,
     with torch.inference_mode():
         predictions = model(images)
     pose_enc = predictions["pose_enc"].detach().float().cpu()
-    if pose_enc.ndim == 3:
-        pose_enc = pose_enc[0]
+    if pose_enc.ndim == 2:
+        pose_enc = pose_enc.unsqueeze(0)
     extrinsics, intrinsics = encoding_to_camera(pose_enc, (height, width))
     extrinsics = extrinsics.detach().float().cpu().numpy()
     intrinsics = intrinsics.detach().float().cpu().numpy()
+    if extrinsics.ndim == 4:
+        extrinsics = extrinsics[0]
+    if intrinsics.ndim == 4:
+        intrinsics = intrinsics[0]
     depth = predictions["depth"].detach().float().cpu().numpy()
     conf = predictions["depth_conf"].detach().float().cpu().numpy()
+    if depth.ndim == 5 and depth.shape[0] == 1:
+        depth = depth[0]
     if depth.ndim == 4 and depth.shape[-1] == 1:
         depth = depth[..., 0]
+    if depth.ndim == 4 and depth.shape[0] == 1:
+        depth = depth[0]
+    if conf.ndim == 5 and conf.shape[0] == 1:
+        conf = conf[0]
     if conf.ndim == 4 and conf.shape[-1] == 1:
         conf = conf[..., 0]
+    if conf.ndim == 4 and conf.shape[0] == 1:
+        conf = conf[0]
     return {
         "extrinsics": extrinsics,
         "intrinsics": intrinsics,

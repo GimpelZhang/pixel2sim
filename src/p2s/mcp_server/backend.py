@@ -124,6 +124,7 @@ class RealBackend:
     def fit(self, object_dir: str | Path, evidence_dir: str | Path, *,
             max_seconds: float = 30.0, seed: int = 0) -> dict[str, Any]:
         from p2s.optimizer.fit import FitError, fit_program
+        from p2s.scene.phase8_arms import fit_enabled
 
         object_dir = Path(object_dir)
         evidence_dir = Path(evidence_dir)
@@ -132,7 +133,33 @@ class RealBackend:
             raise BackendError(f"program.py missing in {object_dir}")
         if not evidence_dir.exists():
             raise BackendError(f"evidence directory missing: {evidence_dir}")
+        if not fit_enabled():
+            # Phase 8 F4 w/o-fitting arm: skip optimizer.fit entirely and
+            # keep the measurement initial pose / authored constants.
+            initial_pose = self._initial_pose(object_dir) or {
+                "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}
+            fit_payload = {
+                "program": str(program),
+                "evidence": str(evidence_dir),
+                "evidence_kind": "measurement_initial",
+                "seed": int(seed),
+                "parameters": {},
+                "pose": initial_pose,
+                "pose_z_offset": float(initial_pose.get("xyz", [0, 0, 0])[2])
+                if len(initial_pose.get("xyz", [])) >= 3 else 0.0,
+                "admitted": True,
+                "kept_initial": True,
+                "source": "phase8_arm_no_fitting_measurement_initial",
+                "duration_s": 0.0,
+            }
+            _json_write(object_dir / "fit.json", fit_payload)
+            return _fit_summary(fit_payload)
         try:
+            # Phase 8 F4 mechanical arm derivation: keep the authored program
+            # before the first optimizer fit so w/o fitting can reuse it.
+            prefit = object_dir / "program_prefit.py"
+            if not prefit.exists():
+                shutil.copy2(program, prefit)
             initial_pose = self._initial_pose(object_dir)
             result = fit_program(program, evidence_dir, object_dir / "fit.json",
                                  max_seconds=max_seconds, seed=seed,
@@ -183,13 +210,15 @@ class RealBackend:
     def validate(self, object_dir: str | Path) -> dict[str, Any]:
         from p2s.physics_export.export import ExportError, export_asset
         from p2s.physics_export.validate import ValidationError, validate_asset
+        from p2s.scene.phase8_arms import watertight_repair_enabled
 
         object_dir = Path(object_dir)
         if not (object_dir / "spec.json").exists():
             raise BackendError("spec.json missing; run build first")
         try:
             if not (object_dir / "object.xml").exists():
-                export_asset(object_dir)
+                export_asset(object_dir,
+                             repair=watertight_repair_enabled())
             report = validate_asset(object_dir)
         except (ExportError, ValidationError, FileNotFoundError) as exc:
             raise BackendError(f"physics validation failed: {exc}") from exc

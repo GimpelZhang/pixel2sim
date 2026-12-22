@@ -785,13 +785,33 @@ class SceneCoordinator:
         except (OSError, ValueError, TypeError):
             pass
         if not (object_dir / "fit.json").exists():
-            # A measured bounding box is enough for a placed box; the authored
-            # program (if any) has no scene-frame pose.  Drop the old export so
-            # a failed fallback cannot leave stale geometry in the scene.
-            self._write_fallback_program(object_dir, force=True)
-            stale = object_dir / "object.xml"
-            if stale.exists():
-                stale.unlink()
+            from p2s.scene.phase8_arms import fit_enabled
+
+            if not fit_enabled() and (object_dir / "program.py").exists():
+                # Phase 8 F4 w/o-fitting arm: keep the authored program and
+                # place it at the measurement initial pose (no optimizer).
+                try:
+                    from p2s.mcp_server.backend import RealBackend
+
+                    initial_pose = RealBackend._initial_pose(object_dir) or {
+                        "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}
+                except Exception:
+                    initial_pose = {"xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}
+                (object_dir / "fit.json").write_text(json.dumps({
+                    "pose": initial_pose,
+                    "parameters": {},
+                    "admitted": True,
+                    "kept_initial": True,
+                    "source": "phase8_arm_no_fitting_measurement_initial",
+                }, indent=2) + "\n", encoding="utf-8")
+            else:
+                # A measured bounding box is enough for a placed box; the authored
+                # program (if any) has no scene-frame pose.  Drop the old export so
+                # a failed fallback cannot leave stale geometry in the scene.
+                self._write_fallback_program(object_dir, force=True)
+                stale = object_dir / "object.xml"
+                if stale.exists():
+                    stale.unlink()
         if not (object_dir / "program.py").exists():
             self._write_fallback_program(object_dir)
         if not (object_dir / "program.py").exists():

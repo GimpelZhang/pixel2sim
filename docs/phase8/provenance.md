@@ -54,6 +54,10 @@ from 0.7644 to 0.8142 and substantially reduces P-Pen from 45.41% to 0.67%.”
 
 1. **溯源成功**：引述三数（0.7644 / 45.41% / 0.67%）**确证出自 arXiv:2610.27690 v1 Table 5**
    （2026-10-20 版本），非 v2（2026-11-26，本地 PDF）。
+   **归因（CP1 用户确认口径）**：v1 Table 5 表注明确 “replaces NeoMCP and NeoSDK with BlenderMCP”
+   （NeoWorld-3 w/ BlenderMCP 行），因此 **45.41% → 0.67% 的消融是整套替换 NeoMCP+NeoSDK
+   为 BlenderMCP 的对比**（不是单独某一个工具）；DINOv3 0.7644 → 0.8142 同属该行对比。
+   本文档与后续对照表按此归因措辞。
 2. **口径钉死**（v1 原文可核对部分）：P-Pen = 重建铰接物体中组成部分相交的物体比例；
    DINOv3 = 参考观测 vs 匹配视图渲染的 DINOv3 相似度；OCD = 重建/真值物体中心距离；
    场景集 = RoboCasa365 10 个 target scenes；输入 = 16 RGB 视图 + **已知相机** + 无传感器深度。
@@ -63,9 +67,15 @@ from 0.7644 to 0.8142 and substantially reduces P-Pen from 45.41% to 0.67%.”
    - v1 的 P-Pen 是旧物体级比例口径 → v2 E.6 改为 manifold3d 实体求交 `d=2V/(AD)>0.005`、
      129 采样 sweeps 等；
    - v1 场景集写 10 target scenes → v2 明确 9 held-out（02–10）。
-   因此三数**不构成 v2 同设定数字**，跨论文对照表须以 v2 Table 4/5 同设定行（Obj@25% /
-   Pair@10cm / OCD / DINOv3 / MLLM / Closed）为主列；kick_off 引述三数在对照表中永久脚注
+   因此三数**不构成 v2 同设定数字**，跨论文对照表须以 v2 **Table 4 + E.5 消融块**同设定行
+   （Obj@25% / Pair@10cm / OCD / DINOv3 / MLLM / Closed；Table 5 为真机机器人对比，属范围外，
+   不作同设定对照）为主列；kick_off 引述三数在对照表中永久脚注
    「出处=v1 Table 5，旧协议（已知相机）/旧定义，非 v2 同设定」。
+   **v1 口径 P-Pen 附加对照（CP1 新增决定）**：四臂上另算 v1 口径 P-Pen
+   =「reconstructed articulated objects whose constituent parts intersect」的对象级部件自交
+   占比（v1 未给阈值；实现用 manifold3d 任一正体积求交 `V>1e-12 m³` 并披露），仅以
+   w/o both→full 的 **delta 方向/幅度**对照 v1 Table 5 的 45.41→0.67 故事；因相机协议
+   （v1 known cameras vs v2 VGGT-Ω）不同源，**绝对值不并排**。
 4. **替代同设定口径**：v2 E.3.3 / E.6 / E.7（Obj@25%、Pair@10cm、OCD、Scene DINOv3 16 固定对、
    MLLM 三分、Closed 面积加权、E.6 穿透）由 P1 逐字实现并在 `docs/phase8/metrics_vs_paper.md`
    逐条对照；运行协议按 CP0④ 严格对齐 v2 A.2.1。

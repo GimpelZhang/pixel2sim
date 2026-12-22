@@ -426,6 +426,50 @@ def test_ppen_paper_separated_boxes_and_object_pair_column(tmp_path):
     assert result["rest"]["penetrating_objects"] == []
 
 
+def test_ppen_v1_object_self_intersection_variant(tmp_path):
+    from p2s.metrics.ppen_paper import evaluate_scene_v1
+
+    _box_obj(tmp_path / "meshes" / "box.obj", (0.2, 0.2, 0.2))
+    # Two single-link objects overlapping across objects: v1 self-intersection
+    # metric does not count cross-object overlap -> 0%.
+    _scene_xml(tmp_path / "cross.xml",
+               [("a", (0.0, 0.0, 0.0), "box.obj", 0.0),
+                ("b", (0.1, 0.0, 0.0), "box.obj", 0.0)])
+    cross = evaluate_scene_v1(tmp_path / "cross.xml")
+    assert cross["total_objects"] == 2
+    assert cross["ppen_v1_percent"] == 0.0
+    # Object A has two links (root + hinged child) overlapping at rest -> self
+    # intersection; object B is separate -> 1/2 objects = 50%.
+    xml = '''<mujoco model="v1_scene">
+  <compiler angle="radian" meshdir="meshes"/>
+  <asset><mesh name="box_mesh" file="box.obj"/></asset>
+  <worldbody>
+    <body name="objA__body" pos="0 0 0">
+      <freejoint name="A_free"/>
+      <inertial pos="0 0 0" mass="1" diaginertia="0.1 0.1 0.1"/>
+      <geom name="A_base" type="mesh" mesh="box_mesh" group="2" contype="0" conaffinity="0" mass="0"/>
+      <body name="objA__lid" pos="0 0 0">
+        <joint name="A_hinge" type="hinge" axis="0 0 1" range="-1 1"/>
+        <inertial pos="0 0 0" mass="1" diaginertia="0.1 0.1 0.1"/>
+        <geom name="A_lid" type="mesh" mesh="box_mesh" group="2" contype="0" conaffinity="0" mass="0"/>
+      </body>
+    </body>
+    <body name="objB__body" pos="2 0 0">
+      <freejoint name="B_free"/>
+      <inertial pos="0 0 0" mass="1" diaginertia="0.1 0.1 0.1"/>
+      <geom name="B_v" type="mesh" mesh="box_mesh" group="2" contype="0" conaffinity="0" mass="0"/>
+    </body>
+  </worldbody>
+</mujoco>
+'''
+    (tmp_path / "self.xml").write_text(xml, encoding="utf-8")
+    result = evaluate_scene_v1(tmp_path / "self.xml")
+    assert result["total_objects"] == 2
+    assert result["objects_with_self_intersection"] == 1
+    assert result["ppen_v1_percent"] == pytest.approx(50.0)
+    assert result["comparable_absolute"] is False
+
+
 def test_ppen_paper_state_sweep_reports_object_union(tmp_path):
     from p2s.metrics.ppen_paper import _state_plan, evaluate_scene
 
