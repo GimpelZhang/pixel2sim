@@ -43,7 +43,7 @@ api:
   max_retries: 2                # transient proxy stalls: two retries
   retry_backoff_s: 2.0
   image_long_edge_px: 768       # bounded image copy sent to the model
-  request_timeout_s: 240       # allow long reasoning; retries cover transients
+  request_timeout_s: 360       # allow long reasoning; retries cover transients (Phase 8: 360 s)
   # The development endpoint is an opencode.ai routing proxy behind Cloudflare:
   # it rejects urllib's default User-Agent (Cloudflare 1010) and requires a
   # session-routing header.  Neither value is a secret.

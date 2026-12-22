@@ -359,7 +359,7 @@ class ObjectAuthor:
                 _trim_images(messages, keep_images=4)
                 turn: TurnResult = self.client.run_turn(
                     messages, tools=tools, system=self.system_prompt,
-                    max_tokens=self.max_tokens)
+                    max_tokens=self.max_tokens, temperature=0.0)
             except LLMError as exc:
                 llm_failures += 1
                 print(f"[author {self.object_id}] LLM error "

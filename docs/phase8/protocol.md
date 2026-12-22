@@ -134,6 +134,16 @@ temperature/重试/解析失败处置写入配置。
   为条件——F1① 已证 0.67% 出自 v1 旧协议/旧定义，**同定义条件不成立**；CP1 决定改为
   四臂 v1 口径 P-Pen 的 w/o both→full delta 方向/幅度对照 v1 Table 5 的 45.41→0.67，
   绝对值不并排）。
+- **评估侧 GT 帧映射与对象匹配（F2/F4/F5）**：
+  - 运行产物位于 VGGT-Ω/估相机坐标系。评测时用**估计相机 vs GT 相机** 16 个相机中心的
+    Umeyama 相似变换（scale+rotation+translation）把预测物体盒映射到 GT 世界帧；
+    该变换只在评测侧计算与使用，**从不回喂运行**（同 `eval_camera_quality.py` 口径）。
+  - GT 物体集 = 项目确定性 10 实体（8 fixture + 2 free，`_gt/<scene>/gt_objects.json`，
+    独立于模型 plan）。预测物体（`scene.xml` 视觉几何 AABB）按 E.3.3 语义兼容+邻近性
+    分配到 GT 物体：free 只与 free 兼容、fixture 与 fixture 兼容，选盒距离最近的 GT；
+    同一 GT 被分配多个预测物体时先合并（AABB 并集）再取中心；未匹配 GT 计失败。
+  - Scene DINOv3 / MLLM 渲染使用运行期估计相机（`runtime_input/cameras.json`）按固定
+    view ID 渲染预测场景，参考为 RGB-only 包的观测 16 图。
 - **基线配对**：F6/F7 相对基线 = P3 full 臂在 `runs_p8/p3/` 的产出；疑点/终评在
   `runs_p8/p7/` 同一 run 根配对比较；若 P6 走 (ii) 则重跑后重新派生四臂并保持配对。
 
