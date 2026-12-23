@@ -770,10 +770,16 @@ def repair_intra_object(run_dir: Path, object_id: str, link_a: str, link_b: str,
     }
 
 
-def repair_scene(run_dir: str | Path, out_dir: str | Path, *,
+def repair_scene(run_dir: str | Path, out_dir: str | Path | None = None, *,
                  max_iterations: int = 60, margin_m: float = 0.004,
-                 consistency_weight: float = 0.25) -> dict[str, Any]:
-    """Run GT-free joint repair on a scene run; writes ledger + returns it."""
+                 consistency_weight: float = 0.25,
+                 in_place: bool = False) -> dict[str, Any]:
+    """Run GT-free joint repair on a scene run; writes ledger + returns it.
+
+    ``in_place=True`` operates directly on ``run_dir`` (used by the deep
+    orchestration loop so every repair round passes through the GT-free joint
+    objective instead of bare translations).
+    """
     from p2s.metrics.ppen_paper import evaluate_scene
     from p2s.scene.assembly import export_scene
     from p2s.scene.penetration_repair import (_load_pose, _set_pose,
@@ -781,12 +787,17 @@ def repair_scene(run_dir: str | Path, out_dir: str | Path, *,
                                               world_object_boxes)
 
     run_dir = Path(run_dir)
-    out_dir = Path(out_dir)
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    shutil.copytree(run_dir, out_dir,
-                    ignore=shutil.ignore_patterns("evaluation", "derived",
-                                                  "_boundary_eval_renders"))
+    if in_place:
+        out_dir = run_dir
+    else:
+        if out_dir is None:
+            raise ValueError("out_dir required when not in_place")
+        out_dir = Path(out_dir)
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        shutil.copytree(run_dir, out_dir,
+                        ignore=shutil.ignore_patterns("evaluation", "derived",
+                                                      "_boundary_eval_renders"))
     cfg = load_config()
     trust = cfg.get("trust_interval", {
         "relative": 0.25, "floor_m": 0.025, "half_size_cap_fraction": 0.5})

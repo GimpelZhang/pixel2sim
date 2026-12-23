@@ -126,6 +126,7 @@ class SceneCoordinator:
             float(repair_round_wall_seconds)
             if repair_round_wall_seconds is not None else None)
         self.budget_stops: list[str] = []
+        self._deep_joint_repairs: list[dict[str, Any]] = []
         self.monitor = None
         # Smoke/testing hook: a fixed plan instead of a planner model call.
         self.plan_override = plan_override
@@ -560,6 +561,33 @@ class SceneCoordinator:
                 else:
                     self._ensure_exported(object_dir)
                     self._ensure_pose(object_dir)
+            # Phase 9 P3 CP2 (2026-12-24): every deep repair round must pass
+            # through the P2 GT-free joint objective (joint_repair) instead of
+            # bare translations; record the round ledger.
+            if self.deep_mode:
+                try:
+                    from p2s.scene.assembly import export_scene as _export_scene
+                    from p2s.scene.joint_repair import repair_scene as _joint_repair
+
+                    _export_scene(self.run_dir)
+                    jr_ledger = _joint_repair(self.run_dir, in_place=True)
+                    self._deep_joint_repairs.append({
+                        "round": rounds,
+                        "n_moves": jr_ledger.get("n_moves"),
+                        "n_unresolved": jr_ledger.get("n_unresolved"),
+                        "n_sweep_repairs": jr_ledger.get("n_sweep_repairs"),
+                        "before_ppen": jr_ledger.get("before", {}).get("ppen_percent"),
+                        "after_ppen": jr_ledger.get("after", {}).get("ppen_percent"),
+                    })
+                    _export_scene(self.run_dir)
+                    print(f"[coordinator] deep round {rounds}: P2 joint repair "
+                          f"moves={jr_ledger.get('n_moves')} "
+                          f"ppen {jr_ledger.get('before', {}).get('ppen_percent')}"
+                          f"->{jr_ledger.get('after', {}).get('ppen_percent')}",
+                          flush=True)
+                except Exception as exc:
+                    print(f"[coordinator] deep P2 joint repair failed: "
+                          f"{type(exc).__name__}: {exc}", flush=True)
 
         self.registry.call(ctx, "finish", {"summary": summary_text or "scene finished"})
         summary = {
@@ -573,6 +601,7 @@ class SceneCoordinator:
             "budget": self.budget.to_dict(),
             "budget_stops": list(self.budget_stops),
             "time": self.time_budget.to_dict(),
+            "deep_joint_repairs": list(self._deep_joint_repairs),
             "total_calls": self.budget.calls_used + sum(
                 int(a.get("budget", {}).get("calls_used", 0)) for a in author_summaries),
             "receipts": str(self.run_dir / "traces" / "tool_receipts.jsonl"),
