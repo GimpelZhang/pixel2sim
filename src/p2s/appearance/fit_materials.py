@@ -164,6 +164,40 @@ def sample_visible_colors(run_dir: Path, cameras_path: Path,
             "n_samples": int(len(arr)),
             "views": sorted(view_hits.get(geom_name, set())),
         }
+    # Pixel-mask fallback for geoms with no aligned vertex samples (visible
+    # geometry whose vertex projection missed the depth tolerance): use the
+    # rendered segmentation mask pixels in each view.  Still a single robust
+    # base colour per geom (low-dimensional parameter), never a texture.
+    if seg_imgs:
+        geom_ids = {int(info["geom_id"]): name
+                    for name, info in ((v.get("geom_name"), v)
+                                       for v in geom_map.values())}
+        for geom_id, geom_name in geom_ids.items():
+            if out.get(geom_name, {}).get("n_samples", 0) >= 10:
+                continue
+            pixel_cols = []
+            hit_views = set()
+            for name, image in observed.items():
+                seg = seg_imgs.get(name)
+                if seg is None or image is None:
+                    continue
+                seg_img = seg[..., 0] if np.ndim(seg) == 3 else seg
+                mask = seg_img == geom_id
+                if int(mask.sum()) < 10:
+                    continue
+                pix = image[mask][:, :3].astype(float) / 255.0
+                if len(pix) > 1500:
+                    pix = pix[::max(1, len(pix) // 1500)][:1500]
+                pixel_cols.append(pix)
+                hit_views.add(name)
+            if pixel_cols:
+                arr = np.concatenate(pixel_cols, axis=0)
+                out[geom_name] = {
+                    "rgb": np.median(arr, axis=0).tolist(),
+                    "n_samples": int(len(arr)),
+                    "views": sorted(hit_views),
+                    "source": "segmentation_mask_pixels",
+                }
     return out
 
 
