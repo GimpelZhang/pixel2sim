@@ -47,12 +47,22 @@ def _write(path: Path, payload: Any) -> None:
 
 
 def _is_fallback(facts: dict[str, Any] | None) -> bool:
+    """Depth-region fallback (the F1① quantity): method-based only.
+
+    A rechecked object whose measurement is ``remeasure_masked_union`` but
+    whose constraint is untrusted is NOT a depth-region fallback; it is tracked
+    separately as low/untrusted confidence.
+    """
     if not facts:
         return True
     method = str(((facts.get("source") or {}).get("method")) or "")
-    conf = facts.get("confidence") or {}
-    if method in FALLBACK_METHODS or "depth_region" in method:
+    return method in FALLBACK_METHODS or "depth_region" in method
+
+
+def _is_low_confidence(facts: dict[str, Any] | None) -> bool:
+    if not facts:
         return True
+    conf = facts.get("confidence") or {}
     return str(conf.get("kind") or "") in ("low", "untrusted")
 
 
@@ -62,6 +72,7 @@ def scene_measurement_quality(run_dir: Path, plan_dir: Path) -> dict[str, Any]:
     planned = [str(e.get("object_id")) for e in plan.get("objects") or []]
     objects = run_dir / "objects"
     fallback = []
+    low_conf = []
     missing = []
     methods: dict[str, int] = {}
     rechecked = []
@@ -79,6 +90,8 @@ def scene_measurement_quality(run_dir: Path, plan_dir: Path) -> dict[str, Any]:
         methods[method] = methods.get(method, 0) + 1
         if _is_fallback(facts):
             fallback.append(oid)
+        if _is_low_confidence(facts):
+            low_conf.append(oid)
         conf = facts.get("confidence") or {}
         if conf.get("rechecked"):
             rechecked.append(oid)
@@ -100,6 +113,10 @@ def scene_measurement_quality(run_dir: Path, plan_dir: Path) -> dict[str, Any]:
         "n_fallback": fallback_count,
         "fallback_objects": sorted(set(fallback) | set(missing)),
         "fallback_fraction": (fallback_count / n_planned) if n_planned else None,
+        "n_low_confidence": len(set(low_conf) | set(missing)),
+        "low_confidence_objects": sorted(set(low_conf) | set(missing)),
+        "low_confidence_fraction": ((len(set(low_conf) | set(missing)) / n_planned)
+                                    if n_planned else None),
         "methods": methods,
         "rechecked_objects": sorted(rechecked),
         "recheck_count": len(rechecked),
@@ -171,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
     fallback_total = sum(r["quality"]["n_planned"] for r in rows)
     fallback_count = sum(r["quality"]["n_fallback"] for r in rows)
     fallback_fraction = (fallback_count / fallback_total) if fallback_total else None
+    lowconf_count = sum(r["quality"]["n_low_confidence"] for r in rows)
+    lowconf_fraction = (lowconf_count / fallback_total) if fallback_total else None
     scene_fallback = [r["quality"]["fallback_fraction"] for r in rows
                       if r["quality"]["fallback_fraction"] is not None]
     obj_vals, pair_vals, ocd_vals = [], [], []
@@ -212,6 +231,8 @@ def main(argv: list[str] | None = None) -> int:
         "fallback_fraction_scene_mean": (statistics.mean(scene_fallback)
                                          if scene_fallback else None),
         "fallback_objects_total": fallback_count,
+        "low_confidence_objects_total": lowconf_count,
+        "low_confidence_fraction": lowconf_fraction,
         "planned_objects_total": fallback_total,
         "obj_at_25": obj_mean,
         "pair_at_10cm": pair_mean,
