@@ -106,4 +106,4 @@ tools/run.sh python tools/phase8/sim2real_boundary_synth.py \
 ```
 
 watchdog 作业：`p8-p6-build`（independent）、`p8-p6-final-honest`（final）、
-`p8-p6-boundary-honest`（边界）、`p8-p7-final-honest-eval`（终评）。
+`p8-p6-boundary-honest-ref`（边界，参考上界；`p8-p6-boundary-abs` 绝对上限敏感性）、`p8-p7-final-honest-eval`（终评）。

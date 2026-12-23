@@ -155,14 +155,22 @@
 
 ## 7. 收尾状态（合并/推送/D1/台账）
 
-- 分支与合并：`phase8` 合并入 `main`（合并 commit 见台账与 git log）；尝试推送
-  `origin`——如无 HTTPS 凭证则推送失败如实记录（不伪造成功）。
-- 最终 D1 回归：见本节下方实测记录（文件证据
-  `/mnt/E/pixel2sim/regression_p8/final/run{1,2}/summary.json` 与
-  `comparison.json`）。
-  - （完成后由本报告更新为明确 ok=true 与 unit/benchmark/scenes/objects 计数）
+- **最终 D1 回归（代码 commit `19c0e7c`；`/mnt/E/pixel2sim/regression_p8/final/`）**：
+  - run1（`run1/summary.json`）：`ok=true`，duration 1660.9 s；unit **572 passed /
+    30 skipped / 0 failed**（602 collected）；benchmark 30/30 build+export+parity；
+    scenes 5/5 load+scan+interaction；objects 20/20 build+export+validate，
+    physics **10/20**（与 Phase 7 一致）；tire_inflator framed 0.7371（未现
+    0.7519 偶发盆地）。
+  - run2（`run2/summary.json`）：`ok=true`，duration 1621.0 s，各层同 run1。
+  - compare（`comparison.json`）：**`ok=true`**（tolerances `param_fraction=1e-4`、
+    `framed_iou=1e-4`；run1 vs run2 零差异）。
+  - **det 守护复核**：`configs/det_guard.yaml`（SHA-256 `599bb3f8…3e8080`）与
+    `configs/optimizer.det.yaml`/`src/p2s/optimizer/det_guard.py` 相对 `main`
+    零 diff（未改口径）；`tests/unit/optimizer/test_det_guard.py` 在 D1 unit 层通过。
+- 分支与合并：`phase8`（最终 docs commit 之后的合并 commit）合并入 `main`；尝试推送
+  `origin` 结果如实见台账 §5（无 HTTPS 凭证则推送失败不伪造）。
 - 台账：`~/robot/pixel2sim_phase8_Complete.md` 结项；watchdog state=done。
-- 测试：Phase 8 单测 50 passed（5 文件）；零 TODO/占位/skip。
+- 测试：Phase 8 单测 50 passed（5 文件，另 D1 unit 层 572 passed）；零 TODO/占位/skip。
 
 ## 8. Phase 7 判定不追溯改判声明
 

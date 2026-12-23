@@ -31,10 +31,12 @@
   ③ OCD 均值 84.78→107.60 cm（上升 26.9%，非下降≥30%）未达。**否决的草稿策略**
   （移出 57–80% untrusted 对象）会人为让 P-Pen/穿透对象数归零但覆盖惩罚 Closed
   从 32.8–77.2% 崩塌至 0.1–35.6%，已在 `protocol.md §9.1` 披露并弃用。
-- F7（视觉保真）**见 acceptance_report（预期过）**：最终结果以终评 JSON 为准；
-  P6 确定性（i）外观导出 + 视觉背景层（预测深度/RGB，无 GT），F6 护栏逐场景相等
-  （9/9 guard_equal=true），Closed 主口径 100%，DINOv3 大幅提升；合成域边界
-  lighting/material/domain 全过（scale 维无传感器深度跳过并披露）。
+- F7（视觉保真）**过（硬）**：P6 确定性（i）外观导出 + 视觉背景层（预测深度/RGB，
+  无 GT），F6 护栏逐场景相等（9/9 guard_equal=true）；DINOv3 0.565→**0.945**（+0.380
+  ≥0.10，≥0.65 硬门过，软 ≥0.76 达到），Closed 主口径 100%；合成域边界
+  lighting/material/domain 全过（material 依赖协议 full 臂参考上界，绝对上限口径
+  下判否已披露；scale 无传感器深度跳过并披露）；MLLM final C4.67/L5.11/F4.67
+  （Function 低参考 4.70 0.03，软目标未全达）。
 - F8（复评/收尾）**完成**：验收报告、交接、合并/推送/台账状态见验收报告与台账。
 
 ## 2. Phase 7 handoff §3 未达/诚实项全量传递（不追溯改判）
@@ -81,9 +83,12 @@
 
 ## 4. D1 回归与 det 守护
 
-- 最终 D1 回归：`/mnt/E/pixel2sim/regression_p8/final/run{1,2}`，两次 `compare`
-  `ok=true`（结果见 `docs/phase8/acceptance_report.md` §4；本文件写完时状态以该节
-  与 `regression_p8/final/comparison.json` 为准）。
+- 最终 D1 回归：`/mnt/E/pixel2sim/regression_p8/final/run{1,2}`（commit `19c0e7c`），
+  两次 `summary.json ok=true`（1660.9 s / 1621.0 s），`comparison.json ok=true`；
+  unit 572 passed/30 skipped/0 failed，benchmark 30/30，scenes 5/5，objects 20/20
+  （physics 10/20 与 Phase 7 一致）。详见 `docs/phase8/acceptance_report.md` §7。
+- det 守护：`configs/det_guard.yaml` SHA-256 `599bb3f8…3e8080` 与 `det_guard.py`/
+  `optimizer.det.yaml` 相对 main 零 diff；`test_det_guard.py` 在 D1 unit 层通过。
 - det 守护：本阶段未改 `configs/optimizer.det.yaml` / `det_guard` 口径；D1 含
   optimizer 精确性检查，按既有守护执行。tire_inflator 偶发盆地仍按 Phase 7 记录
   传递。

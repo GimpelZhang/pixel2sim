@@ -107,8 +107,10 @@
   w/o repair C=1.00/L=1.11/F=1.22；w/o both C=1.00/L=1.11/F=1.00（满分 7）。
   判词一致指向「暗灰/无纹理几何+黑背景，GT 的砖墙/木台面/水槽/把手不可辨」——与
   P3 无材质/灯光/背景的渲染事实一致；相对论文 Codex+BlenderMCP 行 4.22/4.07/4.70
-  差距巨大，属软目标未达，如实记录。P6 收敛后的 final 判分见
-  `runs_p8/p7/final/mllm/mllm_judge.json`/`mllm_summary_final.json` 与验收报告。
+  差距巨大，属软目标未达，如实记录。P6 收敛后的 final（9 场景）判分：
+  **C=4.667 / L=5.111 / F=4.667**（0 错；`runs_p8/p7/final/mllm_summary_final.json`）；
+  对照 Codex+BlenderMCP 参考行 4.22/4.07/4.70：C/L 达到、F 低 0.03 未达（软目标
+  2/3 维达到，如实记录）。
 - 披露：判分器与重建协调器同为 gpt-6-luna（自评偏置）；仅作软参考。
 
 ## 6. CP3 呈报
