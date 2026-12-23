@@ -82,9 +82,12 @@ def collect(runs_root: Path = DEFAULT_RUNS,
         "v1_full_mean_percent": (arms.get("full") or {}).get("ppen_v1_mean"),
         "v1_w_o_both_mean_percent": (arms.get("w_o_both") or {}).get("ppen_v1_mean"),
     } if f5s else {}
+    f6_boundary = f6s.get("boundary") or {}
     f6 = {
         "ycb_c5_passed": f6s.get("ycb_c5_passed"),
-        "lighting_boundary_passed": f6s.get("lighting_boundary_passed"),
+        "lighting_boundary_passed": (f6s.get("lighting_boundary_passed")
+                                     if f6s.get("lighting_boundary_passed") is not None
+                                     else f6_boundary.get("lighting_boundary_passed")),
         "executability_percent": f6s.get("executability_percent"),
     } if f6s else {}
     f7 = {
