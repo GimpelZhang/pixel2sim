@@ -97,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
         env["P2S_GPU_SERIAL"] = "1"
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
+        env["MUJOCO_GL"] = "egl"
         proc = subprocess.Popen(cmd, cwd=str(ROOT), stdout=log,
                                 stderr=subprocess.STDOUT, env=env)
         running[scene] = (proc, log, time.monotonic(), str(log_path))

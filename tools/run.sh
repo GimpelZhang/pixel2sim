@@ -54,6 +54,7 @@ docker run --rm -i \
     -e P2S_REPO_ROOT=/workspace \
     -e P2S_DATA_ROOT=/mnt/E/pixel2sim \
     -e P2S_BLENDER_BIN=/opt/blender/blender \
+    -e MUJOCO_GL="${MUJOCO_GL:-egl}" \
     -e ANTHROPIC_BASE_URL \
     -e ANTHROPIC_AUTH_TOKEN \
     -e ANTHROPIC_API_KEY \
