@@ -142,9 +142,15 @@
 - P0 基线（`docs/phase9/p0_d1.md`）：run1（`0c8141f`）ok=true 580 passed/30 skipped；
   修复 association 排序回归（`01d5fec`）后 run2 ok=true 599 passed；compare **ok=true**
   （notes：新增 Phase 9 单测致计数不同）。
-- **最终 D1 回归**（`/mnt/E/pixel2sim/regression_p9/final/`，代码 commit 见台账/git）：
-  run1/run2/compare 结果在 D1 任务完成后回填本节与台账（见 `docs/phase9/p0_d1.md` 或
-  本节追加）。
+- **最终 D1 回归**（`/mnt/E/pixel2sim/regression_p9/final/`，watchdog `p9-d1-final`）：
+  - run1（commit `8d5d08f`）：ok=true，1608.7 s；unit **600 passed / 30 skipped /
+    0 failed**（631 collected）；benchmark 30/30；scenes 5/5；objects 20/20
+    （physics 10/20 与 Phase 7/8 一致）。
+  - run2（commit `a27717e`，含 F7 终审重判新增单测）：ok=true，1615.4 s；unit
+    **601 passed / 30 skipped / 0 failed**；其余各层同 run1。
+  - `comparison.json`：**ok=true**（benchmark/scenes/objects 逐项一致；unit ok=true，
+    notes：两跑间测试套件新增 1 条 F7 自评判分门禁单测，计数/收集清单不同，均 0 失败）。
+  两跑期间仅文档/gate 配置与单测改动，未改 D1 被测算法路径；D1 最终回归通过。
 
 ## 8. 对外复述纪律
 
