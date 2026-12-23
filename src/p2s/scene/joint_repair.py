@@ -353,12 +353,15 @@ def _sweep_collision_evidence(scene_xml: Path, object_id: str,
              and pair[1].split("::", 1)[0] == object_id]
     if not pairs:
         return None
-    joint_name = str(joint.get("name") or "")
+    joint_full_name = str(joint.get("name") or "")
     # Resolve the SceneLinks joint entry (names match scene.xml joint names).
     entry = next((j for j in scene.joints.get(object_id, [])
-                  if str(j.get("name")) == joint_name), None)
+                  if str(j.get("name")) == joint_full_name), None)
     if entry is None:
         return None
+    prefix = f"{object_id}__"
+    joint_name = (joint_full_name[len(prefix):]
+                  if joint_full_name.startswith(prefix) else joint_full_name)
     lo, hi = float(entry["low"]), float(entry["high"])
     if hi - lo <= 1e-9:
         return None
@@ -728,26 +731,30 @@ def repair_scene(run_dir: str | Path, out_dir: str | Path, *,
     trust = cfg.get("trust_interval", {
         "relative": 0.25, "floor_m": 0.025, "half_size_cap_fraction": 0.5})
     objects_dir = out_dir / "objects"
-    # Per-object measurement anchor (GT-free: measured facts box centre) and
-    # trust allowances.
-    anchors: dict[str, np.ndarray] = {}
-    allowances: dict[str, dict[str, float]] = {}
-    facts_boxes: dict[str, dict[str, Any]] = {}
-    for obj_dir in sorted(p for p in objects_dir.iterdir() if p.is_dir()):
-        facts = _read_json(obj_dir / "facts.json")
-        bbox = facts.get("bbox") or {}
-        center = bbox.get("center")
-        size = bbox.get("size")
-        if center is None or size is None:
-            continue
-        anchors[obj_dir.name] = np.asarray(center, dtype=float)
-        facts_boxes[obj_dir.name] = bbox
-        allowances[obj_dir.name] = {
-            axis: float(trust_allowance(float(center[i]), float(size[i]) / 2.0, trust))
-            for i, axis in enumerate(("x", "y", "z"))}
     xml = out_dir / "scene" / "scene.xml"
     if not xml.exists():
         export_scene(out_dir)
+    # Per-object measurement anchors (GT-free: world AABB centre of the run's
+    # own geometry at the start of repair) and trust allowances.
+    anchors: dict[str, np.ndarray] = {}
+    initial_pose: dict[str, np.ndarray] = {}
+    allowances: dict[str, dict[str, float]] = {}
+    facts_boxes: dict[str, dict[str, Any]] = {}
+    initial_boxes = world_object_boxes(xml)
+    for obj_dir in sorted(p for p in objects_dir.iterdir() if p.is_dir()):
+        oid = obj_dir.name
+        box = initial_boxes.get(oid)
+        if not box:
+            continue
+        center = box.get("center")
+        size = box.get("size")
+        pose = _load_pose(obj_dir) or {}
+        anchors[oid] = np.asarray(center, dtype=float)
+        initial_pose[oid] = np.asarray(pose.get("xyz") or [0.0, 0.0, 0.0], dtype=float)
+        facts_boxes[oid] = _read_json(obj_dir / "facts.json").get("bbox") or {}
+        allowances[oid] = {
+            axis: float(trust_allowance(float(center[i]), float(size[i]) / 2.0, trust))
+            for i, axis in enumerate(("x", "y", "z"))}
     before = evaluate_scene(xml, state_mode="rest")
     moves: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
@@ -816,18 +823,21 @@ def repair_scene(run_dir: str | Path, out_dir: str | Path, *,
                 object_dir = objects_dir / oid
                 pose = _load_pose(object_dir)
                 pos = np.asarray(pose["xyz"], dtype=float)
-                current_offset = pos - anchors[oid]
+                offset = pos - initial_pose[oid]
                 move_dir = np.zeros(3)
                 move_dir[axis] = direction
-                # Largest move within the remaining trust allowance.
-                allow_vec = np.asarray([allowances[oid]["x"],
-                                        allowances[oid]["y"],
-                                        allowances[oid]["z"]]) - current_offset
-                remaining = float(allow_vec[axis] * direction)
-                move = min(needed, max(0.0, remaining))
+                # Remaining trust budget on this axis (cumulative displacement
+                # from the initial placement, measured against the trust
+                # interval of the object's world coordinate).
+                budget = float(allowances[oid][("x", "y", "z")[axis]])
+                # Find max move along move_dir keeping |offset+move_dir*t|<=budget.
+                max_axis = float(offset[axis])
+                target = max_axis + direction * needed
+                clipped = float(np.clip(target, -budget, budget))
+                move = abs(clipped - max_axis)
                 if move > 1e-6:
-                    new_offset = current_offset + move_dir * move
-                    cost_before = _measurement_cost(current_offset, allowances[oid])
+                    new_offset = offset + move_dir * move
+                    cost_before = _measurement_cost(offset, allowances[oid])
                     cost_after = _measurement_cost(new_offset, allowances[oid])
                     if np.isfinite(cost_after):
                         objective = joint_objective(
