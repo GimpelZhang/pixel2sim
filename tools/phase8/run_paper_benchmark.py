@@ -122,7 +122,10 @@ def run_full_arm(scene_id: str, *, scene_dir: Path, p2_dir: Path,
                  agents_config: Path = DEFAULT_AGENTS_CONFIG,
                  config_overrides: dict[str, Any] | None = None,
                  frame_check: bool = True,
-                 force: bool = False) -> dict[str, Any]:
+                 force: bool = False,
+                 min_rounds: int = 1,
+                 deep_mode: bool = False,
+                 critic_max_objects: int = 3) -> dict[str, Any]:
     from p2s.agents.llm_client import LLMClient
     from p2s.agents.scene_coordinator import SceneCoordinator
     from p2s.scene.rgb_only import assert_derived_runtime_input, assert_rgb_only
@@ -159,7 +162,8 @@ def run_full_arm(scene_id: str, *, scene_dir: Path, p2_dir: Path,
     coordinator = SceneCoordinator(
         run_dir, runtime_input, client=client, plan_override=plan,
         config_path=config_path, max_rounds=int(max_rounds),
-        frame_check=bool(frame_check))
+        frame_check=bool(frame_check), min_rounds=int(min_rounds),
+        deep_mode=bool(deep_mode), critic_max_objects=int(critic_max_objects))
     summary = coordinator.run()
     wall_s = time.monotonic() - started
     receipts = _receipt_counts(run_dir)
@@ -370,6 +374,9 @@ def main(argv: list[str] | None = None) -> int:
     full.add_argument("--object-wall-s", type=float, default=None)
     full.add_argument("--no-frame-check", action="store_true")
     full.add_argument("--force", action="store_true")
+    full.add_argument("--min-rounds", type=int, default=1)
+    full.add_argument("--deep-mode", action="store_true")
+    full.add_argument("--critic-max-objects", type=int, default=3)
 
     derive = sub.add_parser("derive", help="mechanically derive the other 3 arms")
     derive.add_argument("--run-dir", required=True)
@@ -395,7 +402,9 @@ def main(argv: list[str] | None = None) -> int:
             max_rounds=args.max_rounds,
             agents_config=Path(args.agents_config),
             config_overrides=overrides or None,
-            frame_check=not args.no_frame_check, force=args.force)
+            frame_check=not args.no_frame_check, force=args.force,
+            min_rounds=args.min_rounds, deep_mode=args.deep_mode,
+            critic_max_objects=args.critic_max_objects)
         print(json.dumps(meta, indent=2, ensure_ascii=False, default=str))
         return 0
     if args.command == "derive":
