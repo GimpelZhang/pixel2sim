@@ -171,7 +171,7 @@
   无冲突）。**推送尝试失败（如实记录）**：`GIT_TERMINAL_PROMPT=0 git push origin main
   phase8` → rc=128 `fatal: could not read Username for 'https://github.com': terminal
   prompts disabled`（本会话无可用 HTTPS 凭证，未打印/未读取任何凭证）；`origin/main`
-  仍为 `93eb42c`，本地 `main` 领先 `origin/main` 14 提交未推送（与 Phase 7 顺延的推送债合并记录，
+  仍为 `93eb42c`，本地 `main` 领先 `origin/main` 若干提交（全部 Phase 8 提交与 merge）未推送（与 Phase 7 顺延的推送债合并记录，
   不伪造已推送）。
 - 台账：`~/robot/pixel2sim_phase8_Complete.md` 结项；watchdog state=done。
 - 测试：Phase 8 单测 50 passed（5 文件，另 D1 unit 层 572 passed）；零 TODO/占位/skip。
