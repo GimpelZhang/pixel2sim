@@ -4,8 +4,9 @@
   `26629304cb23e0c0c059147e47ed33a3409ae70a4805c9cd4a3a21ae2c041527`）；原文核查见
   `docs/phase8/provenance.md`。
 - 机读协议：`configs/paper_protocol.yaml`、`configs/judge.yaml`。
-- 单元测试：`tests/unit/metrics/test_phase8_paper_metrics.py`（18 passed，含
-  `import manifold3d` 预检、边界与已知 GT 合成用例）。
+- 单元测试：Phase 8 五文件合计 **50 passed**（`test_phase8_paper_metrics.py` 19 含
+  `import manifold3d` 预检/边界/已知 GT 合成用例；`test_rgb_only_guard.py` 13；
+  `test_scene_assembly.py` 13；`test_phase8_arms.py` 4；`test_repair_v2.py` 1）。
 - 原则：原文定义逐字实现、口径歧义显式披露；不重定义阈值、不用近似替代。
 
 ## 1. 指标实现总表
@@ -56,7 +57,7 @@
 
 ## 4. 运行/验证
 
-- 单测：`tools/run.sh python -m pytest tests/unit/metrics/test_phase8_paper_metrics.py tests/unit/scene/test_scene_assembly.py -q`（32 passed）。
+- 单测：`tools/run.sh python -m pytest tests/unit/metrics/test_phase8_paper_metrics.py tests/unit/scene/test_rgb_only_guard.py tests/unit/scene/test_phase8_arms.py tests/unit/metrics/test_repair_v2.py tests/unit/scene/test_scene_assembly.py -q`（50 passed）。
 - 口径落地：`docs/phase8/protocol.md`、`configs/paper_protocol.yaml`。
 - P-Pen declared 重算：`/mnt/E/pixel2sim/runs_p8/p0/ppen_declared_recompute.json`
   （legacy 0% 复现；declared = no-exempt 31.82/53.57/6.67/7.27/58.33%）。

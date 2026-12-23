@@ -13,7 +13,7 @@ table4_v2:
     codex:                 {obj_at_25: 0.270, pair_at_10cm: 0.012, ocd_cm: 50.6,  dinov3: 0.743, complete: 4.15, layout: 4.04, function: 4.19, closed_percent: 82.5}
     codex_blendermcp:      {obj_at_25: 0.197, pair_at_10cm: 0.005, ocd_cm: 56.9,  dinov3: 0.761, complete: 4.22, layout: 4.07, function: 4.70, closed_percent: 99.9}
     codex_neomcp:          {obj_at_25: 0.412, pair_at_10cm: 0.069, ocd_cm: 27.8,  dinov3: 0.846, complete: 4.74, layout: 5.19, function: 5.37, closed_percent: 96.2}
-    neoworld3_single_agent:{obj_at_25: 0.419, pair_at_10cm: 0.072, ocd_cm: 28.0,  dinov3: 0.809, complete: 4.30, layout: 4.85, function: 4.78, closed_percent: 99.1}
+    neoworld3_single_agent: {obj_at_25: 0.419, pair_at_10cm: 0.072, ocd_cm: 28.0,  dinov3: 0.809, complete: 4.30, layout: 4.85, function: 4.78, closed_percent: 99.1}
     neoworld3_wo_fitting:  {obj_at_25: 0.640, pair_at_10cm: 0.233, ocd_cm: 19.4,  dinov3: 0.832, complete: 4.44, layout: 4.74, function: 5.07, closed_percent: 100.0}
     neoworld3_wo_repair:   {obj_at_25: 0.685, pair_at_10cm: 0.284, ocd_cm: 15.6,  dinov3: 0.863, complete: 4.85, layout: 5.37, function: 5.78, closed_percent: 77.9}
     neoworld3_full:        {obj_at_25: 0.685, pair_at_10cm: 0.284, ocd_cm: 15.6,  dinov3: 0.863, complete: 4.85, layout: 5.37, function: 5.78, closed_percent: 100.0}

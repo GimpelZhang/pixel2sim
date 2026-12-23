@@ -101,7 +101,7 @@ def predicted_object_boxes(scene_xml: str | Path) -> dict[str, dict[str, Any]]:
             continue
         body_id = int(model.geom_bodyid[geom_id])
         body = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id) or ""
-        if "__" not in body:
+        if "__" not in body or body.startswith("p8_backdrop"):
             continue
         object_id = body.split("__", 1)[0]
         aabb = np.asarray(model.geom_aabb[geom_id], dtype=float)

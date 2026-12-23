@@ -77,6 +77,14 @@ def collect_scene(scene: str, runs_root: Path,
         closed = arm_summary.get("closed_primary")
         dino = arm_summary.get("scene_dinov3")
         mllm = metrics.get("mllm") or {}
+        if not mllm:
+            arm_dir = scene_dir if arm == "full" else scene_dir / "derived" / arm
+            judge_path = arm_dir / "evaluation" / "mllm" / "mllm_judge.json"
+            if judge_path.exists():
+                try:
+                    mllm = _read_json(judge_path)
+                except ValueError:
+                    mllm = {}
         data["arms"][arm] = {
             "ok": bool(metrics) and not arm_summary.get("missing"),
             "obj_at_25": placement.get("obj_at_25"),

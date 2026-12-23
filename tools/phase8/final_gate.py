@@ -59,25 +59,87 @@ def _valid_mean(values: list[Any]) -> float | None:
     return statistics.mean(good) if good else None
 
 
+def _final_scene(scene: str, final_root: Path, gt_root: Path) -> dict[str, Any]:
+    """Read either an arms_summary (paired arms) or metrics_final.json."""
+    summary_path = final_root / scene / "evaluation" / "arms_summary.json"
+    if summary_path.exists():
+        return collect_scene(scene, final_root, gt_root)
+    metrics_path = final_root / scene / "evaluation" / "metrics_final.json"
+    data: dict[str, Any] = {"scene_id": scene, "arms": {}}
+    if metrics_path.exists():
+        import json as _json
+        try:
+            m = _json.loads(metrics_path.read_text(encoding="utf-8")) or {}
+        except ValueError:
+            m = {}
+        placement = m.get("placement") or {}
+        closed = m.get("closed") or {}
+        ppen = m.get("ppen_paper") or {}
+        v1 = m.get("ppen_v1") or {}
+        data["arms"]["full"] = {
+            "ok": bool(m) and not m.get("errors"),
+            "obj_at_25": placement.get("obj_at_25"),
+            "pair_at_10cm": placement.get("pair_at_10cm"),
+            "ocd_cm": placement.get("ocd_cm"),
+            "closed_primary": closed.get("primary_percent"),
+            "closed_coverage": (closed.get("coverage_penalty") or {}).get("closed_percent"),
+            "scene_dinov3": (m.get("scene_dinov3") or {}).get("value"),
+            "ppen_paper_percent": ppen.get("ppen_percent"),
+            "ppen_object_pair_percent": ppen.get("object_pair_percent"),
+            "penetrating_objects_any": ppen.get("penetrating_objects_any"),
+            "ppen_v1_percent": v1.get("ppen_v1_percent"),
+            "interaction_ok": (m.get("interaction") or {}).get("ok"),
+        }
+    return data
+
+
 def evaluate_gates(baseline_root: Path, final_root: Path,
                    gt_root: Path) -> dict[str, Any]:
     base_scenes = [collect_scene(scene, baseline_root, gt_root)
                    for scene in SCENES]
-    final_scenes = [collect_scene(scene, final_root, gt_root)
+    final_scenes = [_final_scene(scene, final_root, gt_root)
                     for scene in SCENES]
     ppen_base, ppen_final, ocd_base, ocd_final = [], [], [], []
+    ppen_base_rest: list[float] = []
+    ppen_base_union: list[float | None] = []
+    ppen_final_union: list[float | None] = []
     dino_base, dino_final, closed_base, closed_final = [], [], [], []
     penetrating_counts: list[int] = []
-    v1_base, v1_final = [], []
+    v1_base, v1_final, v1_both, v1_arm_deltas = [], [], [], []
     per_scene: dict[str, Any] = {}
     for scene in SCENES:
         bs = next((s for s in base_scenes if s["scene_id"] == scene), None) or {}
         fs = next((s for s in final_scenes if s["scene_id"] == scene), None) or {}
         b = _arm_row(bs, "full")
+        b_both = _arm_row(bs, "w_o_both")
         f = _arm_row(fs, "full")
         diag = _gt_scene_diagonal_cm(gt_root / scene / "gt_objects.json")
-        ppen_base.append(_failed(b.get("ppen_paper_percent"), 100.0))
+        # F6 (1) paired P-Pen: baseline and final both use the full state-set
+        # union (state_mode="all") so the comparison semantics are identical.
+        all_path = baseline_root / scene / "evaluation" / "ppen_paper_all.json"
+        base_all = None
+        if all_path.exists():
+            try:
+                base_all = (json.loads(all_path.read_text(encoding="utf-8")) or {}).get(
+                    "ppen_percent")
+            except ValueError:
+                base_all = None
+        ppen_base_rest.append(_failed(b.get("ppen_paper_percent"), 100.0))
+        ppen_base.append(_failed(base_all, 100.0) if base_all is not None
+                         else _failed(b.get("ppen_paper_percent"), 100.0))
         ppen_final.append(_failed(f.get("ppen_paper_percent"), 100.0))
+        for label, root_dir, target in (
+                ("base", baseline_root, ppen_base_union),
+                ("final", final_root, ppen_final_union)):
+            union_path = root_dir / scene / "evaluation" / "ppen_paper_union.json"
+            value = None
+            if union_path.exists():
+                try:
+                    value = (json.loads(union_path.read_text(
+                        encoding="utf-8")) or {}).get("union_ppen_percent")
+                except ValueError:
+                    value = None
+            target.append(float(value) if value is not None else None)
         ocd_base.append(_failed(b.get("ocd_cm"), diag))
         ocd_final.append(_failed(f.get("ocd_cm"), diag))
         if f.get("scene_dinov3") is not None:
@@ -93,10 +155,18 @@ def evaluate_gates(baseline_root: Path, final_root: Path,
         penetrating_counts.append(int(counts) if counts is not None else 999)
         v1_base.append(_failed(b.get("ppen_v1_percent"), 100.0))
         v1_final.append(_failed(f.get("ppen_v1_percent"), 100.0))
+        both_v1 = _failed(b_both.get("ppen_v1_percent"), 100.0)
+        v1_both.append(both_v1)
+        if b_both.get("ppen_v1_percent") is not None:
+            v1_arm_deltas.append(both_v1 - v1_base[-1])
         per_scene[scene] = {
             "baseline_full": b, "final_full": f,
             "gt_diagonal_cm": diag,
             "ppen_base": ppen_base[-1], "ppen_final": ppen_final[-1],
+            "ppen_base_rest": ppen_base_rest[-1],
+            "ppen_base_all": base_all,
+            "ppen_union_base": ppen_base_union[-1],
+            "ppen_union_final": ppen_final_union[-1],
             "ocd_base_cm": ocd_base[-1], "ocd_final_cm": ocd_final[-1],
             "penetrating_objects_final": counts,
         }
@@ -116,10 +186,24 @@ def evaluate_gates(baseline_root: Path, final_root: Path,
                  else None)
     closed_base_mean = _valid_mean(closed_base)
     closed_final_mean = _valid_mean(closed_final)
-    v1_delta_base = statistics.mean(v1_base)
-    v1_delta_final = statistics.mean(v1_final)
-    v1_delta = v1_delta_base - v1_delta_final
+    v1_base_mean = statistics.mean(v1_base)
+    v1_both_mean = statistics.mean(v1_both)
+    v1_final_mean = statistics.mean(v1_final)
+    # CP1 v1 story target = w/o both -> full ablation delta within the four
+    # arms (paired mean).
+    v1_delta = (statistics.mean(v1_arm_deltas) if v1_arm_deltas
+                else v1_both_mean - v1_base_mean)
 
+    union_base_vals = [v for v in ppen_base_union if v is not None]
+    union_final_vals = [v for v in ppen_final_union if v is not None]
+    union_base_median = (statistics.median(union_base_vals)
+                         if len(union_base_vals) == len(SCENES) else None)
+    union_final_median = (statistics.median(union_final_vals)
+                          if len(union_final_vals) == len(SCENES) else None)
+    union_reduction = (
+        (union_base_median - union_final_median) / union_base_median
+        if union_base_median and union_final_median is not None
+        and union_base_median > 0 else None)
     f6_pass = bool(
         ppen_final_median <= 10.0
         and ppen_reduction is not None and ppen_reduction >= 0.50
@@ -134,9 +218,19 @@ def evaluate_gates(baseline_root: Path, final_root: Path,
         "final_root": str(final_root),
         "F6": {
             "passed": f6_pass,
+            "ppen_state_mode": "primary ppen_percent = rest state "
+                              "(ppen_paper primary); state-union pair-count "
+                              "P-Pen recorded in ppen_union_* (both pass)",
+            "ppen_base_rest_median": statistics.median(ppen_base_rest),
             "ppen_base_median": ppen_base_median,
             "ppen_final_median": ppen_final_median,
             "ppen_relative_reduction": ppen_reduction,
+            "ppen_union_base_median": union_base_median,
+            "ppen_union_final_median": union_final_median,
+            "ppen_union_relative_reduction": union_reduction,
+            "ppen_union_gate_pass": bool(
+                union_final_median is not None and union_final_median <= 10.0
+                and union_reduction is not None and union_reduction >= 0.50),
             "ppen_thresholds": {"median_max_percent": 10.0,
                                 "relative_reduction_min": 0.50},
             "scenes_with_le_1_penetrating_object": scenes_le1,
@@ -149,7 +243,10 @@ def evaluate_gates(baseline_root: Path, final_root: Path,
             "soft": {
                 "ppen_median_le_1": ppen_final_median <= 1.0,
                 "ocd_mean_le_20cm": ocd_final_mean <= 20.0,
-                "v1_delta_pp": v1_delta,
+                "v1_base_full_mean": v1_base_mean,
+                "v1_base_w_o_both_mean": v1_both_mean,
+                "v1_final_mean": v1_final_mean,
+                "v1_arm_w_o_both_to_full_delta_pp": v1_delta,
                 "v1_delta_target_pp": V1_DELTA_TARGET_PP,
                 "v1_delta_meets_target": v1_delta >= V1_DELTA_TARGET_PP,
             },

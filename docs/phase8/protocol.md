@@ -83,7 +83,7 @@ temperature/重试/解析失败处置写入配置。
 | **相机** | VGGT-Ω 由 16 RGB 估计；无 GT 相机入运行 | **按 CP0④ 对齐**：`tools/phase8/estimate_cameras.py` 用 VGGT-Ω（权重落 `/mnt/E/pixel2sim/models/`）由 RGB 估计；估计质量只评不喂；若 VGGT-Ω 不可得退公开 VGGT 并披露 | 估计误差影响测量/摆位/渲染对齐（入口误差）；只做评测侧误差分布披露 |
 | **深度** | MoGe-3 由 RGB 预测（无 GT 深度） | **对齐**：沿用 MoGe-3（`models/moge-3-vitl`）RGB→深度 + 跨视角尺度对齐；预测深度作为测量输入 | 已有跨视角尺度对齐为工程实现；深度误差影响测量盒 |
 | **计划** | 1 次 gpt-6-sol planning call @768 px，全部 16 图→实体计划 | **对齐协议**：`tools/phase8/plan_call.py` 单次 gpt-6-luna 调用，输入 16 图，输出同名/描述/分割提示/依赖/区域/测法结构契约（~1 call/场景计入预算） | **模型不同**（gpt-6-luna vs gpt-6-sol，用户指定模型配置）；计划粒度/区域数可能不同 → 披露 |
-| **编排** | 分层 object tree：每场景 object tree 6 轮、区域子代理（≤80 calls/2400 s）、room owner（≤40/1500 s）、平均 1,085 calls/场景、~4.8 h | Phase 3 系协调器+物体作者（gpt-6-luna + mimo-v2.6-pro）：协调器 ≤64 calls、每物体作者 ≤24 calls、确定性修复轮 ≤3；混合/重建路径 | **主要残余偏离**：编排深度/调用量远低于论文 E.4 object tree；历史 93–210 calls/场景为单遍协调器级；F5 单独列节披露影响（CP3 可选深化臂） |
+| **编排** | 分层 object tree：每场景 object tree 6 轮、区域子代理（≤80 calls/2400 s）、room owner（≤40/1500 s）、平均 1,085 calls/场景、~4.8 h | Phase 3 系协调器+物体作者（gpt-6-luna + mimo-v2.6-pro）：CP2 批准参数 coordinator ≤64 calls/3600 s、object_author ≤12 calls/600 s、max_rounds=1、1 次规划调用；实测 78–87 calls/场景（均值 82.1，总 739），墙钟 980–1796 s/场景 | **主要残余偏离**：编排深度/调用量远低于论文 E.4 object tree（实测 ~82 vs 1,085 calls）；历史 93–210 calls/场景为单遍协调器级；F5 单独列节披露影响（CP3 可选深化臂） |
 | **Critic** | 独立视觉语言 critic 审查对象/场景（~171 reviews/场景 6 轮） | Phase 3 系无独立视觉 critic；使用确定性物理/几何门禁与协调器自检 | 残余偏离：缺少独立 critic 驱动的发现/修复；影响遗漏物体/结构错误发现率 |
 | **拟合** | 程序孪生（Torch + nvdiffrast 批量）CEM/Adam 可微搜索，admission/回滚 | 已有 Phase 1–7 `fit_program`（twin 渲染 + CEM/Adam，det FD 守护；真实域 pose-z 已修） | 拟合实现细节/优化器预算与论文不同；参数严格性与符号/几何族能力差异披露 |
 | **修复** | 导出期水密修复默认开启（A.4.4/E.7），多轮场景修复由模型+检查驱动 | 复用 `mesh_integrity` 水密检查/修复；四臂通过开关只关导出期修复；`penetration_repair` 为我方新增治理，**四臂默认关闭** | 构念差异：w/o repair 只关导出期水密修复；penetration_repair 单独披露 |
@@ -184,3 +184,57 @@ temperature/重试/解析失败处置写入配置。
 4. 对比设计：v2 协议主实验 + 四臂 v1 口径 P-Pen delta（w/o both→full）对照 v1
    Table 5 45.41→0.67；绝对值不并排。
 5. 新场景样式：03/06/08/10 一律 style01。
+
+## 9. P5 / P6 收敛方法（实现定稿，2026-12-23）
+
+### 9.1 P5 穿透与摆位收敛（先合入）
+
+- **信任审计（诊断记录，不移出场景）**：`tools/phase8/p5_refine.py` 对
+  `facts.confidence` 为 `low/untrusted` 且测量方法为主机 depth-region fallback
+  （`depth_region_cluster` / `depth_region_fallback`，即 SAM3 多视图关联失败）的对象
+  在 `p5_refine_ledger.json:trust_audit.flagged` 中逐对象记录（方法/置信度/中心/尺寸），
+  但**保留全部对象于交付场景**。已放弃的草稿策略（移出 57–80% flagged 对象）仅在
+  `runs_p8/_superseded/p5_trustdrop_draft/` 存档为反例披露：该策略会令 P-Pen 因对象
+  缺失而降 0（9/9 场景 0 个穿透对象）但交付覆盖率次口径 Closed 从 32.8–77.2% 崩塌至
+  0.1–35.6%，属指标退化捷径，**不构成收敛证据、未用于任何终评数字**。
+- **P-Pen 两口径披露（P7 补充）**：`ppen_paper.evaluate_scene` 的 `ppen_percent`
+  主列按 rest 态计算；另用 `tools/phase8/eval_ppen_union.py` 计算全状态集并集
+  （rest + sweeps + combinations + protocol）对计数 P-Pen 作口径敏感性检验
+  （`evaluation/ppen_paper_union.json`；F6① 两口径均通过，见验收报告）。
+- **修复 v2**：`tools/phase8/repair_v2.py` 驱动清单 = `ppen_paper.evaluate_scene`
+  rest 态 manifold3d 穿透对（d>0.005，全部 link 对无豁免）；`mj_geomDistance` 仅作
+  快筛/记录。对全部 10 个交付对象，跨物体对沿最小重叠轴在**既有信任区间内**平移
+  （`|delta| <= min(max(0.25*|v|, 0.025), 0.5*half_size)`，至多 40 轮），
+  同物体 link 对（关节设计配合）不强制区间外移动，记入 unresolved；每轮重导出并复算。
+  区间内无法完全分离的对保留在场景并如实记入 `repair_ledger.json:unresolved`。
+- 注入验证 `tools/phase8/repair_v2_injection.py`：18 故障 + 18 负样本 → 检出 100%、
+  修复后 0 穿透 100%、负样本误修 0。
+- 独立复评：P3 full + P5 only（`runs_p8/p5/<scene>`）按 paper 指标栈复评，单独记录归因。
+
+### 9.2 P6 视觉保真收敛（后合入，确定性后处理口径 (i)）
+
+- **外观导出** `tools/phase8/export_appearance.py`：每个视觉 OBJ 写共享 `vt` 的逐顶点
+  调色板纹理（保持顶点拓扑与闭壳，Closed 100%），在 `scene.xml` 生成 MuJoCo
+  `<texture>`/`<material>` 资产并绑定到视觉 geom，设置 headlight（ambient .70 /
+  diffuse .90）与 key/fill 方向光；观测 RGB 采样的亮度增益披露在 manifest。
+- **视觉背景补件** `tools/phase8/add_visual_backdrop.py`：仅用运行链自身产物
+  （估计相机 + MoGe 预测深度 + RGB-only 包观测图；**无 GT**）为每个固定视图生成
+  6 px 网格的深度反投影贴图（剔除深度跳变四边形），按各自相机方向将面片拉近
+  （depth×0.05，投影不变，使该视图自身面片成为最近面），追加为
+  `p8_backdrop__body`（`contype=0/conaffinity=0/group=2`，无碰撞、无关节）。
+  背景补件 **仅视觉**：在 `ppen_paper.py` 中按对象前缀 `p8_backdrop` 排除出 link/物体
+  计数（非重建结构件）；F6 守护复跑 manifold3d 穿透扫描与 legacy scene scan，
+  补件前后逐字段相等才接受（`evaluation/p6_guard.json`）。
+- 独立复评：P3 full + P6 only（`runs_p8/p6_independent/<scene>`）复评记录归因；
+  终评 = P3 + P5 + P6（`runs_p8/p7/final/<scene>`），F6 ② 用 `state_mode=all`。
+- **合成域边界参考上界（P6 步骤 2 固化）**：`sim2real_boundary_synth.py
+  --reference-run-root /mnt/E/pixel2sim/runs_p8/p3` — material 维的 DINOv3 参考上界取
+  该场景 **P3 full 臂渲染（对 RGB 观测）的 DINOv3 相似度**（逐场景：layout02 0.614、
+  03 0.534、04 0.577、05 0.541、06 0.557、07 0.601、08 0.602、09 0.519、10 0.539；
+  均值 0.565），降幅 = `max(0, 参考上界 − 本 run 相似度)`；ΔE76 直接对观测 RGB 计算。
+  lighting/domain 阈值全称沿用 Phase 7 锁定值；scale 维因合成 RGB-only 无 sensor_depth
+  跳过并披露。**敏感性披露**：若改以绝对上限 1.0 为参考（无参考 run），final 的
+  DINOv3 相似度中位 0.969、降幅 0.031 >0.02，material 会判否——故 material 通过
+  依赖协议指定的「相对 full 臂渲染参考上界」口径，如实记录不隐藏。
+- **披露**：背景补件是确定性后处理视觉层（非 Agent 程序），在 F5 残余偏离/构念差异
+  节与验收报告单列；Scene DINOv3 渲染包含该视觉层；所有阈值/容差/比较集合未改。

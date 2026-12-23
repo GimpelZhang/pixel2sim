@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""Phase 8 P5: trust audit + penetration/placement convergence (repair v2).
+"""Phase 8 P5: trust audit diagnostics + penetration/placement convergence.
 
-Two deterministic stages on top of the P3 full-arm artifacts (no model calls):
+Deterministic stage on top of the P3 full-arm artifacts (no model calls):
 
-1. **Trust audit (measurement recheck)**: objects whose measured facts have
-   low/untrusted provenance and come from the host depth-region fallback
-   (``method`` = ``depth_region_cluster`` / ``depth_region_fallback``, i.e.
-   SAM3 multi-view association failed) are downgraded to untrusted and
-   excluded from the delivered scene (``object.xml`` renamed to
-   ``object.xml.untrusted``, visual meshes moved to ``meshes_untrusted``, issue
-   ledger recorded).  Reliable measurements (multi-view instance association
-   or colour-seeded free-object association) are kept.  This follows the
-   Phase 7 P3 governance policy: never force an out-of-trust-interval move;
-   record the downgrade instead.
+1. **Trust audit (diagnostic only, no object exclusion)**: objects whose
+   measured facts have low/untrusted provenance and come from the host
+   depth-region fallback (``method`` = ``depth_region_cluster`` /
+   ``depth_region_fallback``, i.e. SAM3 multi-view association failed) are
+   flagged in the ledger (``trust_audit``).  They are **kept in the delivered
+   scene**: dropping them would degenerate the penetration metrics (P-Pen
+   would fall to 0 by removing 57-80% of the objects and delivered coverage
+   would collapse), so exclusion is recorded only as a rejected draft and
+   never applied.
 2. **Penetration repair v2**: manifold3d-driven trust-interval translations
-   (``tools/phase8/repair_v2.py``) on the remaining trusted objects.
+   (``tools/phase8/repair_v2.py``) on all delivered objects; pairs that cannot
+   be separated inside the trust interval stay in the scene and are recorded
+   as ``unresolved`` in the issue ledger (never hidden, never dropped).
 
     tools/run.sh python tools/phase8/p5_refine.py \
         --run-dir <P3 full run> --out-dir <P5 run dir>
@@ -56,12 +57,16 @@ def _write_json(path: Path, payload: Any) -> None:
 
 
 def trust_audit(run_dir: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Return (dropped_records, kept_records); drop untrusted fallback objects."""
+    """Return (flagged_records, kept_records) without modifying the scene.
+
+    Flagged = low/untrusted confidence from the host depth-region fallback.
+    They stay in the delivered scene; exclusion is only a diagnostic.
+    """
     objects_dir = run_dir / "objects"
-    dropped: list[dict[str, Any]] = []
+    flagged: list[dict[str, Any]] = []
     kept: list[dict[str, Any]] = []
     if not objects_dir.is_dir():
-        return dropped, kept
+        return flagged, kept
     for object_dir in sorted(p for p in objects_dir.iterdir() if p.is_dir()):
         object_xml = object_dir / "object.xml"
         if not object_xml.exists():
@@ -82,17 +87,12 @@ def trust_audit(run_dir: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any
             "size": ((facts.get("bbox") or {}).get("size")),
         }
         if untrusted and is_fallback:
-            object_xml.rename(object_dir / "object.xml.untrusted")
-            for name in ("meshes", "fit.json"):
-                src = object_dir / name
-                if src.exists():
-                    src.rename(object_dir / f"{name}_untrusted")
-            record["action"] = "excluded_untrusted_depth_region_fallback"
-            dropped.append(record)
+            record["action"] = "flagged_untrusted_fallback_kept"
+            flagged.append(record)
         else:
             record["action"] = "kept"
             kept.append(record)
-    return dropped, kept
+    return flagged, kept
 
 
 def refine(run_dir: str | Path, out_dir: str | Path, *,
@@ -103,31 +103,31 @@ def refine(run_dir: str | Path, out_dir: str | Path, *,
     out_dir = Path(out_dir)
     if out_dir.exists():
         shutil.rmtree(out_dir)
+    out_dir.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="p5_audit_",
-                                     dir=str(out_dir.parent if out_dir.parent.exists()
-                                             else None)) as tmp:
+                                     dir=str(out_dir.parent)) as tmp:
         work = Path(tmp) / "run"
         shutil.copytree(run_dir, work,
                         ignore=shutil.ignore_patterns("evaluation", "derived"))
-        dropped, kept = trust_audit(work)
-        if dropped:
-            from p2s.scene.assembly import export_scene
-
-            export_scene(work)
+        flagged, kept = trust_audit(work)
         ledger = repair_run(work, out_dir, max_iterations=max_iterations)
     summary = {
         "tool": "tools/phase8/p5_refine.py",
         "source_run": str(run_dir),
         "out_dir": str(out_dir),
         "trust_audit": {
-            "dropped": dropped,
+            "flagged": flagged,
             "kept": kept,
-            "n_dropped": len(dropped),
+            "n_flagged": len(flagged),
             "n_kept": len(kept),
-            "rule": ("drop objects whose facts confidence is low/untrusted and "
-                     "measurement method is the host depth-region fallback; "
-                     "multi-view instance association and colour-seeded free "
-                     "objects are kept"),
+            "n_dropped": 0,
+            "rule": ("flag (diagnostic only, NOT excluded) objects whose facts "
+                     "confidence is low/untrusted and measurement method is the "
+                     "host depth-region fallback; all objects stay delivered so "
+                     "P-Pen is not reduced by object deletion"),
+            "rejected_draft": ("excluding flagged objects was rejected: it "
+                               "removed 57-80% of objects and collapsed the "
+                               "delivered coverage-penalty Closed"),
         },
         "repair": ledger,
         "model_calls": 0,
@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
                     max_iterations=args.max_iterations)
     print(json.dumps({
         "out_dir": result["out_dir"],
-        "dropped": result["trust_audit"]["n_dropped"],
+        "flagged": result["trust_audit"]["n_flagged"],
         "kept": result["trust_audit"]["n_kept"],
         "ppen_before": result["repair"]["before"]["ppen_percent"],
         "ppen_after": result["repair"]["after"]["ppen_percent"],

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 8 P5: apply refinement (trust audit + repair v2) to all P3 full runs.
+"""Phase 8 P5: apply refinement (diagnostic trust audit + repair v2) to all P3 full runs.
 
     tools/run.sh python tools/phase8/run_p5_all.py
 """
@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             result = refine(src, out_root / scene,
                             max_iterations=args.max_iterations)
-            print(f"[p5] {scene}: dropped={result['trust_audit']['n_dropped']} "
+            print(f"[p5] {scene}: flagged={result['trust_audit']['n_flagged']} "
                   f"kept={result['trust_audit']['n_kept']} "
                   f"ppen {result['repair']['before']['ppen_percent']:.2f}"
                   f"->{result['repair']['after']['ppen_percent']:.2f} "
