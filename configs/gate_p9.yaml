@@ -129,12 +129,19 @@ F6:
 
 F7:
   official_judge:
-    model: gpt-6-luna
+    model: gpt-6-luna  # same source as scene coordinator -> self-judge, NOT official equivalent
     config: configs/judge_official.yaml
     scenes: 9
-    hard: true  # evaluated as two-state: pass iff official re-eval completed
+    hard: true
     access_permitted: true  # CP0 2026-12-23
     bias_disclosure_required: true
+    # Final review 2026-12-24: F7① requires GPT-6 Astra or an available
+    # equivalent official judge; the same-source gpt-6-luna re-eval does not
+    # qualify.  Pass only if an equivalent judge is actually obtained, or the
+    # user explicitly accepts gpt-6-luna as the official equivalent.
+    official_equivalent_required: true
+    equivalent_judge_obtained: false
+    user_accepts_gpt6luna_as_official_equivalent: false
   dinov3_weight_pin:
     model_name: vit_base_patch16_dinov3.lvd1689m
     snapshot_rev: c6a5fb7d12bbd3cf3b0079253141c3332aaed7da

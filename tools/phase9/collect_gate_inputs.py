@@ -92,6 +92,8 @@ def collect(runs_root: Path = DEFAULT_RUNS,
     } if f6s else {}
     f7 = {
         "official_judge_completed": f7_judge.get("completed"),
+        "official_judge_model": f7_judge.get("judge_model"),
+        "official_judge_equivalent_completed": False,
         "dinov3_weight_consistency_verified": bool(pin.get("consistency_verified")),
         "v1_community_check_recorded": bool(f7_comm.get("recorded")),
         "clean_render_audit": {

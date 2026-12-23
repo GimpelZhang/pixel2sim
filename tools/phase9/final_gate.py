@@ -212,8 +212,15 @@ def evaluate_f6(m: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
 
 def evaluate_f7(m: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
     reasons: list[str] = []
-    if m.get("official_judge_completed") is not True:
-        reasons.append("official judge re-eval not completed")
+    judge_cfg = cfg["F7"]["official_judge"]
+    equivalent_ok = bool(m.get("official_judge_equivalent_completed") is True)
+    override_ok = bool(judge_cfg.get(
+        "user_accepts_gpt6luna_as_official_equivalent") is True
+        and m.get("official_judge_completed") is True)
+    if not (equivalent_ok or override_ok):
+        reasons.append("official judge (GPT-6 Astra or equivalent) not obtained; "
+                       "only same-source gpt-6-luna self-judge re-eval "
+                       "(F7① judged not met honestly)")
     if m.get("dinov3_weight_consistency_verified") is not True:
         reasons.append("DINOv3 weight consistency not verified")
     if m.get("v1_community_check_recorded") is not True:

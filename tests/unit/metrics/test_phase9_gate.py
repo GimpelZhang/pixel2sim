@@ -78,6 +78,7 @@ def test_gate_passes_with_all_measured_values():
         "F6": {"ycb_c5_passed": 3, "lighting_boundary_passed": True,
                "executability_percent": 90.0},
         "F7": {"official_judge_completed": True,
+               "official_judge_equivalent_completed": True,
                "dinov3_weight_consistency_verified": True,
                "v1_community_check_recorded": True,
                "clean_render_audit": {"geometry_clean": True, "texture_clean": True}},
@@ -131,6 +132,20 @@ def test_clean_render_audit_allows_declared_procedural_texture(tmp_path):
     (run / "appearance_params.json").write_text(json.dumps(
         {"procedural_textures": ["palette.png"]}), encoding="utf-8")
     assert audit_run(run)["passed"] is True
+
+
+def test_f7_self_judge_gpt6luna_does_not_pass_official_gate():
+    from tools.phase9.final_gate import build_gate
+
+    summary = {"F7": {"official_judge_completed": True,
+                      "official_judge_equivalent_completed": False,
+                      "dinov3_weight_consistency_verified": True,
+                      "v1_community_check_recorded": True,
+                      "clean_render_audit": {"geometry_clean": True,
+                                             "texture_clean": True}}}
+    gate = build_gate(summary, _cfg())
+    assert gate["F7"]["passed"] is False
+    assert any("Astra or equivalent" in r for r in gate["F7"]["reasons"])
 
 
 def test_dinov3_pin_config_consistency():
