@@ -36,7 +36,7 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 DEFAULT_MARGIN_M = 0.004
-DEFAULT_MAX_ITER = 12
+DEFAULT_MAX_ITER = 40
 
 
 def _write_json(path: Path, payload: Any) -> None:

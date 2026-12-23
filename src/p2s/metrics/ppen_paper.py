@@ -325,6 +325,10 @@ class SceneLinks:
             g_pos = np.asarray(model.geom_pos[geom_id], dtype=np.float64)
             verts_body = verts @ g_rot.T + g_pos
             body = int(model.geom_bodyid[geom_id])
+            # Phase 8 P6: the deterministic visual-only backdrop is not a
+            # reconstructed link solid; exclude it from penetration counts.
+            if body_names[body].startswith("p8_backdrop"):
+                continue
             anchor = _find(parent, body)
             # world rest -> anchor local: R_a^T (world - t_a)
             world = verts_body @ rest_rot[body].T + rest_pos[body]

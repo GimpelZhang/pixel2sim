@@ -92,6 +92,7 @@ def _mesh_geom_map(scene_xml: Path) -> dict[str, dict[str, Any]]:
         geom_pos = np.asarray(model.geom_pos[geom_id], dtype=float)
         out[str(candidate)] = {
             "geom_id": geom_id,
+            "mesh_name": mesh_name,
             "body_id": body_id,
             "body_rot": body_rot, "body_pos": body_pos,
             "geom_rot": geom_rot, "geom_pos": geom_pos,
@@ -128,17 +129,19 @@ def _load_obj(path: Path) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _write_textured_obj(path: Path, vertices: np.ndarray, faces: np.ndarray,
-                        uvs_per_face: np.ndarray, mtl_name: str) -> None:
+                        vertex_uvs: np.ndarray, mtl_name: str) -> None:
+    """Write an OBJ with one shared ``vt`` per vertex (topology preserved).
+
+    Per-face UVs would split vertices in trimesh's OBJ loader and break mesh
+    closure; a per-vertex palette texture keeps exactly one (v, vt) per vertex.
+    """
     lines = [f"mtllib {mtl_name}", f"usemtl mat_{path.stem}"]
     for vertex in vertices:
         lines.append("v " + " ".join(f"{v:.9g}" for v in vertex))
-    for face_uv in uvs_per_face:
-        for uv in face_uv:
-            lines.append(f"vt {uv[0]:.9g} {uv[1]:.9g}")
-    for index in range(len(faces)):
-        a, b, c = faces[index] + 1
-        base = index * 3
-        lines.append(f"f {a}/{base + 1} {b}/{base + 2} {c}/{base + 3}")
+    for uv in vertex_uvs:
+        lines.append(f"vt {uv[0]:.9g} {uv[1]:.9g}")
+    for a, b, c in faces + 1:
+        lines.append(f"f {a}/{a} {b}/{b} {c}/{c}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -166,6 +169,7 @@ def bake_run(run_dir: Path, cameras_path: Path, scene_dir: Path,
     seg = rendered["segmentation"]
     mesh_map = _mesh_geom_map(out_dir / "scene" / "scene.xml")
     manifest: list[dict[str, Any]] = []
+    texture_materials: dict[str, str] = {}
     visual_root = out_dir / "objects"
     for mesh_path in sorted(visual_root.glob("*/meshes/visual/*.obj")):
         resolved = str(mesh_path.resolve())
@@ -207,42 +211,34 @@ def bake_run(run_dir: Path, cameras_path: Path, scene_dir: Path,
             colors[visible] /= weights[visible, None]
         fallback = colors[visible].mean(axis=0) if np.any(visible) else np.array([0.55, 0.55, 0.55])
         colors[~visible] = fallback
-        # Build UV atlas (per-triangle cell) and texture image.
+        # Per-vertex palette texture (shared vt per vertex -> closure intact).
         n_faces = len(faces)
-        cell = max(2, int(np.floor(atlas_px / max(int(np.ceil(np.sqrt(n_faces))), 1))))
-        cols = max(1, atlas_px // cell)
-        atlas = np.zeros((atlas_px, atlas_px, 3), dtype=np.uint8)
-        atlas[:] = np.clip(fallback * 255, 0, 255).astype(np.uint8)
-        uvs = np.zeros((n_faces, 3, 2), dtype=np.float64)
-        for index, (a, b, c) in enumerate(faces):
-            row, col = divmod(index, cols)
-            x0, y0 = col * cell + 1, row * cell + 1
-            x1, y1 = x0 + cell - 2, y0 + cell - 2
-            ca, cb, cc = colors[a], colors[b], colors[c]
-            # Three corners in UV (top-left=vertex a, top-right=b, bottom=c).
-            uvs[index] = [
-                [(x0 + 0.5) / atlas_px, 1.0 - (y0 + 0.5) / atlas_px],
-                [(x1 + 0.5) / atlas_px, 1.0 - (y0 + 0.5) / atlas_px],
-                [(x0 + 0.5) / atlas_px, 1.0 - (y1 + 0.5) / atlas_px],
-            ]
-            # Fill the triangle cell with barycentric interpolation of vertex colors.
-            yy, xx = np.mgrid[y0:y1 + 1, x0:x1 + 1]
-            wb = (xx - x0) / max(x1 - x0, 1)
-            wc = (yy - y0) / max(y1 - y0, 1)
-            wa = 1.0 - wb - wc
-            rgb = wa[..., None] * ca + wb[..., None] * cb + wc[..., None] * cc
-            # Triangle mask (wa>=0) to keep background outside.
-            mask = wa >= 0.0
-            region = atlas[y0:y1 + 1, x0:x1 + 1]
-            region[mask] = np.clip(rgb[mask] * 255.0, 0, 255).astype(np.uint8)
+        n_vertices = len(vertices)
+        side = 1
+        while side * side < n_vertices:
+            side *= 2
+        side = max(16, min(side, atlas_px))
+        palette = np.zeros((side, side, 3), dtype=np.uint8)
+        vertex_uvs = np.zeros((n_vertices, 2), dtype=np.float64)
+        for index in range(n_vertices):
+            row, col = divmod(index, side)
+            if row >= side:
+                break
+            palette[row, col] = np.clip(colors[index] * 255.0, 0, 255).astype(np.uint8)
+            vertex_uvs[index] = [(col + 0.5) / side, 1.0 - (row + 0.5) / side]
+        # MuJoCo renders OBJ MTL textures dark without explicit material
+        # assets; the palette is pre-gained (1.8x) to match observed levels.
+        gain = float(getattr(bake_run, "_brightness_gain", 1.8))
+        gained = np.clip(palette.astype(np.float64) * gain, 0, 255).astype(np.uint8)
         texture_path = mesh_path.with_suffix(".png")
-        Image.fromarray(atlas).save(texture_path)
+        Image.fromarray(gained).save(texture_path)
+        texture_materials[str(info.get("mesh_name"))] = (mesh_path.stem, texture_path.name)
         mtl_name = mesh_path.with_suffix(".mtl").name
         (mesh_path.parent / mtl_name).write_text(
             f"newmtl mat_{mesh_path.stem}\n"
             "Ka 0.2 0.2 0.2\nKd 1 1 1\nKs 0 0 0\nNs 1\nd 1\nillum 1\n"
             f"map_Kd {texture_path.name}\n", encoding="utf-8")
-        _write_textured_obj(mesh_path, vertices, faces, uvs, mtl_name)
+        _write_textured_obj(mesh_path, vertices, faces, vertex_uvs, mtl_name)
         manifest.append({
             "mesh": str(mesh_path.relative_to(out_dir)),
             "status": "textured",
@@ -256,21 +252,58 @@ def bake_run(run_dir: Path, cameras_path: Path, scene_dir: Path,
     scene_xml = out_dir / "scene" / "scene.xml"
     tree = ET.parse(scene_xml)
     root = tree.getroot()
+    # MuJoCo material/texture assets assigned to the visual geoms.
+    compiler = root.find("compiler")
+    if compiler is not None:
+        compiler.set("texturedir", "../objects")
+    asset = root.find("asset")
+    if asset is None:
+        asset = ET.SubElement(root, "asset")
+    mesh_file_to_name = {}
+    for node in asset.findall("mesh"):
+        if node.get("name") and node.get("file"):
+            mesh_file_to_name[node.get("file")] = node.get("name")
+    built_mat: dict[str, str] = {}
+    for mesh_name, (stem, png_name) in texture_materials.items():
+        if not mesh_name:
+            continue
+        tex_name = f"p8tex_{mesh_name}"
+        mat_name = f"p8mat_{mesh_name}"
+        # texture file path relative to texturedir (run_dir/objects)
+        rel_png = None
+        for node in asset.findall("mesh"):
+            if node.get("name") == mesh_name and node.get("file"):
+                rel_png = node.get("file").rsplit(".", 1)[0] + ".png"
+                break
+        if rel_png is None:
+            continue
+        ET.SubElement(asset, "texture", {
+            "name": tex_name, "type": "2d", "file": rel_png})
+        ET.SubElement(asset, "material", {
+            "name": mat_name, "texture": tex_name,
+            "specular": "0.1", "shininess": "0.1", "reflectance": "0"})
+        built_mat[mesh_name] = mat_name
+    wb_nodes = root.find("worldbody")
+    if wb_nodes is not None:
+        for geom in wb_nodes.iter("geom"):
+            mesh_name = geom.get("mesh")
+            if mesh_name in built_mat and geom.get("group") == "2":
+                geom.set("material", built_mat[mesh_name])
     visual = root.find("visual")
     if visual is None:
         visual = ET.SubElement(root, "visual")
     headlight = visual.find("headlight")
     if headlight is None:
         headlight = ET.SubElement(visual, "headlight")
-    headlight.set("ambient", "0.35 0.35 0.35")
-    headlight.set("diffuse", "0.65 0.65 0.65")
-    headlight.set("specular", "0.10 0.10 0.10")
+    headlight.set("ambient", "0.70 0.70 0.70")
+    headlight.set("diffuse", "0.90 0.90 0.90")
+    headlight.set("specular", "0.05 0.05 0.05")
     worldbody = root.find("worldbody")
     if worldbody is not None:
         existing = {node.get("name") for node in worldbody.findall("light")}
         for name, direction, diffuse in (
-                ("p8_key_light", "0.35 0.45 -1", "0.55 0.55 0.55"),
-                ("p8_fill_light", "-0.45 -0.25 -1", "0.25 0.25 0.25")):
+                ("p8_key_light", "0.35 0.45 -1", "0.60 0.60 0.60"),
+                ("p8_fill_light", "-0.45 -0.25 -1", "0.30 0.30 0.30")):
             if name in existing:
                 continue
             ET.SubElement(worldbody, "light", {
@@ -285,6 +318,8 @@ def bake_run(run_dir: Path, cameras_path: Path, scene_dir: Path,
         "meshes": manifest,
         "n_textured": sum(1 for m in manifest if m.get("status") == "textured"),
         "geometry_changed": False,
+        "materials": built_mat,
+        "texture_brightness_gain": 1.8,
         "model_calls": 0,
     }
     (out_dir / "evaluation").mkdir(parents=True, exist_ok=True)
