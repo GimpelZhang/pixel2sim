@@ -172,6 +172,9 @@ def format_table(scenes: list[dict[str, Any]], paper: dict[str, Any],
         "- 我方口径：P1 指标栈（`docs/phase8/metrics_vs_paper.md`）；"
         "Obj/Pair/OCD 为 9 场景（失败场景 Obj=0/Pair=0/OCD=场景 GT 对角线填充）；"
         "P-Pen（论文 E.6 场景级对计数）失败插 100%；Closed/DINOv3/MLLM 有效场景等权。",
+        "- 本表仅含 P3 四臂（不含背景层）；P7 final 的 F7 清洁口径为 appearance-only"
+        "（无背景层；含回贴背景层的 0.945/4.67 为构造性视觉上限参考，不可并排、"
+        "不进硬判据）；终判：F6 未达、F7 未达（见 `acceptance_report.md` §3）。",
         "",
         "## 1. 主实验/四臂对照（v2 Table 4 行映射）",
         "",
@@ -222,7 +225,7 @@ def format_table(scenes: list[dict[str, Any]], paper: dict[str, Any],
         f"| 我方 v1 口径 | w/o both → full | {agg['w_o_both']['ppen_v1_mean']:.2f} → {agg['full']['ppen_v1_mean']:.2f} | "
         f"{agg['full']['ppen_v1_mean'] - agg['w_o_both']['ppen_v1_mean']:+.2f} pp | v1 口径对象级部件自交（V>1e-12 m³）；delta 方向/幅度对照 |",
         "",
-        "## 3. F6/F7 判定字段（终评）",
+        "## 3. 四臂聚合字段（P3 配对基线；F6/F7 终判见 `final_gate.json` 与验收报告 §3）",
         "",
         "| 指标 | full | w/o fitting | w/o repair | w/o both | 论文参考 |",
         "| :--- | ---: | ---: | ---: | ---: | ---: |",

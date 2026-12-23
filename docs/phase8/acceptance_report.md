@@ -8,6 +8,17 @@
   跑完；P7 终评后若编排深度仍为残差主因再议预算）；③ 否决「信任删对象」草稿并
   归档 `_superseded/` + `protocol.md §9.1` 披露的处置审查通过，终表保留该披露；
   主实验 9/9 rc0、参数与墙钟核验一致。
+- **终审返工（p2s_design 2026-12-23 晚）**：独立终审裁定 **F7 原判定不成立**——
+  `add_visual_backdrop.py` 为逐视图观测 RGB 深度反投影贴图并拉近使该视图自身面片
+  成为最近面，渲染含观测回贴墙纸，Scene DINOv3/MLLM/合成域边界与参考图构成近循环
+  比较（同 C5 豁免类指标循环，披露不能替代判据清洁）。按要求以 **appearance-only
+  （材质/灯光，无背景层）** 重出 Scene DINOv3（9 场景有效等权 0.585、基线 0.565、
+  +0.020）并重判：**F7 未达（硬）**，不改门槛；背景层版本（0.938/0.945、MLLM
+  4.67/5.11/4.67）单列为「构造性视觉上限（含观测回贴背景层，不可与论文并排）」参考；
+  MLLM 软目标按无背景层重出（9 场景 1.00/1.00/1.00）；合成域边界同步以 appearance-only
+  为主结果（lighting/material 未达、domain 通过）。**F6 判定维持未达**（OCD +26.9%、
+  全状态穿透对象 3/9）；v1 delta +1.11 pp 方向反转维持。返工为 `main` 上的补充
+  commit（无 src 改动；D1 仍针对 `19c0e7c`）。
 - 数据根 `/mnt/E/pixel2sim/runs_p8/`；被否决草稿 `_superseded/`（只读留档，未用于
   任何终评数字）；D1 回归 `/mnt/E/pixel2sim/regression_p8/`。
 - 纪律：旧证据根只读；GPU 串行（文件锁）；凭证未打印/未入库；**未改任何阈值/
@@ -23,7 +34,7 @@
 | F4 | 主实验 + 四臂受控消融 | 9/9 场景 rc0 导出（88/90 计划对象；layout05/09 `p3_free_box` unresolved；layout04 scene_report 稳态 false 披露）；四臂机械推导零额外模型调用；calls 739 ≤ CP2 上限 1665（78–87/场景）；四臂 9 场景指标全出；`docs/phase8/main_experiment.md` | **过（硬）** |
 | F5 | 对照表与差距分析 | `docs/phase8/{paper_table,gap_analysis}.md`；v2 Table 4 三列逐行标注可比/类比/未复现/范围外；五项差距分解 + 残余偏离 + 相机质量影响节；CP3 已确认（目标维持、深化编排臂暂不跑、信任删对象草稿否决处置通过） | **完成** |
 | F6 | 穿透与摆位收敛 | `docs/phase8/penetration_placement_convergence.md`；见 §3 | **未达** |
-| F7 | 视觉保真收敛 | `docs/phase8/visual_fidelity.md`；见 §3 | **过（硬）** |
+| F7 | 视觉保真收敛 | `docs/phase8/visual_fidelity.md`；appearance-only（无背景层）DINOv3 0.585（+0.020，<0.65/≥0.10）→ **未达**；背景层 0.945 仅为构造性视觉上限参考；见 §3 | **未达** |
 | F8 | 复评与收尾 | 本报告 + `docs/phase8/phase9_handoff.md`；三列终表 §2；合并/推送与 D1 见 §6–§7；台账 `~/robot/pixel2sim_phase8_Complete.md` | **完成** |
 
 ## 2. 三列终表（收敛前后 + 论文值）
@@ -31,32 +42,39 @@
 - 论文值：arXiv:2610.27690 **v2** Table 4 `neoworld3_full`（同设定协议）与 E.3.3
   参考行；引述三数（0.7644/45.41%/0.67%）仅出自 **v1 Table 5**（旧协议），绝对值
   不并排，只做 v1 delta 对照。
-- 收敛前 = P3 full 臂（`runs_p8/p3/`）；收敛后 = P7 final（P3+P5+P6 诚实版，
-  `runs_p8/p7/final/`）；`runs_p8/p7/final_gate.json`。
+- 收敛前 = P3 full 臂（`runs_p8/p3/`）；收敛后 F7 指标 = **appearance-only final**
+  （P3+P5+P6 材质/灯光，无背景层；`runs_p8/p7/final_appearance_only/`）；
+  几何/穿透/摆位指标 = P7 final（`runs_p8/p7/final/`）；`runs_p8/p7/final_gate.json`
+  （F7 硬判据 = appearance-only；背景层数字放 `F7.backdrop_constructive` 参考）。
 
 | 指标 | 论文 v2 full | 收敛前 P3 full | 收敛后 final | 变化 | 标注/判定 |
 | :--- | ---: | ---: | ---: | ---: | :--- |
 | Obj@25% | 0.685 | 0.144 | 0.133 | −0.011 | 差距大（测量/编排）；P5 平移小幅代价 |
 | Pair@10cm | 0.284 | 0.0038 | 0.0038 | 0.000 | 差距大 |
 | OCD cm | 15.6 | 84.78 | 107.60 | **+22.82（+26.9%）** | F6③ 要求降 ≥30% → **未达** |
-| Scene DINOv3（16 固定对） | 0.863 | 0.565 | **0.945** | **+0.380** | F7 硬门过（≥0.65 且提升 ≥0.10）；软 ≥0.76 达到 |
-| Closed%（E.7 主口径，交付网格） | 100.0 | 100.0 | **100.0** | 0.0 | F7 硬门过（≥95%） |
+| Scene DINOv3（16 固定对，F7 硬判据=appearance-only） | 0.863 | 0.565 | **0.585** | **+0.020** | **F7 未达**（需 ≥0.65 且提升 ≥0.10；软 ≥0.76 未达） |
+| 构造性视觉上限：DINOv3 含回贴背景层（不可并排/不进判据） | — | — | 0.945 | +0.380 | 参考行（近循环比较，非视觉保真证据） |
+| Closed%（E.7 主口径，交付网格） | 100.0 | 100.0 | **100.0** | 0.0 | **通过**（≥95%；外观不改几何） |
 | Closed 覆盖惩罚%（次口径，只披露） | —（论文无此列） | 52.5 | 57.0 | +4.5 | 表明 GT 覆盖仍远不完整 |
 | P-Pen%（论文口径对计数，rest 主列） | 场景表无此列 | 25.0（中位，均值 27.17） | **0.0（中位，均值 1.37）** | −100% 中位降幅 | F6① 通过（**对象全部保留**；见 §3） |
 | P-Pen%（全状态并集对计数，E.6 并集，披露） | 场景表无此列 | 25.0（均值 31.60） | **3.81（均值 3.63）** | −84.8% 中位降幅 | 同向通过（口径敏感性检验；`ppen_paper_union.json`） |
 | 全状态并集穿透对象数（F6②） | — | — | 逐场景 `[5,9,3,3,3,0,0,2,0]` | 3/9 场景 ≤1 | **未达**（需 ≥8/9） |
 | v1 口径 P-Pen%（对象级部件自交） | v1 Table 5：45.41→0.67（旧协议，只比 delta） | w/o both 47.78 / full 48.89 | 48.89 | delta **+1.11 pp** | 软目标 ≥44.74 pp → **未达**（方向相反） |
-| MLLM Complete | 4.85（参考 4.22 Codex+BlenderMCP） | 1.00 | **4.67** | +3.67 | 软目标 ≥4.22（参考）达到 |
-| MLLM Layout | 5.37（参考 4.07） | 1.11 | **5.11** | +4.00 | 软目标 ≥4.07 达到 |
-| MLLM Function | 5.78（参考 4.70） | 1.11 | **4.67** | +3.56 | 软目标 ≥4.70 **未达**（低 0.03） |
-| 合成域 lighting（rel/hist） | 锁阈值 0.35 或 0.60 | — | 0.0090 / 0.952 | — | **通过** |
-| 合成域 material（ΔE / DINO 降幅） | 锁阈值 10 / 0.02 | — | 0.713 / 0.000 | — | **通过**（相对 full 臂参考上界；绝对上限敏感性见 §3） |
-| 合成域 domain（DINO / SigLIP-2） | 锁阈值 0.60 | — | 0.0083 / 0.0076 | — | **通过** |
+| MLLM Complete（appearance-only，软目标） | 4.85（参考 4.22 Codex+BlenderMCP） | 1.00 | **1.00** | 0.00 | 软目标 ≥4.22 **未达** |
+| MLLM Layout（appearance-only） | 5.37（参考 4.07） | 1.11 | **1.00** | −0.11 | 软目标 ≥4.07 **未达** |
+| MLLM Function（appearance-only） | 5.78（参考 4.70） | 1.11 | **1.00** | −0.11 | 软目标 ≥4.70 **未达** |
+| 构造性参考：MLLM 含回贴背景层（不可并排/不进判据） | — | — | 4.67/5.11/4.67 | — | 参考行（回贴观测视图所致） |
+| 合成域 lighting（rel/hist，appearance-only） | 锁阈值 0.35 或 0.60 | — | **0.722 / 0.122** | — | **未达** |
+| 合成域 material（ΔE / DINO 降幅，appearance-only） | 锁阈值 10 / 0.02 | — | **41.62** / 0.000 | — | **未达**（ΔE 超阈） |
+| 合成域 domain（DINO / SigLIP-2，appearance-only） | 锁阈值 0.60 | — | **0.3106 / 0.1571** | — | **通过** |
+| 构造性参考：合成域边界含回贴背景层（不可并排/不进判据） | 同上 | — | 0.0090/0.952；0.713/0.000；0.0083/0.0076 | — | 参考行（近循环） |
 | 合成域 scale | — | — | 不可计算 | — | 无 sensor_depth，跳过并披露 |
 
 - MLLM 判分器 = gpt-6-luna（与重建协调器同源，自评偏置披露）；`configs/judge.yaml`
   E.3.3 提示词原文，640 px/32 图/16 对；runs: `runs_p8/p3/mllm_summary_p3.json`
-  （四臂 36 次判定 0 错）、`runs_p8/p7/final/mllm_summary_final.json`（9 次判定 0 错）。
+  （四臂 36 次判定 0 错）、**清洁口径** `runs_p8/p7/final_appearance_only/
+  mllm_summary_final.json`（9 次判定 0 错，9/9 场景 1/1/1）、构造性参考
+  `runs_p8/p7/final/mllm_summary_final.json`（含背景层，4.67/5.11/4.67，不并排）。
 - 三列对照的逐行标注与未复现行：`docs/phase8/paper_table.md` §1；差距分解：
   `docs/phase8/gap_analysis.md` §2。
 
@@ -86,25 +104,38 @@
   指标的退化刷分。本会话复核后弃用并归档，**所有终评数字均来自保留对象的诚实版**。
   该草稿不再被任何文档引用为结果。
 
-### F7 视觉保真收敛 → **过（硬）**（`runs_p8/p7/final_gate.json:F7`）
+### F7 视觉保真收敛 → **未达（硬）**（终审返工后；`runs_p8/p7/final_gate.json:F7`）
 
-| 子判据 | 门槛 | 实测 | 判定 |
+- **判据清洁性裁定（2026-12-23 终审）**：原 0.945（DINO）/4.67/5.11/4.67（MLLM）
+  来自含观测回贴背景层的渲染（逐视图观测 RGB 经预测深度反投影并拉近使该视图面片
+  成为最近面），与参考图构成近循环比较，**判 F7 原判定不成立**；背景层仅可保留为
+  产品视觉特性，永不进硬判据（与 C5 豁免洗白同类，披露不能替代判据清洁）。
+- **F7 硬门禁按 appearance-only（材质/灯光，无背景层）重判**：证据
+  `runs_p8/p7/final_appearance_only/<scene>/evaluation/metrics_appearance_only.json`、
+  `runs_p8/p6/appearance_only_summary.json`（`eval_appearance_only.py`；从 P6 阶段
+  guard-before 状态复制、断言无 `p8_backdrop`；零模型调用）。
+
+| 子判据（appearance-only） | 门槛 | 实测 | 判定 |
 | :--- | :--- | :--- | :---: |
-| Scene DINOv3 有效场景等权 | ≥0.65 | **0.945** | **通过** |
-| 相对 full 基线绝对提升 | ≥0.10 | **+0.380**（0.565→0.945） | **通过** |
+| Scene DINOv3 有效场景等权 | ≥0.65 | **0.585**（0.523–0.654） | **未达** |
+| 相对 full 基线绝对提升 | ≥0.10 | **+0.020**（0.565→0.585） | **未达** |
 | Closed 主口径（E.7 交付网格） | ≥95% | **100.0%** | **通过** |
-| 软：DINOv3 ≥0.76 | 参考 | 0.945 | 达到 |
-| 软：MLLM 三分 ≥ Codex+BlenderMCP 行（参考） | 4.22/4.07/4.70 | 4.67/5.11/4.67 | 2/3 达到（Function 低 0.03，如实记未达） |
+| 软：DINOv3 ≥0.76 | 参考 | 0.585 | **未达** |
+| 软：MLLM 三分 ≥ Codex+BlenderMCP（4.22/4.07/4.70） | 参考 | **1.00/1.00/1.00**（9 场景全 1/1/1） | **未达** |
 
-- 护栏：9/9 场景 P6 补件前后 F6 扫描逐字段相等（`evaluation/p6_guard.json`），
-  背景层仅视觉、无碰撞、被排除在 P-Pen/预测盒/居中之外。
-- 合成域边界：lighting/material/domain 通过（锁阈值未改）；scale 无 sensor_depth
-  跳过并披露。**敏感性披露**：material 的 DINO 降幅在协议指定的「相对 full 臂
-  渲染参考上界」口径为 0.0（通过）；若改以绝对 1.0 为上限则降幅 0.031 >0.02
-  会判否（`runs_p8/p6/boundary_synth_abs_ceiling_draft.json`），该口径差异已写入
-  `protocol.md` §9.2 与 `visual_fidelity.md` §3，不隐藏。
-- **构念披露**：DINOv3 0.945 主要来自确定性后处理（外观导出+预测深度/RGB 视觉背景
-  层；P6 only 0.938），不等同于重建几何/摆位质量提升；Obj/OCD 仍差（见 §2、§4）。
+- **构造性视觉上限（含观测回贴背景层，不可与论文并排，不参与硬判据）**：DINOv3
+  0.945（+0.380，软 0.76 达到）、MLLM 4.67/5.11/4.67、合成域边界
+  lighting 0.0090/0.952、material 0.713/0.000、domain 0.0083/0.0076——均以回贴
+  观测视图为驱动，仅单列参考。
+- **合成域边界（清洁口径 appearance-only，阈值锁定未改）**：
+  `runs_p8/p6/boundary_synth_appearance_only.json`：lighting rel 0.722（>0.35）且
+  hist 0.122（<0.60）**未达**；material ΔE 41.62（>10）**未达**（DINO 降幅 0.000
+  达标）；domain 0.3106/0.1571（≤0.60）**通过**；scale 无 sensor_depth 跳过披露。
+- **护栏**：9/9 场景 P6 补件前后 F6 扫描逐字段相等（`evaluation/p6_guard.json`），
+  背景层仅视觉、无碰撞、被排除在 P-Pen/预测盒/居中之外；F6 判定不受返工影响。
+- **构念披露**：外观导出在无背景层下对 DINOv3 仅 +0.020（噪声级）；Obj@25%
+  0.133、OCD 107.60 cm 仍差（见 §2、§4）。DINOv3/MLLM 的 0.945/4.67 不可作为
+  重建或外观保真证据引用。
 
 ## 4. 协议对齐矩阵与残余偏离影响（摘要；全文 `protocol.md` §2、`gap_analysis.md` §4）
 
@@ -121,40 +152,48 @@
 
 1. **F6 未达（硬）**：② 全状态穿透对象数 ≤1 场景 3/9（<8/9）；③ OCD +26.9% 而非
    −30%；软 OCD≤20 cm、v1 delta≥44.74 pp 未达。
-2. **v2 Table 4 质量差距**：Obj@25% 0.144 vs 0.685、Pair@10cm 0.0038 vs 0.284、
-   OCD 84.78 vs 15.6 cm、DINOv3 0.565 vs 0.863（P6 final 0.945 属视觉后处理，非重建）；
-   P3 预算 82 vs 1,085 calls/场景、57–80% depth-region fallback测量失败、无独立 critic。
-3. **消融信号弱**：w/o fitting ≡ w/o both；w/o repair 与 full 几乎相同（Closed 均
+2. **F7 未达（硬，终审返工后）**：appearance-only DINOv3 0.585 <0.65、+0.020
+   <0.10；软 DINO ≤0.76 未达；MLLM appearance-only 1.00/1.00/1.00 软目标未达；
+   合成域边界 cleanliness 仅 domain 通过、lighting/material 未达（原 0.945/4.67/
+   边界全过系回贴背景层的指标循环，已废）。
+3. **v2 Table 4 质量差距**：Obj@25% 0.144 vs 0.685、Pair@10cm 0.0038 vs 0.284、
+   OCD 84.78 vs 15.6 cm、DINOv3 0.565（clean 0.585）vs 0.863；P3 预算 82 vs 1,085
+   calls/场景、57–80% depth-region fallback 测量失败、无独立 critic。
+4. **消融信号弱**：w/o fitting ≡ w/o both；w/o repair 与 full 几乎相同（Closed 均
    100%，未复现论文 w/o repair 77.9%）。
-4. **导出/稳定性瑕疵**：88/90 对象（layout05/09 `p3_free_box` unresolved）；layout04
+5. **导出/稳定性瑕疵**：88/90 对象（layout05/09 `p3_free_box` unresolved）；layout04
    `scene_report.passed=false`（稳态 max_speed 3.57 m/s、root_drift 15.5 m）。
-5. **Closed 覆盖惩罚次口径低**：P3 52.5% → final 57.0%（主口径 100% 只表示交付网格
+6. **Closed 覆盖惩罚次口径低**：P3 52.5% → final 57.0%（主口径 100% 只表示交付网格
    水密，不等于覆盖完整）。
-6. **P6 背景层仅视觉、确定性后处理、非重建几何**；DINOv3/MLLM 渲染包含它；
-   material 通过依赖协议参考上界（绝对上限措辞会判否，已披露）。
-7. **MLLM**：判分器 gpt-6-luna 自评偏置；Function 4.67 < 参考 4.70（软目标未全达）；
-   P3 四臂仅 ~1.0–1.22/7。
-8. **v1 口径 P-Pen 变体**：V>1e-12 m³ 与分母为本栈披露选择；只做 delta（+1.11 pp），
+7. **P6 背景层**：仅视觉、确定性后处理、含观测回贴墙纸；终审裁定为指标循环，
+   仅保留为构造性视觉上限参考（不进硬判据，不可与论文并排）；背景层版本数字
+   0.938/0.945、MLLM 4.67/5.11/4.67、边界全过均不构成清洁证据。
+8. **MLLM（清洁口径）**：判分器 gpt-6-luna 自评偏置；appearance-only final 9 场景
+   `1.00/1.00/1.00`；P3 四臂 ~1.0–1.22/7。
+9. **v1 口径 P-Pen 变体**：V>1e-12 m³ 与分母为本栈披露选择；只做 delta（+1.11 pp），
    绝对值不与 v1 Table 5 并排。
-9. **P5 否决草稿披露**：见 §3；其产物在 `_superseded/`，未用于终评。
-10. **Paper 表未复现行**：neoworld3_single_agent、codex_neomcp、codex、direct_gpt、viga
+10. **P5 否决草稿披露**：见 §3；其产物在 `_superseded/`，未用于终评。
+11. **Paper 表未复现行**：neoworld3_single_agent、codex_neomcp、codex、direct_gpt、viga
     共 5 行未复现（无对应臂）；E.6 PartNet-Mobility-77 对象级基准仅实现口径未跑；
     Table 5 真机 Real-Sim-Real 范围外。
 
 ## 6. 对外复述纪律（勘误 §4.3，强制）
 
-- 对外陈述**以真实域/本阶段真实测量数字为准，并明确标注未达项**；不得只报 0% 或
-  0.945 等单点而不带口径与失败项。
+- 对外陈述**以真实域/本阶段真实测量数字为准，并明确标注未达项**；不得只报 0% 等
+  单点而不带口径与失败项。
 - **禁止**将 P-Pen 0%（本阶段合成 9 场景 rest 主列）称为「与论文 0.67% 同量级/达到
   论文」：两者协议（v1 已知相机 vs v2 RGB-only）、定义（对计数/对象级部件自交）、
   场景域不同；v1 只允许以 delta 对照：v1 45.41→0.67（−44.74 pp）vs 我方四臂 v1
   口径 48.89→47.78（w/o both→full +1.11 pp，方向相反）。
 - 引用 0.7644/45.41%/0.67% 必须注明「arXiv:2610.27690 v1 Table 5，旧协议」；
   v2 同设定对比只用 Table 4/E.5 与我方三列表。
-- **不得**把 F6 说成通过；必须同时说明 F6② 3/9、③ OCD +26.9% 未达；不得把 P6
-  0.945 说成重建质量提升（属视觉后处理，Obj/OCD 未改善且 OCD 变差）。
+- **不得**把 F6 说成通过；必须同时说明 F6② 3/9、③ OCD +26.9% 未达。
+- **不得**把 F7 说成通过或引用 0.945/4.67/5.11/4.67 作为视觉保真、MLLM 或边界
+  通过证据——这些是含观测回贴背景层的构造性视觉上限，属指标循环；必须使用
+  appearance-only 清洁数字（DINOv3 0.585、+0.020、MLLM 1.00/1.00/1.00、边界
+  lighting/material 未达、domain 通过）并标注 F7 未达。
 - 不得把被否决的 trust-drop 草稿结果（P-Pen 全 0/穿透对象 0）作为结果引用。
-- 模型/判分器自评偏置、合成域边界参考上界口径、背景层仅视觉属性必须随数字披露。
+- 模型/判分器自评偏置、合成域边界参考上界口径、背景层近循环属性必须随数字披露。
 - Phase 7 判定**不追溯改判**（见 §8）。
 
 ## 7. 收尾状态（合并/推送/D1/台账）
@@ -177,7 +216,14 @@
   prompts disabled`（本会话无可用 HTTPS 凭证，未打印/未读取任何凭证）；`origin/main`
   仍为 `93eb42c`，本地 `main` 领先 `origin/main` 若干提交（全部 Phase 8 提交与 merge）未推送（与 Phase 7 顺延的推送债合并记录，
   不伪造已推送）。
-- 台账：`~/robot/pixel2sim_phase8_Complete.md` 结项；watchdog state=done。
+- **终审返工（2026-12-23 晚，补充 commit 直接落 `main`）**：F7 判据清洁性返工
+  （appearance-only 复评、MLLM 清洁口径、合成域边界清洁口径、`final_gate.py` F7
+  判据与 `final_gate.json` 更新、验收/视觉/协议/交接/台账修订）。返工仅涉及
+  `tools/phase8/{eval_appearance_only,final_gate}.py` 与 docs/证据，**未改 `src/p2s`、
+  tests、configs**；D1 回归仍针对代码 commit `19c0e7c` 有效。合并/推送状态：返工
+  补充 commit 已合并本地 `main`；`origin` 未推送（同上无 HTTPS 凭证）。
+- 台账：`~/robot/pixel2sim_phase8_Complete.md` 结项（含终审返工记录）；watchdog
+  state=done。
 - 测试：Phase 8 单测 50 passed（5 文件，另 D1 unit 层 572 passed）；零 TODO/占位/skip。
 
 ## 8. Phase 7 判定不追溯改判声明

@@ -227,14 +227,29 @@ temperature/重试/解析失败处置写入配置。
   补件前后逐字段相等才接受（`evaluation/p6_guard.json`）。
 - 独立复评：P3 full + P6 only（`runs_p8/p6_independent/<scene>`）复评记录归因；
   终评 = P3 + P5 + P6（`runs_p8/p7/final/<scene>`），F6 ② 用 `state_mode=all`。
+- **终审返工（2026-12-23）：背景层不作为 F7 判据**。独立终审裁定：背景层把逐视图
+  观测 RGB 深度反投影贴图并拉近使该视图自身面片成为最近面，渲染包含观测回贴墙纸，
+  Scene DINOv3/MLLM/合成域边界与参考图构成**近循环比较**——0.945/4.67 等属「指标
+  循环」类假通过，披露不能替代判据清洁。**F7 硬门禁改按 appearance-only 口径**
+  （材质/灯光，无背景层；`tools/phase8/eval_appearance_only.py` →
+  `runs_p8/p7/final_appearance_only/<scene>/evaluation/metrics_appearance_only.json`；
+  从 P6 阶段 guard before 状态 `p6_stage/final` 复制，断言无 `p8_backdrop`）：9 场景
+  有效等权 Scene DINOv3 = **0.585**（基线 0.565，+0.020），Closed 主 100% →
+  **F7 未达（硬）**，不改门槛。背景层版本数字（0.938/0.945、MLLM 4.67/5.11/4.67）
+  单列为「构造性视觉上限（含观测回贴背景层，不可与论文并排）」参考行；背景层可保留
+  为产品可选视觉特性但**永不进入硬判据**。MLLM 软目标同样按 appearance-only 重出
+  （9 场景 1.00/1.00/1.00，未达）。
 - **合成域边界参考上界（P6 步骤 2 固化）**：`sim2real_boundary_synth.py
   --reference-run-root /mnt/E/pixel2sim/runs_p8/p3` — material 维的 DINOv3 参考上界取
   该场景 **P3 full 臂渲染（对 RGB 观测）的 DINOv3 相似度**（逐场景：layout02 0.614、
   03 0.534、04 0.577、05 0.541、06 0.557、07 0.601、08 0.602、09 0.519、10 0.539；
   均值 0.565），降幅 = `max(0, 参考上界 − 本 run 相似度)`；ΔE76 直接对观测 RGB 计算。
   lighting/domain 阈值全称沿用 Phase 7 锁定值；scale 维因合成 RGB-only 无 sensor_depth
-  跳过并披露。**敏感性披露**：若改以绝对上限 1.0 为参考（无参考 run），final 的
-  DINOv3 相似度中位 0.969、降幅 0.031 >0.02，material 会判否——故 material 通过
-  依赖协议指定的「相对 full 臂渲染参考上界」口径，如实记录不隐藏。
-- **披露**：背景补件是确定性后处理视觉层（非 Agent 程序），在 F5 残余偏离/构念差异
-  节与验收报告单列；Scene DINOv3 渲染包含该视觉层；所有阈值/容差/比较集合未改。
+  跳过并披露。**清洁口径（appearance-only）边界主结果**（
+  `runs_p8/p6/boundary_synth_appearance_only.json`）：lighting 0.722/0.122 **未达**、
+  material ΔE 41.62 **未达**（DINO 降幅 0.000 达标但 ΔE 超阈）、domain 0.311/0.157
+  通过。**构造性参考**（含背景层，`boundary_synth.json`）：lighting 0.0090/0.952、
+  material 0.713/0.000、domain 0.0083/0.0076 全过，但属近循环构造性上限，不作为
+  清洁证据；旧绝对上限 1.0 敏感性 `boundary_synth_abs_ceiling_draft.json` 保留留档。
+- **披露**：外观导出是确定性后处理（非 Agent 程序），背景层为可选视觉特性；所有
+  阈值/容差/比较集合未改；终审返工与原因记入验收报告与台账。

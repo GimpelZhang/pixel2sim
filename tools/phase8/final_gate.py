@@ -12,10 +12,16 @@ F6 (final full arm vs base full arm, paired):
      evaluation) <= 1 per scene for >= 8/9 scenes;
   3. OCD all-9 mean (failed scene filled with GT scene diagonal) relative
      reduction >= 30%.
-F7:
+F7 (reworked after independent final review): the hard gate uses the
+  **appearance-only** runs (materials + lights, NO visual backdrop layer; the
+  backdrop reprojects per-view observed RGB through predicted depth and makes a
+  near-circular comparison against the same reference views):
   Scene DINOv3 (valid-scene equal weight) >= 0.65 AND absolute gain >= 0.10;
   Closed primary (delivered area-weighted, valid-scene equal weight) >= 95%.
-Soft: DINOv3 >= 0.76; P-Pen median <= 1%; OCD <= 20 cm; v1-delta >= 44.74 pp.
+  The backdrop version is reported only as a constructive visual ceiling
+  reference (not gate basis, not paper-comparable).
+Soft: DINOv3 >= 0.76 (appearance-only); P-Pen median <= 1%; OCD <= 20 cm;
+  v1-delta >= 44.74 pp.
 
     python3 tools/phase8/final_gate.py \
         --baseline-root /mnt/E/pixel2sim/runs_p8/p3 \
@@ -94,7 +100,8 @@ def _final_scene(scene: str, final_root: Path, gt_root: Path) -> dict[str, Any]:
 
 
 def evaluate_gates(baseline_root: Path, final_root: Path,
-                   gt_root: Path) -> dict[str, Any]:
+                   gt_root: Path,
+                   appearance_root: Path | None = None) -> dict[str, Any]:
     base_scenes = [collect_scene(scene, baseline_root, gt_root)
                    for scene in SCENES]
     final_scenes = [_final_scene(scene, final_root, gt_root)
@@ -104,6 +111,9 @@ def evaluate_gates(baseline_root: Path, final_root: Path,
     ppen_base_union: list[float | None] = []
     ppen_final_union: list[float | None] = []
     dino_base, dino_final, closed_base, closed_final = [], [], [], []
+    dino_appearance: list[float] = []
+    closed_appearance: list[float] = []
+    appearance_missing: list[str] = []
     penetrating_counts: list[int] = []
     v1_base, v1_final, v1_both, v1_arm_deltas = [], [], [], []
     per_scene: dict[str, Any] = {}
@@ -148,6 +158,28 @@ def evaluate_gates(baseline_root: Path, final_root: Path,
             dino_base.append(float(b["scene_dinov3"]))
         if f.get("closed_primary") is not None:
             closed_final.append(float(f["closed_primary"]))
+        # Appearance-only (no backdrop layer) metrics for the F7 hard gate.
+        app_dino = None
+        app_closed = None
+        app_cov = None
+        if appearance_root is not None:
+            app_path = (Path(appearance_root) / scene / "evaluation"
+                        / "metrics_appearance_only.json")
+            if app_path.exists():
+                try:
+                    app_data = json.loads(app_path.read_text(encoding="utf-8")) or {}
+                except ValueError:
+                    app_data = {}
+                app_dino = (app_data.get("scene_dinov3") or {}).get("value")
+                app_closed = (app_data.get("closed") or {}).get("primary_percent")
+                app_cov = ((app_data.get("closed") or {}).get(
+                    "coverage_penalty") or {}).get("closed_percent")
+            else:
+                appearance_missing.append(scene)
+        if app_dino is not None:
+            dino_appearance.append(float(app_dino))
+        if app_closed is not None:
+            closed_appearance.append(float(app_closed))
         if b.get("closed_primary") is not None:
             closed_base.append(float(b["closed_primary"]))
         objs = f.get("penetrating_objects_any")
@@ -167,6 +199,15 @@ def evaluate_gates(baseline_root: Path, final_root: Path,
             "ppen_base_all": base_all,
             "ppen_union_base": ppen_base_union[-1],
             "ppen_union_final": ppen_final_union[-1],
+            "appearance_only": {
+                "scene_dinov3": app_dino,
+                "closed_primary": app_closed,
+                "closed_coverage": app_cov,
+                "metrics_path": (str(Path(appearance_root) / scene
+                                     / "evaluation"
+                                     / "metrics_appearance_only.json")
+                                 if appearance_root is not None else None),
+            },
             "ocd_base_cm": ocd_base[-1], "ocd_final_cm": ocd_final[-1],
             "penetrating_objects_final": counts,
         }
@@ -186,6 +227,15 @@ def evaluate_gates(baseline_root: Path, final_root: Path,
                  else None)
     closed_base_mean = _valid_mean(closed_base)
     closed_final_mean = _valid_mean(closed_final)
+    dino_app_mean = _valid_mean(dino_appearance)
+    dino_app_gain = ((dino_app_mean - dino_base_mean)
+                     if dino_base_mean is not None and dino_app_mean is not None
+                     else None)
+    closed_app_mean = _valid_mean(closed_appearance)
+    if appearance_missing:
+        dino_app_mean = None
+        dino_app_gain = None
+        closed_app_mean = None
     v1_base_mean = statistics.mean(v1_base)
     v1_both_mean = statistics.mean(v1_both)
     v1_final_mean = statistics.mean(v1_final)
@@ -210,9 +260,9 @@ def evaluate_gates(baseline_root: Path, final_root: Path,
         and scenes_le1 >= 8
         and ocd_reduction is not None and ocd_reduction >= 0.30)
     f7_pass = bool(
-        dino_final_mean is not None and dino_final_mean >= 0.65
-        and dino_gain is not None and dino_gain >= 0.10
-        and closed_final_mean is not None and closed_final_mean >= 95.0)
+        dino_app_mean is not None and dino_app_mean >= 0.65
+        and dino_app_gain is not None and dino_app_gain >= 0.10
+        and closed_app_mean is not None and closed_app_mean >= 95.0)
     return {
         "baseline_root": str(baseline_root),
         "final_root": str(final_root),
@@ -253,15 +303,32 @@ def evaluate_gates(baseline_root: Path, final_root: Path,
         },
         "F7": {
             "passed": f7_pass,
+            "gate_basis": "appearance_only (materials + lights, NO backdrop)",
             "dinov3_base_mean": dino_base_mean,
-            "dinov3_final_mean": dino_final_mean,
-            "dinov3_absolute_gain": dino_gain,
+            "dinov3_final_mean": dino_app_mean,
+            "dinov3_absolute_gain": dino_app_gain,
             "dinov3_thresholds": {"min": 0.65, "absolute_gain_min": 0.10},
             "dinov3_soft_target_0.76": bool(
-                dino_final_mean is not None and dino_final_mean >= 0.76),
+                dino_app_mean is not None and dino_app_mean >= 0.76),
             "closed_base_mean": closed_base_mean,
-            "closed_final_mean": closed_final_mean,
+            "closed_final_mean": closed_app_mean,
             "closed_threshold": {"min_percent": 95.0},
+            "appearance_only_scenes_valid": len(dino_appearance),
+            "appearance_only_scenes_missing": appearance_missing,
+            "backdrop_constructive": {
+                "label": ("构造性视觉上限（含观测回贴背景层，不可与论文并排，"
+                          "不参与 F7 硬判据）"),
+                "gate_basis": False,
+                "dinov3_final_mean": dino_final_mean,
+                "dinov3_absolute_gain": dino_gain,
+                "dinov3_soft_target_0.76": bool(
+                    dino_final_mean is not None and dino_final_mean >= 0.76),
+                "closed_final_mean": closed_final_mean,
+                "note": ("per-view observed RGB is reprojected through predicted "
+                         "depth and pulled toward each view camera; DINOv3/MLLM "
+                         "then compare against the same reference views "
+                         "(near-circular). Reference only."),
+            },
         },
         "per_scene": per_scene,
     }
@@ -271,11 +338,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline-root", default="/mnt/E/pixel2sim/runs_p8/p3")
     parser.add_argument("--final-root", default="/mnt/E/pixel2sim/runs_p8/p7/final")
+    parser.add_argument("--appearance-root",
+                        default="/mnt/E/pixel2sim/runs_p8/p7/final_appearance_only")
     parser.add_argument("--gt-root", default="/mnt/E/pixel2sim/scenes_p8/_gt")
     parser.add_argument("--out", default="/mnt/E/pixel2sim/runs_p8/p7/final_gate.json")
     args = parser.parse_args(argv)
     result = evaluate_gates(Path(args.baseline_root), Path(args.final_root),
-                            Path(args.gt_root))
+                            Path(args.gt_root),
+                            appearance_root=Path(args.appearance_root))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2, ensure_ascii=False,
