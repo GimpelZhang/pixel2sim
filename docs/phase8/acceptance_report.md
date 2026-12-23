@@ -167,8 +167,12 @@
   - **det 守护复核**：`configs/det_guard.yaml`（SHA-256 `599bb3f8…3e8080`）与
     `configs/optimizer.det.yaml`/`src/p2s/optimizer/det_guard.py` 相对 `main`
     零 diff（未改口径）；`tests/unit/optimizer/test_det_guard.py` 在 D1 unit 层通过。
-- 分支与合并：`phase8`（最终 docs commit 之后的合并 commit）合并入 `main`；尝试推送
-  `origin` 结果如实见台账 §5（无 HTTPS 凭证则推送失败不伪造）。
+- **分支与合并**：`phase8` 合并入本地 `main`（merge commit `7d7be56`，2026-12-23；
+  无冲突）。**推送尝试失败（如实记录）**：`GIT_TERMINAL_PROMPT=0 git push origin main
+  phase8` → rc=128 `fatal: could not read Username for 'https://github.com': terminal
+  prompts disabled`（本会话无可用 HTTPS 凭证，未打印/未读取任何凭证）；`origin/main`
+  仍为 `93eb42c`，本地 `main` 领先 12 提交未推送（与 Phase 7 顺延的推送债合并记录，
+  不伪造已推送）。
 - 台账：`~/robot/pixel2sim_phase8_Complete.md` 结项；watchdog state=done。
 - 测试：Phase 8 单测 50 passed（5 文件，另 D1 unit 层 572 passed）；零 TODO/占位/skip。
 

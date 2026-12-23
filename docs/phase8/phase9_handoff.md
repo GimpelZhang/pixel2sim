@@ -8,6 +8,9 @@
   被否决草稿在 `_superseded/`）；D1 回归 `/mnt/E/pixel2sim/regression_p8/`。
 - 纪律：旧证据根只读（legacy_guard）；GPU 串行；凭证未打印/未入库；未改任何阈值/
   容差/比较集合；GT 未进入运行。
+- 合并/推送：`phase8` 已合并本地 `main`（`7d7be56`）；推送 `origin` 尝试失败（无 HTTPS
+  凭证，`could not read Username` rc=128），本地 `main` 领先 `origin/main` 12 提交
+  未推送，如实记录。
 
 ## 1. 本阶段关键结论（诚实版）
 
