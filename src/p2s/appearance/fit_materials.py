@@ -311,21 +311,13 @@ def fit_run(run_dir: str | Path, cameras_path: str | Path, scene_dir: str | Path
         history.append({"iteration": iteration,
                         "per_channel_gain": gain.tolist(),
                         "mean_gain": mean_gain})
+        # Per-channel gain is applied to the fitted material colours only
+        # (lighting stays fixed): applying the scalar gain to both colours and
+        # lights double-counts brightness and broke the lighting boundary.
         for geom_name in colors:
             colors[geom_name] = [
                 float(np.clip(c * g, 0.0, 1.0))
                 for c, g in zip(colors[geom_name], gain)]
-        # Light intensity compensates the scalar part of the gain so material
-        # colours stay near observed albedo; per-channel part stays in material.
-        lighting["headlight"]["ambient"] = [
-            float(np.clip(a * mean_gain, 0.0, 1.5))
-            for a in lighting["headlight"]["ambient"]]
-        lighting["headlight"]["diffuse"] = [
-            float(np.clip(a * mean_gain, 0.0, 1.5))
-            for a in lighting["headlight"]["diffuse"]]
-        for light in lighting["lights"]:
-            light["diffuse"] = [float(np.clip(v * mean_gain, 0.0, 1.5))
-                                for v in light["diffuse"]]
         _apply_materials_and_lights(xml_path, colors, lighting)
         if float(np.max(np.abs(gain - 1.0))) < 0.03:
             break
