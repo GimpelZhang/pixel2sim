@@ -26,6 +26,9 @@ are never modified except the evaluation output directory.
 
 from __future__ import annotations
 
+import os
+os.environ.setdefault("MUJOCO_GL", "egl")
+
 import argparse
 import datetime as _dt
 import json
@@ -141,7 +144,8 @@ def transform_box(box: Mapping[str, Any], alignment: Mapping[str, Any]
 
 
 def _box_distance(center_a: np.ndarray, box_b: Mapping[str, Any]) -> float:
-    lo, hi = np.asarray(box_b["min"], dtype=float), np.asarray(box_b["max"], dtype=float)
+    lo = np.asarray(box_b.get("min", box_b.get("bbox_min")), dtype=float)
+    hi = np.asarray(box_b.get("max", box_b.get("bbox_max")), dtype=float)
     outside = np.maximum(0.0, np.maximum(lo - center_a, center_a - hi))
     if np.any(outside > 0):
         return float(np.linalg.norm(outside))

@@ -22,6 +22,9 @@ F6 penetration guard are unaffected; a guard rerun is still recorded.
 
 from __future__ import annotations
 
+import os
+os.environ.setdefault("MUJOCO_GL", "egl")
+
 import argparse
 import json
 import shutil

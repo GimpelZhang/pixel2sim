@@ -20,6 +20,9 @@ iteration the scene is re-integrated and re-evaluated with ppen_paper.
 
 from __future__ import annotations
 
+import os
+os.environ.setdefault("MUJOCO_GL", "egl")
+
 import argparse
 import json
 import shutil

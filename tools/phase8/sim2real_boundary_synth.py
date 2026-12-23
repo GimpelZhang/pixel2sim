@@ -21,6 +21,9 @@ with the estimated cameras and computes:
 
 from __future__ import annotations
 
+import os
+os.environ.setdefault("MUJOCO_GL", "egl")
+
 import argparse
 import json
 import sys
