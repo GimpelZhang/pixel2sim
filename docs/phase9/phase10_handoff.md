@@ -40,7 +40,7 @@
 
 1. **测量/摆位残差**：Obj 0.222–0.233、Pair 0.010–0.035、OCD 84.6–87.8；残余 4/90
    low/untrusted（layout07 p3_dishwasher；layout09 countertop_microwave/refrigerator/
-   p3_free_cylinder 回炉失败）；回炉先验未覆盖类目 점云尺度降级。
+   p3_free_cylinder 回炉失败）；回炉先验未覆盖类目 点云尺度降级。
 2. **结构几何缺失**：无房间墙体/地板/台面/部件细节几何；P4 参数化上限 ≈0.58 DINOv3；
    任何回贴背景层永不进判据（构造性上限参考）。
 3. **P2 range 收窄语义变化**：5 对象铰接活动范围据 E.6 几何不可行证明收窄
