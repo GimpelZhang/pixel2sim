@@ -185,6 +185,8 @@ def main(argv: list[str] | None = None) -> int:
                 "moves": ledger.get("moves"),
                 "unresolved": ledger.get("unresolved"),
                 "remeasure_triggered": ledger.get("remeasure_triggered"),
+                "sweep_repairs": ledger.get("sweep_repairs"),
+                "n_sweep_repairs": ledger.get("n_sweep_repairs"),
                 "before_ppen_rest": ledger.get("before", {}).get("ppen_percent"),
                 "after_ppen_rest": ledger.get("after", {}).get("ppen_percent"),
             },

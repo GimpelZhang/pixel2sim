@@ -474,6 +474,66 @@ def repair_intra_sweep(run_dir: Path, object_id: str, *,
                         "before_pairs": len(before_pairs),
                         "after_pairs": 0}
 
+    # Candidate 1b: zero-range joint encoding fix.  A program joint declared
+    # limits=(0, 0) (a fixed joint) is exported as range="0 0"; MuJoCo then
+    # treats the joint as UNLIMITED (slide/hinge full default sweep), so the
+    # E.6 sweep evaluates states far outside the declared zero range.  Encode
+    # the declared zero range as a tiny limited interval so the sweep checks
+    # only the declared range (evidence recorded; this is not a narrowing of a
+    # declared range).
+    zero_range_fixes: list[dict[str, Any]] = []
+    try:
+        root = ET.parse(xml).getroot()
+        prefix = f"{object_id}__"
+        for node in root.iter("joint"):
+            full = str(node.get("name") or "")
+            if not full.startswith(prefix):
+                continue
+            parts = (node.get("range") or "").split()
+            if len(parts) != 2:
+                continue
+            try:
+                lo, hi = float(parts[0]), float(parts[1])
+            except ValueError:
+                continue
+            if abs(lo) > 1e-9 or abs(hi) > 1e-9:
+                continue
+            joint_name = full[len(prefix):]
+            new_text, ok_rw = rewrite_joint_limits(
+                program_path.read_text(encoding="utf-8"), joint_name,
+                0.0, 1e-4)
+            if not ok_rw:
+                zero_range_fixes.append({"joint": joint_name,
+                                         "reason": "limits_not_rewritable"})
+                continue
+            program_path.write_text(new_text, encoding="utf-8")
+            if not _rebuild_object(run_dir, object_id):
+                program_path.write_text(original_program, encoding="utf-8")
+                zero_range_fixes.append({"joint": joint_name,
+                                         "reason": "rebuild_failed"})
+                continue
+            from p2s.scene.assembly import export_scene
+
+            export_scene(run_dir)
+            zero_range_fixes.append({
+                "joint": joint_name,
+                "reason": "zero_range_encoding_fix",
+                "declared_range_in_program": [0.0, 0.0],
+                "exported_range_before": "0 0 (MuJoCo treated as unlimited)",
+                "encoded_range": [0.0, 1e-4],
+                "note": ("program declared a fixed joint (limits 0,0); the "
+                         "exporter/MuJoCo sentinel made it unlimited; encode "
+                         "as a tiny limited range within the declared zero range")})
+            evidence_log.append(zero_range_fixes[-1])
+            if not _intra_pairs_for_object(xml, object_id):
+                return {"repaired": True,
+                        "type": "intra_object_zero_range_encoding_fix",
+                        "object_id": object_id,
+                        "evidence": evidence_log,
+                        "before_pairs": len(before_pairs), "after_pairs": 0}
+    except ET.ParseError:
+        pass
+
     # Candidate 2: evidence-backed joint-range narrowing (per joint).
     for _attempt in range(4):
         current_pairs = _intra_pairs_for_object(xml, object_id)
