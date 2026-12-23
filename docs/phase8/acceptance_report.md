@@ -211,17 +211,16 @@
     `configs/optimizer.det.yaml`/`src/p2s/optimizer/det_guard.py` 相对 `main`
     零 diff（未改口径）；`tests/unit/optimizer/test_det_guard.py` 在 D1 unit 层通过。
 - **分支与合并**：`phase8` 合并入本地 `main`（merge commit `7d7be56`，2026-12-23；
-  无冲突）。**推送尝试失败（如实记录）**：`GIT_TERMINAL_PROMPT=0 git push origin main
-  phase8` → rc=128 `fatal: could not read Username for 'https://github.com': terminal
-  prompts disabled`（本会话无可用 HTTPS 凭证，未打印/未读取任何凭证）；`origin/main`
-  仍为 `93eb42c`，本地 `main` 领先 `origin/main` 若干提交（全部 Phase 8 提交与 merge）未推送（与 Phase 7 顺延的推送债合并记录，
-  不伪造已推送）。
+  无冲突）；全部非 `main` 本地分支（phase6/phase7/phase8，均为 main 祖先）安全删除，
+  仅保留 `main`。**推送**：首次在无 HTTPS 凭证下失败（rc=128 `could not read
+  Username`），已如实记录；随后按用户指令使用凭证文件完成推送
+  `93eb42c..e894492 main -> main`（`origin/main` 已同步；推送后文档更新另行推送）。
 - **终审返工（2026-12-23 晚，补充 commit 直接落 `main`）**：F7 判据清洁性返工
   （appearance-only 复评、MLLM 清洁口径、合成域边界清洁口径、`final_gate.py` F7
   判据与 `final_gate.json` 更新、验收/视觉/协议/交接/台账修订）。返工仅涉及
   `tools/phase8/{eval_appearance_only,final_gate}.py` 与 docs/证据，**未改 `src/p2s`、
-  tests、configs**；D1 回归仍针对代码 commit `19c0e7c` 有效。合并/推送状态：返工
-  补充 commit 已合并本地 `main`；`origin` 未推送（同上无 HTTPS 凭证）。
+  tests、configs**；D1 回归仍针对代码 commit `19c0e7c` 有效。合并在本地 `main`
+  并已推送 `origin/main`（`e894492`）。
 - 台账：`~/robot/pixel2sim_phase8_Complete.md` 结项（含终审返工记录）；watchdog
   state=done。
 - 测试：Phase 8 单测 50 passed（5 文件，另 D1 unit 层 572 passed）；零 TODO/占位/skip。

@@ -8,9 +8,10 @@
   被否决草稿在 `_superseded/`）；D1 回归 `/mnt/E/pixel2sim/regression_p8/`。
 - 纪律：旧证据根只读（legacy_guard）；GPU 串行；凭证未打印/未入库；未改任何阈值/
   容差/比较集合；GT 未进入运行。
-- 合并/推送：`phase8` 已合并本地 `main`（`7d7be56` 起）；**终审返工补充 commit 直接
-  落 `main`**；推送 `origin` 尝试失败（无 HTTPS 凭证，`could not read Username`
-  rc=128），本地 `main` 领先 `origin/main`（`origin/main` 仍 `93eb42c`）未推送，如实记录。
+- 合并/推送：全部非 `main` 分支（phase6/phase7/phase8，均 main 祖先）安全合入后
+  删除，仅保留 `main`；`phase8` 合并 `7d7be56` 起，**终审返工补充 commit 直接落
+  `main`**；首次无凭证推送失败（rc=128，如实记录），后按用户指令使用凭证文件推送
+  `93eb42c..e894492 main -> main` 成功，`origin/main` 同步。
 - **终审返工（p2s_design 2026-12-23 晚）**：背景层（逐视图观测 RGB 深度反投影贴图
   拉近）与参考图近循环比较 → 原 F7 判定不成立；改按 appearance-only 重判
   **F7 未达（硬）**；背景层数字单列构造性视觉上限（不可并排/不进判据）。
