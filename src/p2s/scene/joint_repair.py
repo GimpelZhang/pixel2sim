@@ -752,6 +752,7 @@ def repair_scene(run_dir: str | Path, out_dir: str | Path, *,
     moves: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
     remeasure_triggered: list[dict[str, Any]] = []
+    remeasure_done: set[str] = set()
     started = time.monotonic()
     current = before
     for iteration in range(1, int(max_iterations) + 1):
@@ -853,14 +854,16 @@ def repair_scene(run_dir: str | Path, out_dir: str | Path, *,
                         "needed_m": needed, "reason": "trust_interval_exceeded"}
                     remeasure_triggered.append(triggered)
                     obj_dir = objects_dir / oid
-                    if (obj_dir / "evidence" / "depth").is_dir():
+                    if (oid not in remeasure_done
+                            and (obj_dir / "evidence" / "depth").is_dir()):
+                        remeasure_done.add(oid)
                         try:
                             from p2s.measurement.recheck import remeasure_object_dir
 
                             # CP1: beyond the trust interval -> force a P1
                             # measurement recheck instead of a forced move.
                             report = remeasure_object_dir(obj_dir, force=True,
-                                                          scale_align=True)
+                                                          scale_align=False)
                             if report.get("rechecked"):
                                 new_bbox = report.get("after_bbox") or {}
                                 new_center = new_bbox.get("center")
