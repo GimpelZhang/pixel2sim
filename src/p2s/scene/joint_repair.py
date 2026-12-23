@@ -247,26 +247,198 @@ def _shrink_interval(lo: float, hi: float, scale: float, q0: float = 0.0
     return (q0 + (lo - q0) * scale, q0 + (hi - q0) * scale)
 
 
-def repair_intra_sweep(run_dir: Path, object_id: str, *,
-                       percent_scales: tuple[float, ...] = (0.9, 0.75, 0.6,
-                                                            0.45, 0.3, 0.2, 0.1, 0.05)
-                       ) -> dict[str, Any]:
-    """Repair all-state intra-object self-intersection by joint-range / origin.
+def validate_range_evidence(evidence: Mapping[str, Any] | None,
+                            joint_name: str,
+                            declared: tuple[float, float],
+                            feasible: tuple[float, float]) -> tuple[bool, str]:
+    """CP1 hard constraint: joint-range narrowing requires explicit evidence.
 
-    GT-free geometric objective: the object must have zero intra-object
-    penetrating link pairs in the E.6 all-state union.  Candidate program
-    parameter adjustments:
-      1. small joint-origin offset for a parent/child pair whose rest AABBs
-         overlap (<= 0.08 m; away from the parent);
-      2. joint-range narrowing: shrink one (or all) joint ranges around q0
-         just enough that the sweep no longer intersects the object itself.
-    Each accepted adjustment is written back to ``program.py`` and rebuilt;
-    the original vs repaired limits are recorded (articulation range change
-    disclosed).
+    Accepted evidence formats (protocol v3 / CP1 2026-12-24):
+      * ``observed_motion``: an observed joint range from observation data
+        (``source`` + ``observed_range`` within the declared range);
+      * ``geometric_collision_sweep``: a proof that the declared range is
+        geometrically infeasible -- the sampled collision intervals and the
+        maximal collision-free interval around q0 computed from the authored
+        geometry (manifold3d E.6), with source, samples and both intervals.
+    Anything else (including missing evidence or a bare "shrink until clean"
+    result) is rejected.
     """
-    import tempfile
+    if not isinstance(evidence, Mapping):
+        return False, "missing_evidence"
+    if str(evidence.get("joint") or "") != str(joint_name):
+        return False, "evidence_joint_mismatch"
+    declared_ev = evidence.get("declared_range")
+    if not (isinstance(declared_ev, (list, tuple)) and len(declared_ev) == 2):
+        return False, "missing_declared_range"
+    try:
+        d_lo, d_hi = float(declared_ev[0]), float(declared_ev[1])
+    except (TypeError, ValueError):
+        return False, "bad_declared_range"
+    if (abs(d_lo - declared[0]) > 1e-6 or abs(d_hi - declared[1]) > 1e-6):
+        return False, "declared_range_mismatch"
+    if not str(evidence.get("source") or "").strip():
+        return False, "missing_source"
+    kind = str(evidence.get("kind") or "")
+    if kind == "observed_motion":
+        try:
+            o_lo, o_hi = (float(v) for v in evidence.get("observed_range"))
+        except (TypeError, ValueError):
+            return False, "bad_observed_range"
+        if o_lo < d_lo - 1e-6 or o_hi > d_hi + 1e-6 or o_lo > o_hi:
+            return False, "observed_range_outside_declared"
+        if abs(o_lo - feasible[0]) > 1e-6 or abs(o_hi - feasible[1]) > 1e-6:
+            return False, "feasible_interval_does_not_match_observed_range"
+        return True, "ok_observed_motion"
+    if kind == "geometric_collision_sweep":
+        intervals = evidence.get("collision_intervals")
+        if not isinstance(intervals, list) or not intervals:
+            return False, "missing_collision_intervals"
+        for interval in intervals:
+            if not isinstance(interval, (list, tuple)) or len(interval) != 2:
+                return False, "bad_collision_interval"
+            i_lo, i_hi = float(interval[0]), float(interval[1])
+            if i_lo < d_lo - 1e-6 or i_hi > d_hi + 1e-6 or i_lo > i_hi:
+                return False, "collision_interval_outside_declared"
+        try:
+            res_lo, res_hi = (float(v) for v in evidence.get("feasible_interval_around_q0"))
+            frac = float(evidence.get("infeasible_fraction"))
+            samples = int(evidence.get("samples_per_joint") or 0)
+        except (TypeError, ValueError):
+            return False, "bad_geometric_evidence"
+        if samples < 33:
+            return False, "insufficient_sweep_samples"
+        if frac <= 0.0:
+            return False, "no_infeasibility_proof"
+        if abs(res_lo - feasible[0]) > 1e-6 or abs(res_hi - feasible[1]) > 1e-6:
+            return False, "feasible_interval_mismatch"
+        if str(evidence.get("method") or "") != "manifold3d_E6_sweep":
+            return False, "method_not_manifold3d_E6_sweep"
+        return True, "ok_geometric_proof"
+    return False, "unknown_evidence_kind"
 
-    from p2s.metrics.ppen_paper import evaluate_scene
+
+def apply_range_narrowing(program_text: str, joint_name: str,
+                          declared: tuple[float, float],
+                          feasible: tuple[float, float],
+                          evidence: Mapping[str, Any] | None
+                          ) -> tuple[str, bool, str]:
+    """Rewrite joint limits only when CP1-valid evidence supports the change."""
+    if not (declared[0] <= feasible[0] <= feasible[1] <= declared[1]):
+        return program_text, False, "feasible_interval_outside_declared"
+    ok, reason = validate_range_evidence(evidence, joint_name, declared, feasible)
+    if not ok:
+        return program_text, False, reason
+    new_text, rewritten = rewrite_joint_limits(
+        program_text, joint_name, feasible[0], feasible[1])
+    if not rewritten:
+        return program_text, False, "program_limits_not_rewritable"
+    return new_text, True, reason
+
+
+def _sweep_collision_evidence(scene_xml: Path, object_id: str,
+                              joint: dict[str, Any], *,
+                              samples: int = 65) -> dict[str, Any] | None:
+    """Compute geometric E.6 sweep collision intervals for one joint.
+
+    Returns ``None`` when there is no collision in the declared range.  The
+    result is evidence for ``validate_range_evidence`` (kind
+    ``geometric_collision_sweep``).
+    """
+    from p2s.metrics.ppen_paper import (SceneLinks, _evaluate_pairs,
+                                        all_link_pairs)
+
+    scene = SceneLinks(scene_xml)
+    pairs = [pair for pair in all_link_pairs(scene)
+             if pair[0].split("::", 1)[0] == object_id
+             and pair[1].split("::", 1)[0] == object_id]
+    if not pairs:
+        return None
+    joint_name = str(joint.get("name") or "")
+    # Resolve the SceneLinks joint entry (names match scene.xml joint names).
+    entry = next((j for j in scene.joints.get(object_id, [])
+                  if str(j.get("name")) == joint_name), None)
+    if entry is None:
+        return None
+    lo, hi = float(entry["low"]), float(entry["high"])
+    if hi - lo <= 1e-9:
+        return None
+    grid = np.linspace(lo, hi, int(samples))
+    colliding = []
+    for value in grid:
+        scene.reset_qpos()
+        scene.data.qpos[int(entry["qposadr"])] = float(value)
+        scene.forward()
+        rots, poss = scene.body_poses()
+        cache = scene.world_manifolds(rots, poss)
+        result = _evaluate_pairs(scene, pairs, world_cache=cache)
+        colliding.append(bool(result.get("penetrating_link_pairs")))
+    if not any(colliding):
+        return None
+    step = float(hi - lo) / float(max(1, int(samples) - 1))
+    # Collision intervals on the sample grid (open-ended conservative bounds).
+    intervals: list[list[float]] = []
+    start_index = None
+    for index, flag in enumerate(colliding):
+        if flag and start_index is None:
+            start_index = index
+        elif not flag and start_index is not None:
+            intervals.append([float(grid[start_index]), float(grid[index - 1])])
+            start_index = None
+    if start_index is not None:
+        intervals.append([float(grid[start_index]), float(grid[-1])])
+    # Maximal collision-free interval containing q0=0, shrunk by one grid step
+    # on each side touching a collision interval (conservative boundary).
+    q0 = 0.0
+    # Find nearest colliding index below/above q0 in grid.
+    below = [float(grid[i]) for i, flag in enumerate(colliding)
+             if flag and grid[i] < q0 - 1e-12]
+    above = [float(grid[i]) for i, flag in enumerate(colliding)
+             if flag and grid[i] > q0 + 1e-12]
+    at_zero = any(flag and abs(grid[i] - q0) <= 1e-12
+                  for i, flag in enumerate(colliding))
+    if at_zero:
+        return {
+            "kind": "geometric_collision_sweep",
+            "method": "manifold3d_E6_sweep",
+            "joint": joint_name,
+            "declared_range": [lo, hi],
+            "collision_intervals": intervals,
+            "feasible_interval_around_q0": [q0, q0],
+            "infeasible_fraction": sum(colliding) / len(colliding),
+            "samples_per_joint": int(samples),
+            "source": f"manifold3d E.6 sweep of {object_id} authored geometry",
+            "collides_at_rest": True,
+        }
+    feasible_lo = (max(below) + step) if below else lo
+    feasible_hi = (min(above) - step) if above else hi
+    feasible_lo = max(lo, min(feasible_lo, q0))
+    feasible_hi = min(hi, max(feasible_hi, q0))
+    return {
+        "kind": "geometric_collision_sweep",
+        "method": "manifold3d_E6_sweep",
+        "joint": joint_name,
+        "declared_range": [lo, hi],
+        "collision_intervals": intervals,
+        "feasible_interval_around_q0": [float(feasible_lo), float(feasible_hi)],
+        "infeasible_fraction": float(sum(colliding) / len(colliding)),
+        "samples_per_joint": int(samples),
+        "source": f"manifold3d E.6 sweep of {object_id} authored geometry",
+        "collides_at_rest": False,
+    }
+
+
+def repair_intra_sweep(run_dir: Path, object_id: str, *,
+                       allow_range_narrowing: bool = True) -> dict[str, Any]:
+    """Repair all-state intra-object self-intersection (CP1-compliant).
+
+    1. joint-origin offset <= 0.08 m for parent-child rest AABB overlap;
+    2. joint-range narrowing ONLY with CP1 evidence
+       (``geometric_collision_sweep`` proof computed from the authored
+       geometry, recorded before/after with the collision intervals);
+       without evidence the sweep failure is kept and reported honestly
+       (range=prior convention, never an un-evidenced shrink).
+    """
+    import xml.etree.ElementTree as ET
 
     object_dir = run_dir / "objects" / object_id
     xml = run_dir / "scene" / "scene.xml"
@@ -278,54 +450,9 @@ def repair_intra_sweep(run_dir: Path, object_id: str, *,
         return {"repaired": False, "reason": "no_intra_pairs",
                 "already_clean": True}
     original_program = program_path.read_text(encoding="utf-8")
-    ranges = _scene_joint_ranges(xml, object_id)
-    attempts: list[dict[str, Any]] = []
-
-    def try_ranges(candidate: dict[str, tuple[float, float]],
-                   label: str) -> bool:
-        with tempfile.TemporaryDirectory(prefix="p9_sweep_") as tmp:
-            probe = Path(tmp) / "scene.xml"
-            _write_xml_with_ranges(xml, probe, object_id, candidate)
-            # evaluate_scene resolves meshdir relative to the XML's parent, so
-            # write the probe beside scene.xml instead via a temporary name.
-            probe_real = xml.parent / f".sweep_probe_{object_id}.xml"
-            _write_xml_with_ranges(xml, probe_real, object_id, candidate)
-            try:
-                remaining = _intra_pairs_for_object(probe_real, object_id)
-            finally:
-                try:
-                    probe_real.unlink()
-                except OSError:
-                    pass
-        attempts.append({"candidate": label, "remaining_pairs": len(remaining)})
-        if remaining:
-            return False
-        # Apply the candidate to program.py.
-        text = original_program
-        ok_all = True
-        for joint_name, (lo, hi) in candidate.items():
-            old = ranges.get(joint_name)
-            if old is not None and abs(old[0] - lo) < 1e-9 and abs(old[1] - hi) < 1e-9:
-                continue
-            text, ok = rewrite_joint_limits(text, joint_name, lo, hi)
-            if not ok:
-                ok_all = False
-                break
-        if not ok_all:
-            attempts[-1]["apply_error"] = "program_limits_not_rewritable"
-            return False
-        program_path.write_text(text, encoding="utf-8")
-        if not _rebuild_object(run_dir, object_id):
-            program_path.write_text(original_program, encoding="utf-8")
-            attempts[-1]["apply_error"] = "rebuild_failed"
-            return False
-        from p2s.scene.assembly import export_scene
-
-        export_scene(run_dir)
-        return True
+    evidence_log: list[dict[str, Any]] = []
 
     # Candidate 1: joint-origin offsets for parent-child rest AABB overlaps.
-    child_map = _object_body_child_map(run_dir, object_id)
     source_links = []
     for entry in before_pairs:
         la = str(entry.get("link_a", "")).split("::", 1)[-1]
@@ -340,57 +467,90 @@ def repair_intra_sweep(run_dir: Path, object_id: str, *,
                 return {"repaired": True,
                         "type": "intra_object_joint_origin_offset",
                         "object_id": object_id, "action": result,
-                        "attempts": attempts,
+                        "evidence": evidence_log,
                         "before_pairs": len(before_pairs),
                         "after_pairs": 0}
-    # Candidate 2: joint-range narrowing (single joint, then all joints).
-    if ranges and any(abs(hi - lo) > 1e-9 for lo, hi in ranges.values()):
-        for joint_name, (lo, hi) in ranges.items():
-            for scale in percent_scales:
-                interval = _shrink_interval(lo, hi, scale)
-                if interval is None:
-                    continue
-                candidate = dict(ranges)
-                candidate[joint_name] = interval
-                if try_ranges(candidate, f"{joint_name}:scale={scale}"):
-                    return {"repaired": True,
-                            "type": "intra_object_joint_limit_narrowing",
-                            "object_id": object_id,
-                            "joint": joint_name,
-                            "limits_before": {"lo": lo, "hi": hi},
-                            "limits_after": {"lo": interval[0], "hi": interval[1]},
-                            "scale": scale,
-                            "attempts": attempts,
-                            "before_pairs": len(before_pairs),
-                            "after_pairs": 0,
-                            "note": ("joint range narrowed to the collision-free "
-                                     "interval around q0 (articulation range "
-                                     "change disclosed)")}
-        for scale in percent_scales:
-            candidate = {}
-            for joint_name, (lo, hi) in ranges.items():
-                interval = _shrink_interval(lo, hi, scale)
-                candidate[joint_name] = interval if interval else (lo, hi)
-            if try_ranges(candidate, f"all:scale={scale}"):
-                return {"repaired": True,
-                        "type": "intra_object_joint_limit_narrowing_all",
-                        "object_id": object_id,
-                        "limits_before": {k: {"lo": v[0], "hi": v[1]}
-                                          for k, v in ranges.items()},
-                        "limits_after": {k: {"lo": v[0], "hi": v[1]}
-                                         for k, v in candidate.items()},
-                        "scale": scale,
-                        "attempts": attempts,
-                        "before_pairs": len(before_pairs),
-                        "after_pairs": 0,
-                        "note": ("all joint ranges narrowed to a collision-free "
-                                 "scale (articulation range change disclosed)")}
+
+    # Candidate 2: evidence-backed joint-range narrowing (per joint).
+    for _attempt in range(4):
+        current_pairs = _intra_pairs_for_object(xml, object_id)
+        if not current_pairs:
+            return {"repaired": True, "type": "intra_object_repair",
+                    "object_id": object_id,
+                    "evidence": evidence_log,
+                    "before_pairs": len(before_pairs), "after_pairs": 0}
+        if not allow_range_narrowing:
+            break
+        try:
+            root = ET.parse(xml).getroot()
+        except ET.ParseError:
+            break
+        joint_prefix = f"{object_id}__"
+        joint_names = [str(node.get("name")) for node in root.iter("joint")
+                       if str(node.get("name") or "").startswith(joint_prefix)
+                       and str(node.get("type")) in ("hinge", "slide")]
+        progress = False
+        for full_name in joint_names:
+            joint_name = full_name[len(joint_prefix):]
+            ranges = _scene_joint_ranges(xml, object_id)
+            if joint_name not in ranges:
+                continue
+            declared = ranges[joint_name]
+            evidence = _sweep_collision_evidence(
+                xml, object_id, {"name": full_name})
+            if evidence is None:
+                continue
+            if evidence.get("collides_at_rest"):
+                evidence_log.append({"joint": joint_name, "reason": "collides_at_rest"})
+                continue
+            feasible = tuple(evidence["feasible_interval_around_q0"])
+            if feasible[1] - feasible[0] <= 1e-6:
+                evidence_log.append({"joint": joint_name,
+                                     "reason": "no_feasible_interval"})
+                continue
+            new_text, ok, why = apply_range_narrowing(
+                program_path.read_text(encoding="utf-8"), joint_name,
+                declared, feasible, evidence)
+            evidence_log.append({"joint": joint_name, "applied": ok,
+                                 "reason": why,
+                                 "declared": list(declared),
+                                 "feasible": list(feasible),
+                                 "infeasible_fraction": evidence.get("infeasible_fraction"),
+                                 "collision_intervals": evidence.get("collision_intervals")})
+            if not ok:
+                continue
+            program_path.write_text(new_text, encoding="utf-8")
+            if not _rebuild_object(run_dir, object_id):
+                program_path.write_text(original_program, encoding="utf-8")
+                evidence_log[-1]["apply_error"] = "rebuild_failed"
+                continue
+            from p2s.scene.assembly import export_scene
+
+            export_scene(run_dir)
+            progress = True
+            break
+        if not progress:
+            break
+    after_pairs = _intra_pairs_for_object(xml, object_id)
+    if not after_pairs:
+        return {"repaired": True,
+                "type": "intra_object_evidence_backed_range_narrowing",
+                "object_id": object_id,
+                "evidence": evidence_log,
+                "before_pairs": len(before_pairs), "after_pairs": 0,
+                "note": ("joint range narrowed only with geometric collision "
+                         "proof evidence; before/after recorded")}
     program_path.write_text(original_program, encoding="utf-8")
+    _rebuild_object(run_dir, object_id)
+    from p2s.scene.assembly import export_scene
+
+    export_scene(run_dir)
     return {"repaired": False,
-            "reason": "no_collision_free_joint_range_or_origin",
+            "reason": "no_origin_offset_or_evidence_backed_range_fix",
             "object_id": object_id,
             "before_pairs": len(before_pairs),
-            "attempts": attempts[-8:]}
+            "after_pairs": len(after_pairs),
+            "evidence": evidence_log}
 
 
 def _object_body_child_map(run_dir: Path, object_id: str) -> dict[str, dict[str, Any]]:
@@ -686,31 +846,41 @@ def repair_scene(run_dir: str | Path, out_dir: str | Path, *,
                     "needed_m": needed, "d": detail.get("d"),
                     "action": "remeasure_queued"})
                 for oid in (oa, ob):
-                    remeasure_triggered.append({
+                    prior_anchor = anchors.get(oid)
+                    triggered = {
                         "iteration": iteration, "object_id": oid,
                         "paired_with": ob if oid == oa else oa,
-                        "needed_m": needed, "reason": "trust_interval_exceeded"})
+                        "needed_m": needed, "reason": "trust_interval_exceeded"}
+                    remeasure_triggered.append(triggered)
                     obj_dir = objects_dir / oid
                     if (obj_dir / "evidence" / "depth").is_dir():
                         try:
                             from p2s.measurement.recheck import remeasure_object_dir
 
-                            report = remeasure_object_dir(obj_dir)
+                            # CP1: beyond the trust interval -> force a P1
+                            # measurement recheck instead of a forced move.
+                            report = remeasure_object_dir(obj_dir, force=True,
+                                                          scale_align=True)
                             if report.get("rechecked"):
-                                new_center = ((report.get("after_bbox") or {}).get("center"))
+                                new_bbox = report.get("after_bbox") or {}
+                                new_center = new_bbox.get("center")
                                 if new_center is not None:
                                     anchors[oid] = np.asarray(new_center, dtype=float)
                                     allowances[oid] = {
                                         axis_name: float(trust_allowance(
                                             float(new_center[i]),
-                                            float(((report.get("after_bbox") or {}).get(
-                                                "size") or [0.1, 0.1, 0.1])[i]) / 2.0,
+                                            float((new_bbox.get("size") or
+                                                   [0.1, 0.1, 0.1])[i]) / 2.0,
                                             trust))
                                         for i, axis_name in enumerate(("x", "y", "z"))}
-                                    remeasure_triggered[-1]["rechecked"] = True
+                                    triggered["rechecked"] = True
+                                    triggered["after_center"] = list(new_center)
+                                    triggered["after_method"] = report.get("after_method")
+                                    if prior_anchor is None or float(np.linalg.norm(
+                                            np.asarray(new_center) - prior_anchor)) > 1e-4:
+                                        changed = True
                         except Exception as exc:
-                            remeasure_triggered[-1]["error"] = (
-                                f"{type(exc).__name__}: {exc}")
+                            triggered["error"] = f"{type(exc).__name__}: {exc}"
                 continue
             # Pick the candidate with the lowest joint objective (prefer full
             # resolution, then lower consistency displacement).
@@ -773,15 +943,15 @@ def repair_scene(run_dir: str | Path, out_dir: str | Path, *,
                               "type": sweep_result.get("type"),
                               "object_id": oid,
                               "joint": sweep_result.get("joint"),
-                              "limits_before": sweep_result.get("limits_before"),
-                              "limits_after": sweep_result.get("limits_after"),
-                              "scale": sweep_result.get("scale"),
+                              "action": sweep_result.get("action"),
+                              "evidence": sweep_result.get("evidence"),
                               "note": sweep_result.get("note")})
             elif not sweep_result.get("already_clean"):
                 unresolved.append({"iteration": "sweep", "objects": [oid],
                                    "reason": sweep_result.get("reason"),
                                    "type": sweep_result.get("type"),
-                                   "attempts": sweep_result.get("attempts")})
+                                   "evidence": sweep_result.get("evidence"),
+                                   "after_pairs": sweep_result.get("after_pairs")})
         if not progress:
             break
     ledger = {
