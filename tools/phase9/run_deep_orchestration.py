@@ -84,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="use the calibration max rounds from the config")
     parser.add_argument("--max-rounds", type=int, default=None)
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--resume", action="store_true")
     parser.add_argument("--heartbeat-s", type=float, default=30.0)
     args = parser.parse_args(argv)
 
@@ -102,13 +103,14 @@ def main(argv: list[str] | None = None) -> int:
     log_root = Path(args.log_root) if args.log_root else Path(str(run_root) + "_logs")
     run_root.mkdir(parents=True, exist_ok=True)
     log_root.mkdir(parents=True, exist_ok=True)
-    pending = list(scenes)
+    pending: list[tuple[str, bool, int]] = [(s, bool(args.resume), 0) for s in scenes]
     running: dict[str, tuple[subprocess.Popen, Any, float, str]] = {}
     results: dict[str, Any] = {}
     started = time.monotonic()
     last_beat = 0.0
+    CRASH_CODES = (134, 139, -6, -11)
 
-    def start(scene: str) -> None:
+    def start(scene: str, resume: bool = False) -> None:
         log_path = log_root / f"{scene}.log"
         log = open(log_path, "w", encoding="utf-8")
         cmd = [
@@ -129,7 +131,9 @@ def main(argv: list[str] | None = None) -> int:
             "--object-finish-reserve", str(budgets.get("object_finish_reserve", 4)),
             "--object-wall-s", str(budgets.get("object_wall_s", 900)),
         ]
-        if args.force:
+        if resume:
+            cmd.append("--resume")
+        elif args.force:
             cmd.append("--force")
         env = dict(os.environ)
         env["P2S_RUN_NETWORK"] = "host"
@@ -141,9 +145,12 @@ def main(argv: list[str] | None = None) -> int:
         running[scene] = (proc, log, time.monotonic(), str(log_path))
         print(f"[p3-deep] START {scene} pid={proc.pid} log={log_path}", flush=True)
 
+    attempts: dict[str, int] = {}
     while pending or running:
         while pending and len(running) < max(1, int(args.concurrency)):
-            start(pending.pop(0))
+            scene_name, resume_flag, attempt = pending.pop(0)
+            attempts[scene_name] = attempt
+            start(scene_name, resume=resume_flag)
         for scene in list(running):
             proc, log, t0, log_path = running[scene]
             code = proc.poll()
@@ -152,13 +159,20 @@ def main(argv: list[str] | None = None) -> int:
             log.close()
             elapsed = round(time.monotonic() - t0, 2)
             counts = _receipts_count(run_root / scene)
-            results[scene] = {"returncode": int(code), "wall_s": elapsed,
-                              "log": log_path, "calls": counts,
-                              "over_cap": counts["total_with_plan"] > int(
-                                  budgets.get("per_scene_call_cap", 500))}
+            result = {"returncode": int(code), "wall_s": elapsed,
+                      "log": log_path, "calls": counts,
+                      "attempt": attempts.get(scene, 0),
+                      "over_cap": counts["total_with_plan"] > int(
+                          budgets.get("per_scene_call_cap", 500))}
+            results[scene] = result
             print(f"[p3-deep] DONE {scene} rc={code} wall={elapsed:.1f}s "
                   f"calls={counts['total_with_plan']}", flush=True)
             del running[scene]
+            if code in CRASH_CODES and attempts.get(scene, 0) < 2:
+                print(f"[p3-deep] native crash rc={code} for {scene}; "
+                      f"retrying with --resume (attempt "
+                      f"{attempts.get(scene, 0) + 1})", flush=True)
+                pending.append((scene, True, attempts.get(scene, 0) + 1))
         now = time.monotonic()
         if now - last_beat >= float(args.heartbeat_s):
             last_beat = now

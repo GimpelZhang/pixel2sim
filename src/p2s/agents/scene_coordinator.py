@@ -103,6 +103,7 @@ class SceneCoordinator:
         min_rounds: int = 1,
         deep_mode: bool = False,
         critic_max_objects: int = 3,
+        resume_existing: bool = False,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.scene_input = Path(scene_input_dir)
@@ -115,6 +116,7 @@ class SceneCoordinator:
         self.min_rounds = max(1, int(min_rounds))
         self.deep_mode = bool(deep_mode)
         self.critic_max_objects = max(1, int(critic_max_objects))
+        self.resume_existing = bool(resume_existing)
         self.max_tokens = max_tokens
         self.frame_check = bool(frame_check)
         self.hybrid = bool(hybrid)
@@ -390,6 +392,23 @@ class SceneCoordinator:
             if (self.hybrid
                     and entry.get("asset_source") == "dataset"
                     and self._build_hybrid_object(entry, object_dir)):
+                continue
+            if (self.resume_existing
+                    and (object_dir / "author_summary.json").exists()
+                    and (object_dir / "program.py").exists()):
+                # Phase 9 P3 resume: object already authored in a previous
+                # (crashed) process; reuse artifacts without new model calls.
+                try:
+                    existing = json.loads((object_dir / "author_summary.json")
+                                          .read_text(encoding="utf-8")) or {}
+                except (OSError, ValueError):
+                    existing = {}
+                author_summaries.append(existing)
+                if not (object_dir / "object.xml").exists():
+                    self._ensure_exported(object_dir)
+                self._ensure_pose(object_dir)
+                print(f"[coordinator] resume {entry['object_id']}: reused "
+                      f"authored artifacts", flush=True)
                 continue
             print(f"[coordinator] delegating {entry['object_id']} "
                   f"({entry.get('category')})", flush=True)
