@@ -1,0 +1,166 @@
+# Phase 9 frozen gate configuration (protocol v3, P0 2026-12-23).
+# All thresholds/aggregation/failure rules/call-count rules are frozen here;
+# final_gate.py reads this file and never changes aggregation mid-phase.
+version: phase9_gate_v1
+protocol_version: phase9_protocol_v3
+written: "2026-12-23"
+baseline_runs_root: /mnt/E/pixel2sim/runs_p8/p3
+baseline_final_gate: /mnt/E/pixel2sim/runs_p8/p7/final_gate.json
+runs_root: /mnt/E/pixel2sim/runs_p9
+regression_root: /mnt/E/pixel2sim/regression_p9
+
+scenes:  # 9 held-out scenes, scene order used by all aggregates (layout02..10)
+  - robocasa_layout02_style01
+  - robocasa_layout03_style01
+  - robocasa_layout04_style03
+  - robocasa_layout05_style05
+  - robocasa_layout06_style01
+  - robocasa_layout07_style07
+  - robocasa_layout08_style01
+  - robocasa_layout09_style09
+  - robocasa_layout10_style01
+
+baseline:
+  # Phase 8 clean baseline (frozen; appearance-only for visual numbers)
+  obj_at_25: 0.14444444444444443
+  pair_at_10cm: 0.0038314176245210726
+  ocd_cm: 84.77529250961635
+  closed_primary_percent: 100.0
+  closed_coverage_penalty_percent: 57.0  # Phase 8 final after P5/P6; P3 full 52.475
+  scene_dinov3_clean: 0.5849828408771823  # appearance-only (no backdrop)
+  scene_dinov3_p3_full: 0.5649437990489421
+  delta_e_material: 41.62
+  mllm_clean: {complete: 1.0, layout: 1.0, function: 1.0}
+  ppen_rest_median_percent: 25.0
+  ppen_union_median_percent: 3.8095238095238093
+  ppen_union_pair_count_percent: 3.81
+  penetrating_object_counts_union: [5, 9, 3, 3, 3, 0, 0, 2, 0]
+  v1_full_mean_percent: 48.888888888888886
+  v1_w_o_both_mean_percent: 47.77777777777778
+  calls_per_scene_mean: 82.1
+  calls_per_scene_range: [78, 87]
+  calls_total: 739
+
+aggregation:
+  equal_weight_scenes: 9
+  # failed/undelivered scene rules (Phase 8 protocol)
+  placement_failed_fill: 0.0          # Obj@25%, Pair@10cm
+  ocd_failed_fill: worst_observed     # Phase 8: worst scene / GT diagonal
+  ppen_failed_fill_percent: 100.0
+  visual_policy: valid_scene_equal_weight  # Closed/DINOv3 valid scenes only + undelivered listed
+  mllm_policy: valid_scene_equal_weight
+  call_count:
+    unit: model_api_calls_from_tool_receipts
+    counted: [plan_call, coordinator, object_author, critic, retries]
+    excluded_not_counted_but_wallclock: [perception_inference]
+    receipts_file: traces/tool_receipts.jsonl
+    per_scene_cap_F2: 500
+
+F1:
+  remeasure: true
+  run_protocol: single_pass_plus_in_session_remeasure
+  gates:
+    fallback_fraction: {hard_max: 0.20, soft_max: 0.10}
+    obj_at_25: {hard_min: 0.30, soft_min: 0.42}
+    pair_at_10cm: {hard_min: 0.05, soft_min: 0.15}
+    ocd_cm: {hard_max: 50.0}
+  references:
+    obj_at_25: {codex_blendermcp: 0.197, single_scene_agent: 0.419, r1: 0.583}
+    pair_at_10cm: {r1: 0.176}
+    ocd_cm: {r1: 22.5}
+  fault_injection_cases: 15
+  require_unit_tests: true
+
+F2:
+  enabled: true  # CP0 approved 2026-12-23
+  rounds_min: 3
+  rounds_max: 6
+  max_calls_per_scene: 500
+  critic: {mode: lightweight, calls_per_round: [0, 1]}
+  gates:
+    obj_at_25: {hard_min: 0.45, soft_min: 0.58}
+    pair_at_10cm: {hard_min: 0.12}
+    ocd_cm: {hard_max: 35.0}
+  curve_anchors:  # E.4/E.5
+    - {calls: 197, obj_at_25: 0.583, pair_at_10cm: 0.176, ocd_cm: 22.5}
+    - {calls: 1085, obj_at_25: 0.660, pair_at_10cm: 0.255, ocd_cm: 16.7}
+  four_arm_rederive: mechanical_from_deep_arm
+
+F3:
+  gates:
+    scenes_with_union_penetrating_objects_le_1: {hard_min: 8}
+    ocd_not_rise_after_repair_gtfree: {hard: true, basis: eval_side_same_run_before_after}
+    scenes_with_zero_intra_object_self_intersection: {hard_min: 8}
+    ppen_rest_median_percent: {hard_max: 10.0}
+    ppen_union_pair_count_percent: {hard_max: 3.81}
+    negative_sample_false_repair: {hard_max: 0}
+  intra_object_pilot: {required_before_CP1: true}
+
+F4:
+  clean_render_required: true
+  gates:
+    scene_dinov3: {hard_min: 0.65, hard_gain_min: 0.10, baseline: 0.5849828408771823}
+    material_delta_e: {hard_max: 20.0, reference_delta_e_le_10: true}
+    lighting_boundary: {hard: true, rel_max: 0.35, hist_min: 0.60}
+    material_boundary: {hard: false, record_only: true}
+    mllm_clean: {hard: false, soft_min: 2.0, ideal_min: 3.0,
+                 anchor_codex_blendermcp: {complete: 4.22, layout: 4.07, function: 4.70},
+                 baseline: {complete: 1.0, layout: 1.0, function: 1.0}}
+
+F5:
+  v1_delta_definition: "delta = full - w/o_both (same sign convention as paper v1: 0.67 - 45.41 = -44.74pp)"
+  old_field_name: v1_arm_w_o_both_to_full_delta_pp  # Phase 8 field used w/o_both - full; forbidden
+  new_field_name: v1_delta_full_minus_w_o_both_pp
+  gates:
+    full_minus_wo_fitting_obj_at_25: {hard_min: 0.03}
+    wo_repair_vs_full: {hard: true, closed_diff_min_pp: 2.0, penetrating_object_diff_per_scene_mean_min: 1.0}
+    v1_delta_sign: {hard: negative}
+    v1_delta_abs: {soft_min_pp: 20.0}
+  v1_paper_delta_pp: -44.74
+
+F6:
+  ycb_c5: {hard_min: 3, total: 5}
+  boundary_four_dimensions:
+    lighting: {hard: true, rel_max: 0.35, hist_min: 0.60}
+    material: {hard: false, record_only: true, delta_e_max: 10.0, dino_drop_max: 0.02}
+    scale: {policy: "sensor_depth available -> test; otherwise skip and disclose"}
+    domain: {record_only: true, phase7_reference: [0.392, 0.361]}
+  executability: {hard_min_percent: 85.0}
+
+F7:
+  official_judge:
+    model: gpt-6-luna
+    config: configs/judge_official.yaml
+    scenes: 9
+    hard: true  # evaluated as two-state: pass iff official re-eval completed
+    access_permitted: true  # CP0 2026-12-23
+    bias_disclosure_required: true
+  dinov3_weight_pin:
+    model_name: vit_base_patch16_dinov3.lvd1689m
+    snapshot_rev: c6a5fb7d12bbd3cf3b0079253141c3332aaed7da
+    weights_file: model.safetensors
+    weights_sha256: 1f9ed8a2378d65e24bb710ba522ac9fa7be4e036d7aefb4384ce022833926332
+    consistency_with_phase8_baseline: true
+  v1_ppen_community_check: {required: true, record: docs/phase9/judge_and_audit.md}
+  clean_render_audit:
+    hard: true
+    geometry_check: forbid_p8_backdrop_and_observation_reprojection
+    texture_asset_check: forbid_baked_observation_uv_textures
+    audit_tool: tools/phase9/clean_render_audit.py
+
+budget:  # CP0 approved 2026-12-23
+  F2_deep_orchestration:
+    per_scene_calls_range: [250, 500]
+    scenes: 9
+    total_calls_range: [2250, 4500]
+    anchor_basis: "E.4/E.5 197->0.583, 1085->0.660; Phase 8 measured 82.1 (78-87)/scene"
+  F6_real_domain:
+    ycb_calls: 700
+    ycb_cap_with_repair: 860
+    optional_hb_calls: 650
+  grand_total:
+    typical_range: [3000, 5400]
+    worst_case_max: 7500
+    includes: calibration_1_scene_and_remeasure_overhead
+  judge_selection: gpt-6-luna
+  official_judge_access: approved
