@@ -2,8 +2,12 @@
 
 - 阶段：Phase 8（分支 `phase8`，自 `main@93eb42c`）；报告日期 2026-12-23。
 - 计划：`~/robot/pixel2sim_phase8_plan.md`（v2，2026-12-20）；CP0 2026-12-20 用户
-  已批准；CP1 2026-12-22 用户确认；CP2 2026-12-22 用户批准；CP3 已向 `p2s_design`
-  呈报（2026-12-23：目标维持不重设，无需额外预算）。
+  已批准；CP1 2026-12-22 用户确认；CP2 2026-12-22 用户批准；**CP3 已确认
+  （p2s_design 2026-12-23）**：① F6/F7 目标维持确认、不重设，F6 预计未达按两态
+  如实判不改门槛；② **深化编排臂：用户拍板暂不跑**（先让 P5 诚实修复 + 测量改进
+  跑完；P7 终评后若编排深度仍为残差主因再议预算）；③ 否决「信任删对象」草稿并
+  归档 `_superseded/` + `protocol.md §9.1` 披露的处置审查通过，终表保留该披露；
+  主实验 9/9 rc0、参数与墙钟核验一致。
 - 数据根 `/mnt/E/pixel2sim/runs_p8/`；被否决草稿 `_superseded/`（只读留档，未用于
   任何终评数字）；D1 回归 `/mnt/E/pixel2sim/regression_p8/`。
 - 纪律：旧证据根只读；GPU 串行（文件锁）；凭证未打印/未入库；**未改任何阈值/
@@ -17,7 +21,7 @@
 | F2 | 论文指标栈实现与校验 | `src/p2s/metrics/{placement,closure,ppen_paper,mllm_score,scene_dinov3,aggregation}.py`；`docs/phase8/metrics_vs_paper.md`（12 条审查意见逐条+歧义披露）；P0/P1/P2/P3-prep 单测 50 passed（`test_phase8_paper_metrics` 19、`test_rgb_only_guard` 13、`test_scene_assembly` 13、`test_phase8_arms` 4、`test_repair_v2` 1） | **过** |
 | F3 | RGB-only 输入链 | 9/9 场景 VGGT-Ω 估相机 + MoGe-3 预测深度 + gpt-6-luna 单次规划（9/9 ok，10 对象）；`docs/phase8/camera_quality.md`（旋转中位 0.35–1.51°、平移 0.018–0.058 m、重投影中位 1.8–11.0 px）；GT 未入运行 | **过** |
 | F4 | 主实验 + 四臂受控消融 | 9/9 场景 rc0 导出（88/90 计划对象；layout05/09 `p3_free_box` unresolved；layout04 scene_report 稳态 false 披露）；四臂机械推导零额外模型调用；calls 739 ≤ CP2 上限 1665（78–87/场景）；四臂 9 场景指标全出；`docs/phase8/main_experiment.md` | **过（硬）** |
-| F5 | 对照表与差距分析 | `docs/phase8/{paper_table,gap_analysis}.md`；v2 Table 4 三列逐行标注可比/类比/未复现/范围外；五项差距分解 + 残余偏离 + 相机质量影响节；CP3 报呈 | **完成** |
+| F5 | 对照表与差距分析 | `docs/phase8/{paper_table,gap_analysis}.md`；v2 Table 4 三列逐行标注可比/类比/未复现/范围外；五项差距分解 + 残余偏离 + 相机质量影响节；CP3 已确认（目标维持、深化编排臂暂不跑、信任删对象草稿否决处置通过） | **完成** |
 | F6 | 穿透与摆位收敛 | `docs/phase8/penetration_placement_convergence.md`；见 §3 | **未达** |
 | F7 | 视觉保真收敛 | `docs/phase8/visual_fidelity.md`；见 §3 | **过（硬）** |
 | F8 | 复评与收尾 | 本报告 + `docs/phase8/phase9_handoff.md`；三列终表 §2；合并/推送与 D1 见 §6–§7；台账 `~/robot/pixel2sim_phase8_Complete.md` | **完成** |
