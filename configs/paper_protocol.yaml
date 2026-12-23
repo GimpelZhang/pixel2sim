@@ -1,0 +1,127 @@
+# Phase 8 paper protocol (F1 / F2 / F4 / F6 / F7).
+# Sources: arXiv:2610.27690 v2 A.2.1, E.1, E.3.3, E.6, E.7; CP0 2026-12-20.
+version: phase8_paper_protocol_v1
+
+paper:
+  arxiv_id: "2610.27690"
+  cited_numbers_version: v1   # cited 0.7644 / 45.41% / 0.67% (old protocol)
+  protocol_version: v2
+  scenes:
+    layouts: [2, 3, 4, 5, 6, 7, 8, 9, 10]
+    dev_scene: 1
+    n_scenes: 9
+    views_per_scene: 16
+
+metrics:
+  obj_at_25:
+    size_fraction: 0.25
+    min_tolerance_m: 0.10
+    size_basis: gt_box_diagonal
+    error_basis: center_position
+    unmatched: failure
+    denominator: all_gt_objects
+  pair_at_10cm:
+    neighbor_horizontal_distance_m: 1.5
+    offset_tolerance_m: 0.10
+    unmatched_pair: failure
+    denominator: all_gt_pairs
+  ocd:
+    unit: cm
+    unmatched: excluded_from_distance_average_and_counted_as_placement_failure
+    assignment: semantic_compatible_proximity_then_merge_components
+  closed:
+    primary:
+      aggregation: surface_area_weighted_per_scene_equal_weight_over_delivered_scenes
+      denominator: delivered_meshes   # paper E.7
+      triangulation: boundary_preserving_ear_clipping
+      check: edges_two_faces_consistent_manifold_no_zero_area_no_duplicate
+    secondary_coverage_penalty:
+      enabled: true
+      missing_area_source: gt
+      report_only: true
+  scene_dinov3:
+    pairs: 16_fixed_view_id
+    normalize: l2
+    level: global_image_feature
+    aggregation: mean_over_views_then_equal_weight_over_valid_scenes
+    legacy_best_match_4views_renamed: legacy_scene_dinov3
+  mllm:
+    scale: [1, 7]
+    resolution_long_edge_px: 640
+    view_pairs: 16
+    images_per_pair: 2
+    one_prompt_all_three_scores: true
+    judge_model: gpt-6-luna
+    judge_config: configs/judge.yaml
+  ppen_paper:
+    source: E.6
+    preprocessing:
+      merge_fixed_followers_into_rigid_links: true
+      split_connected_components: true
+      merge_coincident_vertices_fraction_of_diagonal: 1.0e-8
+      remove_degenerate_and_duplicate_faces: true
+      orient_closed_manifold_outward: true
+      recheck_open_components_without_hole_filling: true
+    intersection:
+      library: manifold3d
+      precision: double
+      thickness: "d = 2*V/(A*D)"
+      area_basis: intersection_solid_surface_area
+      threshold: 0.005
+    states:
+      rest: true
+      per_joint_samples: 129
+      joint_combinations_max_joints: 5
+      joint_combinations_otherwise_sobol: 256
+      protocol_states: 5
+      protocol_default_revolute_deg: 90.0
+      union_any_state: true
+    scene_paper_ppen:
+      denominator: all_link_pairs_no_exemption
+      primary: link_pair_count_percent
+      secondary: object_pair_count_percent
+      declared_exemption_field: ppen_percent_declared  # mujoco 2mm legacy-family view
+    gates:
+      F6_scene_median_max_percent: 10.0
+      F6_min_relative_reduction_fraction: 0.50
+      F6_penetrating_objects_per_scene_max: 1
+      F6_scenes_with_le_1_object_min_count: 8
+      F6_ocd_mean_relative_reduction_min: 0.30
+      F6_failed_scene_fill_percent: 100.0
+    soft:
+      ppen_median_target_percent: 1.0
+      ppen_soft_benchmark_condition: "CP1 2026-12-22: 0.67% is v1 old-protocol/old-definition; soft condition replaced by v1-definition delta comparison (w/o both -> full) vs v1 Table 5 45.41->0.67; absolute values not comparable"
+      ocd_mean_target_cm: 20.0
+  ppen_v1_object_self_intersection:
+    definition: "v1 Table 5: proportion of reconstructed articulated objects whose constituent parts intersect"
+    denominator: delivered_objects_with_links
+    numerator: objects_with_intra_object_link_intersection
+    intersection: manifold3d_double_precision_positive_volume
+    min_intersection_volume_m3: 1.0e-12
+    state: rest
+    comparison: "delta w/o both -> full only; absolute values not comparable (v1 known-camera protocol)"
+  visual_fidelity:
+    scene_dinov3:
+      hard_min: 0.65
+      hard_absolute_gain_min: 0.10
+      soft_target: 0.76
+      aggregation: equal_weight_valid_scenes
+    closed:
+      hard_min_percent: 95.0
+      primary: E7_delivered_area_weighted
+    mllm:
+      soft_note: "reference only: cross-construct + self-judge bias"
+
+arms:
+  full: {fit_pose: true, watertight_repair: true}
+  w_o_fitting: {fit_pose: false, watertight_repair: true}
+  w_o_repair: {fit_pose: true, watertight_repair: false}
+  w_o_both: {fit_pose: false, watertight_repair: false}
+  penetration_repair_default: false
+  mechanical_derivation_from_same_agent_artifacts: true
+
+budget:
+  unit: model_api_calls_from_tool_receipts
+  planning_calls_per_scene: 1
+  calibration_before_full_run_scenes: 1
+  status: pending_CP2_calibration

@@ -68,7 +68,8 @@ def receipt_counts(run_dir: Path) -> dict[str, Any]:
 
 def _scene_scan_from_xml(xml: Path, plan: Mapping[str, Any]) -> dict[str, Any] | None:
     try:
-        from p2s.scene.assembly import _fixture_exemptions
+        from p2s.scene.assembly import (_fixture_exemptions,
+                                        _load_contact_declarations)
         from p2s.scene.scan import scene_scan
 
         free = {str(entry["object_id"]) for entry in plan.get("objects") or []
@@ -80,8 +81,12 @@ def _scene_scan_from_xml(xml: Path, plan: Mapping[str, Any]) -> dict[str, Any] |
                 p.name for p in objects_dir.iterdir()
                 if (p / "object.xml").exists())
         exempt = _fixture_exemptions(included, free)
+        declared = _fixture_exemptions(
+            included, free,
+            declared=_load_contact_declarations(xml.parent.parent))
         return scene_scan(str(xml), gates=None, exempt_objects=exempt,
-                          free_objects=free)
+                          free_objects=free,
+                          declared_exempt_objects=declared)
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"}
 

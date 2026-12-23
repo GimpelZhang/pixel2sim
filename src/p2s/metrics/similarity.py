@@ -1,6 +1,7 @@
 """Phase 4 metrics: image similarity encoders and Hungarian matching (P5)."""
 
 from __future__ import annotations
+from p2s.gpu_lock import gpu_serialized
 
 import math
 from pathlib import Path
@@ -148,6 +149,7 @@ def uni3d_available() -> dict[str, Any]:
     return _UNI3D_STATUS
 
 
+@gpu_serialized
 def encode_images(paths: Sequence[str | Path], *, encoder: str = "dinov3",
                   device: str = "cuda", batch_size: int = 16,
                   model_name: str | None = None) -> np.ndarray:

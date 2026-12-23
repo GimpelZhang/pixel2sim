@@ -750,6 +750,7 @@ class SceneCoordinator:
                                            source_kind="inferred")
                     print(f"[coordinator] depth-region fallback measured "
                           f"{object_dir.name}", flush=True)
+                    self._apply_fallback_initial_pose(object_dir)
                 except Exception as exc:
                     print(f"[coordinator] depth-region fallback failed for "
                           f"{object_dir.name}: {type(exc).__name__}: {exc}",
@@ -785,13 +786,33 @@ class SceneCoordinator:
         except (OSError, ValueError, TypeError):
             pass
         if not (object_dir / "fit.json").exists():
-            # A measured bounding box is enough for a placed box; the authored
-            # program (if any) has no scene-frame pose.  Drop the old export so
-            # a failed fallback cannot leave stale geometry in the scene.
-            self._write_fallback_program(object_dir, force=True)
-            stale = object_dir / "object.xml"
-            if stale.exists():
-                stale.unlink()
+            from p2s.scene.phase8_arms import fit_enabled
+
+            if not fit_enabled() and (object_dir / "program.py").exists():
+                # Phase 8 F4 w/o-fitting arm: keep the authored program and
+                # place it at the measurement initial pose (no optimizer).
+                try:
+                    from p2s.mcp_server.backend import RealBackend
+
+                    initial_pose = RealBackend._initial_pose(object_dir) or {
+                        "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}
+                except Exception:
+                    initial_pose = {"xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}
+                (object_dir / "fit.json").write_text(json.dumps({
+                    "pose": initial_pose,
+                    "parameters": {},
+                    "admitted": True,
+                    "kept_initial": True,
+                    "source": "phase8_arm_no_fitting_measurement_initial",
+                }, indent=2) + "\n", encoding="utf-8")
+            else:
+                # A measured bounding box is enough for a placed box; the authored
+                # program (if any) has no scene-frame pose.  Drop the old export so
+                # a failed fallback cannot leave stale geometry in the scene.
+                self._write_fallback_program(object_dir, force=True)
+                stale = object_dir / "object.xml"
+                if stale.exists():
+                    stale.unlink()
         if not (object_dir / "program.py").exists():
             self._write_fallback_program(object_dir)
         if not (object_dir / "program.py").exists():
@@ -828,6 +849,44 @@ class SceneCoordinator:
                     print(f"[coordinator] fallback export failed for "
                           f"{object_dir.name}: {type(second).__name__}: {second}",
                           flush=True)
+
+    @staticmethod
+    def _apply_fallback_initial_pose(object_dir: Path) -> None:
+        """Place a program measured only by the host depth-region fallback.
+
+        The author may have run ``fit`` before facts existed (pose kept at
+        (0,0,0), ``kept_initial=true``).  Once the host fallback produces
+        facts, write the measured placement pose (world bbox centre minus the
+        program's local bbox centre) so integration places the object at its
+        measurement instead of the world origin.
+        """
+        try:
+            from p2s.mcp_server.backend import RealBackend
+
+            initial_pose = RealBackend._initial_pose(object_dir)
+            if initial_pose is None:
+                return
+            fit_path = object_dir / "fit.json"
+            fit = {}
+            if fit_path.exists():
+                try:
+                    fit = json.loads(fit_path.read_text(encoding="utf-8")) or {}
+                except (OSError, ValueError):
+                    fit = {}
+            keep = fit.get("pose") if fit and not fit.get("kept_initial") \
+                and fit.get("source") not in (
+                    "phase8_arm_no_fitting_measurement_initial",
+                    "depth_region_fallback_initial_pose") else None
+            if keep is not None and any(abs(float(v)) > 1e-9 for v in
+                                        (keep.get("xyz") or [0, 0, 0])):
+                return
+            fit["pose"] = initial_pose
+            fit["source"] = "depth_region_fallback_initial_pose"
+            fit.setdefault("kept_initial", True)
+            fit_path.write_text(json.dumps(fit, indent=2) + "\n", encoding="utf-8")
+        except Exception as exc:
+            print(f"[coordinator] fallback initial pose skipped for "
+                  f"{object_dir.name}: {type(exc).__name__}: {exc}", flush=True)
 
     def _ensure_pose(self, object_dir: Path) -> None:
         """Ensure a scene-frame pose exists before integration.

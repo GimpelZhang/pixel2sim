@@ -17,6 +17,7 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
+from p2s.gpu_lock import gpu_serialized
 from p2s.measurement import carve_bbox, fit_planes, make_facts, write_facts
 
 
@@ -121,9 +122,11 @@ class RealBackend:
     # ------------------------------------------------------------------
     # fit
     # ------------------------------------------------------------------
+    @gpu_serialized
     def fit(self, object_dir: str | Path, evidence_dir: str | Path, *,
             max_seconds: float = 30.0, seed: int = 0) -> dict[str, Any]:
         from p2s.optimizer.fit import FitError, fit_program
+        from p2s.scene.phase8_arms import fit_enabled
 
         object_dir = Path(object_dir)
         evidence_dir = Path(evidence_dir)
@@ -132,22 +135,82 @@ class RealBackend:
             raise BackendError(f"program.py missing in {object_dir}")
         if not evidence_dir.exists():
             raise BackendError(f"evidence directory missing: {evidence_dir}")
+        if not fit_enabled():
+            # Phase 8 F4 w/o-fitting arm: skip optimizer.fit entirely and
+            # keep the measurement initial pose / authored constants.
+            initial_pose = self._initial_pose(object_dir) or {
+                "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}
+            fit_payload = {
+                "program": str(program),
+                "evidence": str(evidence_dir),
+                "evidence_kind": "measurement_initial",
+                "seed": int(seed),
+                "parameters": {},
+                "pose": initial_pose,
+                "pose_z_offset": float(initial_pose.get("xyz", [0, 0, 0])[2])
+                if len(initial_pose.get("xyz", [])) >= 3 else 0.0,
+                "admitted": True,
+                "kept_initial": True,
+                "source": "phase8_arm_no_fitting_measurement_initial",
+                "duration_s": 0.0,
+            }
+            _json_write(object_dir / "fit.json", fit_payload)
+            return _fit_summary(fit_payload)
         try:
+            # Phase 8 F4 mechanical arm derivation: keep the authored program
+            # before the first optimizer fit so w/o fitting can reuse it.
+            prefit = object_dir / "program_prefit.py"
+            if not prefit.exists():
+                shutil.copy2(program, prefit)
             initial_pose = self._initial_pose(object_dir)
-            result = fit_program(program, evidence_dir, object_dir / "fit.json",
-                                 max_seconds=max_seconds, seed=seed,
-                                 config_path=self.fit_config, device=self.device,
-                                 initial_pose=initial_pose)
+            result = fit_program(
+                program, evidence_dir, object_dir / "fit.json",
+                max_seconds=max_seconds, seed=seed,
+                config_path=self.fit_config, device=self.device,
+                initial_pose=initial_pose,
+                pose_base_xy=(tuple(initial_pose["xyz"][:2])
+                              if initial_pose else None))
         except (FitError, FileNotFoundError, ValueError) as exc:
             raise BackendError(f"fit failed: {exc}") from exc
         return _fit_summary(result)
 
     @staticmethod
-    def _initial_pose(object_dir: Path) -> dict[str, Any] | None:
-        """Start the pose search at the measured scene-frame bbox centre.
+    def _local_bbox_center(program_path: Path, base_dir: Path) -> list[float]:
+        """Local-frame bounding-box centre of a built program (no pose)."""
+        try:
+            from p2s.dsl.twin.scene import evaluate, run_program
 
-        Object programs are built in a local frame; without this the search
-        starts at the world origin and cannot reach a fixture 2 m away.
+            spec = run_program(program_path, None)
+            scene = evaluate(spec, None, base_dir=base_dir)
+            chunks = []
+            for link in scene.links:
+                verts = link.verts.detach().double().cpu().numpy()
+                pose = link.pose
+                try:
+                    pmat = pose.detach().double().cpu().numpy()
+                except Exception:
+                    pmat = None
+                if pmat is not None and pmat.shape[:2] == (4, 4):
+                    verts = verts @ pmat[:3, :3].T + pmat[:3, 3]
+                chunks.append(verts)
+            if not chunks:
+                return [0.0, 0.0, 0.0]
+            allv = np.concatenate(chunks, axis=0)
+            lo, hi = allv.min(axis=0), allv.max(axis=0)
+            return [float(v) for v in (lo + hi) / 2.0]
+        except Exception:
+            return [0.0, 0.0, 0.0]
+
+    @staticmethod
+    def _initial_pose(object_dir: Path) -> dict[str, Any] | None:
+        """Measured world placement of the object's local geometry.
+
+        The authored program is modelled in its own local frame (often with
+        z starting at 0); the facts bbox gives the measured world box, so the
+        initial placement pose is ``world_bbox_center - local_bbox_center``.
+        Phase 8 fixes the scene-scale placement: the 5-D pose search in
+        ``fit_program`` is centred on the measured x/y base (``pose_base_xy``)
+        and z is the measured placement offset.
         """
         facts_path = Path(object_dir) / "facts.json"
         if not facts_path.exists():
@@ -163,7 +226,14 @@ class RealBackend:
                       for a, b in zip(bbox["min"], bbox["max"])]
         if center is None:
             return None
-        return {"xyz": [float(v) for v in center], "rpy": [0.0, 0.0, 0.0]}
+        local_center = [0.0, 0.0, 0.0]
+        program = Path(object_dir) / "program.py"
+        if program.exists():
+            local_center = RealBackend._local_bbox_center(program, Path(object_dir))
+        return {
+            "xyz": [float(center[i]) - float(local_center[i]) for i in range(3)],
+            "rpy": [0.0, 0.0, 0.0],
+        }
 
     def fit_pose(self, object_dir: str | Path, evidence_dir: str | Path, *,
                  max_seconds: float = 30.0, seed: int = 0) -> dict[str, Any]:
@@ -183,13 +253,15 @@ class RealBackend:
     def validate(self, object_dir: str | Path) -> dict[str, Any]:
         from p2s.physics_export.export import ExportError, export_asset
         from p2s.physics_export.validate import ValidationError, validate_asset
+        from p2s.scene.phase8_arms import watertight_repair_enabled
 
         object_dir = Path(object_dir)
         if not (object_dir / "spec.json").exists():
             raise BackendError("spec.json missing; run build first")
         try:
             if not (object_dir / "object.xml").exists():
-                export_asset(object_dir)
+                export_asset(object_dir,
+                             repair=watertight_repair_enabled())
             report = validate_asset(object_dir)
         except (ExportError, ValidationError, FileNotFoundError) as exc:
             raise BackendError(f"physics validation failed: {exc}") from exc
@@ -210,6 +282,7 @@ class RealBackend:
     # ------------------------------------------------------------------
     # look
     # ------------------------------------------------------------------
+    @gpu_serialized
     def look(self, object_dir: str | Path, evidence_dir: str | Path,
              views: Sequence[str] | None = None) -> dict[str, Any]:
         import torch
@@ -274,6 +347,7 @@ class RealBackend:
     # ------------------------------------------------------------------
     # measurement
     # ------------------------------------------------------------------
+    @gpu_serialized
     def measure(self, object_dir: str | Path, evidence_dir: str | Path, *,
                 prompt: str | None, how: str = "final",
                 segment: bool = False, source_kind: str = "observed") -> dict[str, Any]:
@@ -452,6 +526,7 @@ class RealBackend:
     # ------------------------------------------------------------------
     # scene
     # ------------------------------------------------------------------
+    @gpu_serialized
     def measure_region(self, object_dir: str | Path, evidence_dir: str | Path, *,
                        source_kind: str = "inferred") -> dict[str, Any]:
         """Fixture-specific fallback: a metric box from depth in the cropped views.
@@ -567,6 +642,7 @@ class RealBackend:
         write_facts(object_dir / "facts.json", facts)
         return facts
 
+    @gpu_serialized
     def measure_free_object(self, object_dir: str | Path,
                             evidence_dir: str | Path, *,
                             color: tuple[float, float, float],

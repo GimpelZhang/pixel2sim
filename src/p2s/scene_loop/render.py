@@ -7,6 +7,7 @@ module converts them to MJCF camera elements (pos, wxyz quaternion, fovy).
 """
 
 from __future__ import annotations
+from p2s.gpu_lock import gpu_serialized
 
 import json
 import os
@@ -120,6 +121,7 @@ def object_pixel_maps(model: Any, segmentation: Any) -> dict[str, Any]:
     return {"objects": objects, "links": links}
 
 
+@gpu_serialized
 def render_scene(run_dir: str | Path, cameras_path: str | Path,
                  views: Iterable[str] | None = None,
                  modes: Iterable[str] = ("depth", "segmentation"),

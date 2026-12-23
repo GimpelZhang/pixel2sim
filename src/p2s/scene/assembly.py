@@ -159,22 +159,70 @@ def integrate(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
 
 
 def _fixture_exemptions(included: list[str],
-                        free_objects: set[str]) -> set[frozenset[str]]:
+                        free_objects: set[str],
+                        *, declared: Any | None = None) -> set[frozenset[str]]:
     """Fixture-fixture pairs whose contact_exempt covers designed assembly.
 
-    Reconstructed fixture boxes cannot represent designed assembly fits
-    (counter on cabinets, oven in a cabinet cavity, side panels).  Pairs that
-    involve a free-standing object are never exempt: those are exactly the
-    contacts the scene-level P-Pen has to measure.
+    Legacy path (``declared is None``) is unchanged: every pair of non-free
+    objects is exempt (this is the historical ``ppen_percent``/C5 input and
+    MUST NOT change; historical conclusions are not re-judged).
+
+    Declared path (``declared`` given — a list of declarations, possibly
+    empty): ONLY object pairs explicitly declared as designed fits are exempt.
+    Pairs involving a free-standing object are NEVER exempt.  This feeds the
+    independent ``ppen_percent_declared`` field.
     """
-    exempt: set[frozenset[str]] = set()
     ids = sorted(set(included))
+    if declared is not None:
+        entries = declared.get("declared_exempt", declared) if isinstance(declared, dict) else declared
+        wanted: set[frozenset[str]] = set()
+        for item in entries or []:
+            if isinstance(item, dict):
+                a = item.get("a") or item.get("object_a")
+                b = item.get("b") or item.get("object_b")
+            elif isinstance(item, (list, tuple)) and len(item) == 2:
+                a, b = item
+            else:
+                continue
+            if not a or not b:
+                continue
+            a, b = str(a), str(b)
+            if a in free_objects or b in free_objects:
+                continue
+            if a not in ids or b not in ids:
+                continue
+            wanted.add(frozenset({a, b}))
+        return wanted
+    exempt: set[frozenset[str]] = set()
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
             if a in free_objects or b in free_objects:
                 continue
             exempt.add(frozenset({a, b}))
     return exempt
+
+
+def _load_contact_declarations(run_dir: str | Path) -> list[dict[str, str]]:
+    """Read explicit designed-contact declarations for a run.
+
+    Sources (first present wins; both are optional and absent in legacy runs):
+      1. ``scene/contact_declarations.json`` -> ``{"declared_exempt": [...]}``
+      2. ``scene/plan.json`` -> ``"contact_exempt"`` list
+    Each entry is ``{"a": <object_id>, "b": <object_id>, "reason": ...}``.
+    """
+    run = Path(run_dir)
+    for path, key in ((run / "scene" / "contact_declarations.json", "declared_exempt"),
+                      (run / "scene" / "plan.json", "contact_exempt")):
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8")) or {}
+        except (OSError, ValueError):
+            continue
+        entries = data.get(key) if isinstance(data, dict) else None
+        if entries:
+            return list(entries)
+    return []
 
 
 def _load_free_objects(run_dir: Path, included: list[str]) -> set[str]:
@@ -259,10 +307,13 @@ def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
     if anchored:
         removed_freejoints, frozen_joints = _strip_freejoints(xml, anchored_ids)
     exempt = _fixture_exemptions(included, free)
+    declared_pairs = _fixture_exemptions(
+        included, free, declared=_load_contact_declarations(run_dir))
     sanitized_meshes: list[dict[str, Any]] = []
     try:
         scan = scene_scan(xml, gates=gates, exempt_objects=exempt,
-                          free_objects=free)
+                          free_objects=free,
+                          declared_exempt_objects=declared_pairs)
     except ValueError as exc:
         from p2s.scene.mesh_sanitize import (is_mesh_surface_error,
                                              sanitize_invalid_meshes)
@@ -271,7 +322,8 @@ def export_scene(run_dir: str | Path, *, poses: Mapping[str, Any] | None = None,
             raise
         sanitized_meshes = sanitize_invalid_meshes(xml)
         scan = scene_scan(xml, gates=gates, exempt_objects=exempt,
-                          free_objects=free)
+                          free_objects=free,
+                          declared_exempt_objects=declared_pairs)
     steady = steady_state_scene(xml, anchored=anchored)
     sweep = joint_sweep_scene(xml)
     # Free objects settle/roll and hinged doors may swing under gravity; only

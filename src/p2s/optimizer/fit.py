@@ -977,22 +977,26 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
                 device: str = "cuda", cameras_path: str | Path | None = None,
                 initial_values: Mapping[str, float] | None = None,
                 initial_pose: Mapping[str, Any] | None = None,
-                quality_path: str | Path | None = None
+                quality_path: str | Path | None = None,
+                pose_base_xy: tuple[float, float] | None = None
                 ) -> dict[str, Any]:
-    """Fit constants and 5D pose; honour measured initial z as `z_offset`.
+    """Fit constants and 5D pose; honour measured initial pose placement.
 
     Phase 7 P5 fix: `initial_pose.xyz[2]` is the measured world placement
     offset (real-photo adapted frame z is camera-forward depth ~0.8-1.0 m).
-    It is applied to every scene evaluation and to the output pose z without
-    changing the 5D search space, so RoboCasa floor fits (initial_pose None or
-    z=0) remain bit-identical to the D1 baseline.
+    Phase 8: optional ``pose_base_xy`` centres the searched 2-D lateral pose
+    on the measured world x/y (scene-scale placement); when omitted the
+    Phase 1-7 behaviour (base (0,0), z offset only) is bit-identical.
     """
+    from p2s.optimizer.params import POSE_XY_BASE
+
     z_offset = 0.0
     if initial_pose is not None:
         xyz0 = list(initial_pose.get("xyz", (0.0, 0.0, 0.0)))
         if len(xyz0) >= 3:
             z_offset = float(xyz0[2])
-    token = POSE_Z_OFFSET.set(z_offset)
+    token_z = POSE_Z_OFFSET.set(z_offset)
+    token_xy = POSE_XY_BASE.set(tuple(pose_base_xy) if pose_base_xy else (0.0, 0.0))
     try:
         result = _fit_program_impl(
             program_path, evidence_dir, out_path, max_seconds=max_seconds,
@@ -1002,6 +1006,9 @@ def fit_program(program_path: str | Path, evidence_dir: str | Path,
         if isinstance(result, dict):
             result["pose_z_offset"] = z_offset
             result.setdefault("determinism", {})["pose_z_offset"] = z_offset
+            if pose_base_xy:
+                result.setdefault("determinism", {})["pose_base_xy"] = list(pose_base_xy)
         return result
     finally:
-        POSE_Z_OFFSET.reset(token)
+        POSE_Z_OFFSET.reset(token_z)
+        POSE_XY_BASE.reset(token_xy)

@@ -139,3 +139,67 @@ def test_export_scene_writes_report(tmp_path):
 def test_integrate_requires_object_xml(tmp_path):
     with pytest.raises(FileNotFoundError):
         integrate(tmp_path)
+
+
+def test_declared_exemption_path_is_independent_of_legacy_fields(tmp_path):
+    """Phase 8 P0: declared-exemption P-Pen is a new field; legacy unchanged."""
+    _object(tmp_path, "alpha", x=0.0)
+    _object(tmp_path, "beta", x=0.05)  # 5 cm overlap
+    (tmp_path / "scene").mkdir()
+    (tmp_path / "scene" / "free_objects.json").write_text(
+        json.dumps({"free_objects": []}), encoding="utf-8")
+    # Without declarations the declared view equals the no-exemption control.
+    report = export_scene(tmp_path)
+    scan = report["scan"]
+    assert scan["ppen_percent"] == 0.0
+    assert scan["ppen_percent_no_exempt"] == 100.0
+    assert scan["ppen_percent_declared"] == 100.0
+    assert scan["declared_exempt_pairs"] == 0
+    assert scan["checked_pairs_declared"] == 1
+    # An explicit declaration exempts the pair only in the declared view.
+    (tmp_path / "scene" / "contact_declarations.json").write_text(
+        json.dumps({"declared_exempt": [
+            {"a": "alpha", "b": "beta", "reason": "designed_assembly"}]}),
+        encoding="utf-8")
+    report = export_scene(tmp_path)
+    scan = report["scan"]
+    assert scan["ppen_percent"] == 0.0
+    assert scan["exempt_pairs"] == 1
+    assert scan["ppen_percent_no_exempt"] == 100.0
+    assert scan["ppen_percent_declared"] == 0.0
+    assert scan["declared_exempt_pairs"] == 1
+    assert scan["checked_pairs_declared"] == 0
+    assert scan["max_penetration_declared_m"] == 0.0
+
+
+def test_declared_path_never_exempts_free_objects(tmp_path):
+    _object(tmp_path, "alpha", x=0.0)
+    _object(tmp_path, "beta", x=0.05)
+    (tmp_path / "scene").mkdir()
+    (tmp_path / "scene" / "free_objects.json").write_text(
+        json.dumps({"free_objects": ["beta"]}), encoding="utf-8")
+    (tmp_path / "scene" / "contact_declarations.json").write_text(
+        json.dumps({"declared_exempt": [{"a": "alpha", "b": "beta"}]}),
+        encoding="utf-8")
+    report = export_scene(tmp_path)
+    scan = report["scan"]
+    assert scan["declared_exempt_pairs"] == 0
+    assert scan["ppen_percent_declared"] == 100.0
+    assert scan["ppen_percent"] == 100.0
+
+
+def test_fixture_exemptions_declared_mode_filters_pairs():
+    from p2s.scene.assembly import _fixture_exemptions
+
+    included = ["a", "b", "c", "free"]
+    free = {"free"}
+    legacy = _fixture_exemptions(included, free)
+    assert legacy == {frozenset({"a", "b"}), frozenset({"a", "c"}),
+                      frozenset({"b", "c"})}
+    declared = _fixture_exemptions(
+        included, free, declared=[{"a": "a", "b": "b"},
+                                  {"a": "a", "b": "free"},
+                                  {"a": "a", "b": "missing"}])
+    assert declared == {frozenset({"a", "b"})}
+    assert _fixture_exemptions(included, free, declared=[]) == set()
+

@@ -63,6 +63,18 @@ Unidentifiable constants (Phase 2 handoff)
   `unidentifiable`; treat them as fixed design choices, not fitted values.
 
 - Workflow and budget
+- **Budget efficiency (Phase 8, strict)**: work in **two replies only**:
+  1. First reply: call `measure` and at most one `read_observation` together.
+  2. Second reply (after the results): emit these tool calls **together in
+     execution order in the same reply**: `write_program` with a complete
+     parametric program (measured dimensions as `p.param` constants), `build`,
+     `fit`, `validate_physics`, and `finish` (with generation_id and an honest
+     summary). They execute sequentially, so `build` sees the written program,
+     `fit` has the built program, `validate_physics` has `spec.json`, and
+     `finish` ends the episode.
+  Do NOT call `look`, do NOT enumerate views with `read_observation`, and do
+  NOT rewrite the program unless `validate_physics` reports a failure.
+  Target ≤8 tool calls per object; extra exploration burns the budget.
 - Keep reasoning concise: prefer emitting the next tool call over long
   deliberation; a turn that spends its whole output budget on reasoning is
   wasted.
@@ -189,7 +201,7 @@ class ObjectAuthor:
         time_budget: TimeBudget | None = None,
         evidence_source: str = "perceived",
         config_path: str | Path | None = None,
-        max_tokens: int = 8192,
+        max_tokens: int = 4096,
         max_text_turns: int = 5,
         fewshot_neighbors: int = 3,
         extra_instruction: str | None = None,
@@ -347,7 +359,7 @@ class ObjectAuthor:
                 _trim_images(messages, keep_images=4)
                 turn: TurnResult = self.client.run_turn(
                     messages, tools=tools, system=self.system_prompt,
-                    max_tokens=self.max_tokens)
+                    max_tokens=self.max_tokens, temperature=0.0)
             except LLMError as exc:
                 llm_failures += 1
                 print(f"[author {self.object_id}] LLM error "
@@ -411,6 +423,13 @@ class ObjectAuthor:
                 results.append(tool_result_block(use.id, payload))
                 if use.name == "finish":
                     self.finished = True
+            results.append({
+                "type": "text",
+                "text": ("Phase 8 budget discipline reminder: keep internal "
+                         "reasoning very brief (a few sentences) and emit the "
+                         "required tool calls now; do not write prose or "
+                         "restate the program outside write_program."),
+            })
             messages.append({"role": "user", "content": results})
             if self.finished:
                 break
