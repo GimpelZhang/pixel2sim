@@ -426,13 +426,13 @@ def associate_measure(masks: Mapping[str, np.ndarray],
                           untrusted_views=names)
 
     def _rank(entry: dict[str, Any]) -> tuple:
-        # Prefer more trusted views, then higher mean IoU among trusted views,
-        # then the earlier (higher-priority) candidate.
+        # Prefer more trusted views, then the higher-priority (score/points)
+        # reference candidate, then mean IoU among trusted views.
         trusted = entry["trusted_views"]
         ious = [entry["per_view"][n]["iou"] for n in trusted
                 if n in entry["per_view"]] or [0.0]
-        return (-len(trusted), -float(np.mean(ious)),
-                candidates.index(entry["reference"]))
+        return (-len(trusted), candidates.index(entry["reference"]),
+                -float(np.mean(ious)))
 
     best = sorted(usable, key=_rank)[0]
     reference = best["reference"]
