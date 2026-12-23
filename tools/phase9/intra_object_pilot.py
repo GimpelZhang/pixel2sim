@@ -62,6 +62,43 @@ def _read_json(path: Path) -> dict[str, Any]:
         return {}
 
 
+def _joint_calls(program_text: str) -> list[str]:
+    calls = []
+    for match in re.finditer(r"p\.joint\(", program_text):
+        start = program_text.index("(", match.start())
+        depth = 0
+        quote = None
+        for index in range(start, len(program_text)):
+            ch = program_text[index]
+            if quote:
+                if ch == quote and program_text[index - 1] != "\\":
+                    quote = None
+                continue
+            if ch in ("'", '"'):
+                quote = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    calls.append(program_text[start:index + 1])
+                    break
+    return calls
+
+
+def _declared_pairs(program_text: str, excluded: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """Parent-child pairs that explicitly declare a designed contact fit."""
+    pairs = set(excluded)
+    for call in _joint_calls(program_text):
+        if "contact_exempt" not in call:
+            continue
+        pm = re.search(r"parent\s*=\s*[\"']([^\"']+)[\"']", call)
+        cm = re.search(r"child\s*=\s*[\"']([^\"']+)[\"']", call)
+        if pm and cm:
+            pairs.add(tuple(sorted((pm.group(1), cm.group(1)))))
+    return pairs
+
+
 def _joint_parent_map(object_xml: Path) -> tuple[dict[str, str], set[str]]:
     """Return (child -> parent_joint_name, declared excluded body pairs)."""
     if not object_xml.exists():
@@ -102,19 +139,19 @@ def _strip_object_prefix(link: str, object_id: str) -> str:
 
 
 def classify_pair(run_dir: Path, object_id: str, link_a: str, link_b: str,
-                  *, object_cache: dict[str, Any]) -> dict[str, Any]:
+                  *, object_cache: dict[str, Any], state: str = "rest") -> dict[str, Any]:
     la = _strip_object_prefix(link_a, object_id)
     lb = _strip_object_prefix(link_b, object_id)
     obj_dir = run_dir / "objects" / object_id
     if object_id not in object_cache:
-        object_cache[object_id] = _joint_parent_map(obj_dir / "object.xml")
-    child_map, excluded = object_cache[object_id]
-    program_path = obj_dir / "program.py"
-    program_text = (program_path.read_text(encoding="utf-8")
-                    if program_path.exists() else "")
-    declared = (tuple(sorted((la, lb))) in excluded
-                or ("contact_exempt" in program_text
-                    and la in program_text and lb in program_text))
+        child_map, excluded = _joint_parent_map(obj_dir / "object.xml")
+        program_path = obj_dir / "program.py"
+        program_text = (program_path.read_text(encoding="utf-8")
+                        if program_path.exists() else "")
+        object_cache[object_id] = (child_map, excluded, program_path, program_text,
+                                   _declared_pairs(program_text, excluded))
+    child_map, excluded, program_path, program_text, declared_pairs = object_cache[object_id]
+    declared = tuple(sorted((la, lb))) in declared_pairs
     child, parent = None, None
     if la in child_map and child_map[la] == lb:
         child, parent = la, lb
@@ -133,12 +170,15 @@ def classify_pair(run_dir: Path, object_id: str, link_a: str, link_b: str,
                 needed = float(overlap[axis]) + 0.004
     if declared:
         cls = "declared_fit_overlap"
-    elif child is not None and needed is not None and needed <= MAX_JOINT_OFFSET_M:
+    elif state != "rest":
+        # Collision appears only in a sampled joint state (sweep/protocol):
+        # the rest-state AABB does not give a valid origin offset; repair
+        # needs joint-range / hinge-geometry parameter work (P2 sweep repair).
+        cls = "joint_sweep_collision"
+    elif child is not None and needed is not None and 0.0 < needed <= MAX_JOINT_OFFSET_M:
         cls = "program_layout_repairable_joint_origin"
     elif not program_path.exists():
         cls = "asset_inherent"
-    elif child is not None:
-        cls = "program_layout_unrepairable"
     else:
         cls = "program_layout_unrepairable"
     return {
@@ -188,7 +228,8 @@ def main(argv: list[str] | None = None) -> int:
             if key in intra:
                 continue
             classified = classify_pair(root / scene, oa, key[1], key[2],
-                                      object_cache=cache)
+                                      object_cache=cache,
+                                      state=str(entry.get("state") or "rest"))
             classified["d"] = entry.get("d")
             classified["state"] = entry.get("state")
             intra[key] = classified
@@ -210,7 +251,8 @@ def main(argv: list[str] | None = None) -> int:
               f"classes={ {c: sum(1 for i in intra_list if i['classification']==c) for c in set(i['classification'] for i in intra_list)} }",
               flush=True)
     repairable = [item for row in rows for item in row.get("intra_pairs", [])
-                  if item["classification"] == "program_layout_repairable_joint_origin"]
+                  if item["classification"] in ("program_layout_repairable_joint_origin",
+                                                "joint_sweep_collision")]
     unrepairable = [item for row in rows for item in row.get("intra_pairs", [])
                     if item["classification"] in ("program_layout_unrepairable",
                                                   "asset_inherent")]
