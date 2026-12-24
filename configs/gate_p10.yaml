@@ -1,0 +1,232 @@
+# Phase 10 frozen gate configuration (protocol v4, plan v2, P0 2026-12-24).
+# All thresholds / aggregation / failure rules / call-count rules are frozen
+# here; tools/phase10/final_gate.py reads this file and never changes
+# aggregation mid-phase.  Instrument-correction protocol (§4.2): assignment
+# semantic_v2 + evaluation alignment dual column; baseline values below are
+# the corrected-instrument recompute (historical "then-instrument" values are
+# kept separately for dual-column disclosure, Phase 8/9 rulings stay sealed).
+version: phase10_gate_v2
+protocol_version: phase10_protocol_v4
+written: "2026-12-24"
+plan_version: phase10_plan_v2
+plan_path: /home/junchuan/robot/pixel2sim_phase10_plan.md
+baseline_runs_root: /mnt/E/pixel2sim/runs_p9/p3
+baseline_appearance_root: /mnt/E/pixel2sim/runs_p9/p4
+baseline_source_commit: e32e7a7
+runs_root: /mnt/E/pixel2sim/runs_p10
+regression_root: /mnt/E/pixel2sim/regression_p10
+instrument:
+  assignment_primary: semantic_v2
+  assignment_control: v1_legacy
+  alignment_primary: umeyama
+  alignment_control: plane_anchored
+  note: >-
+    P0 dual-column evidence: semantic_v2 vs legacy and Umeyama vs
+    plane_anchored on runs_p9/p3 (see runs_p10/p0/placement_residual_*.json
+    and docs/phase10/placement_residual.md).  Umeyama stays the frozen
+    primary eval alignment (plane-anchored alignment is reported as control
+    column and used at runtime for GT-free placement organization in P1).
+
+scenes:  # 9 held-out scenes, scene order used by all aggregates (layout02..10)
+  - robocasa_layout02_style01
+  - robocasa_layout03_style01
+  - robocasa_layout04_style03
+  - robocasa_layout05_style05
+  - robocasa_layout06_style01
+  - robocasa_layout07_style07
+  - robocasa_layout08_style01
+  - robocasa_layout09_style09
+  - robocasa_layout10_style01
+
+baseline:
+  # ---- corrected-instrument recompute (primary: semantic_v2 + umeyama) ----
+  obj_at_25: 0.23333333333333334
+  pair_at_10cm: 0.010101010101010102
+  ocd_cm: 98.40421447657828
+  matched_objects_total: 52
+  matched_rate: 0.5777777777777777
+  # ---- historical "then-instrument" column (old assignment + umeyama) ----
+  historical:
+    assignment_version: v1_legacy
+    alignment_method: umeyama
+    obj_at_25: 0.2222222222222222
+    pair_at_10cm: 0.010101010101010102
+    ocd_cm: 87.83937619593686
+    matched_objects_total: 44
+    matched_rate: 0.4888888888888889
+  # ---- F2 clean appearance (instrument-independent DINOv3) ----
+  scene_dinov3_clean: 0.5808257688251357  # runs_p9/p4 clean appearance-only
+  closed_primary_percent: 100.0
+  closed_coverage_penalty_percent_delivered_weighted: 58.737935544126685  # runs_p9/p3 mean (delivered weighted; NOT the F2 gate)
+  closed_coverage_fixed_denominator_percent: 34.57937920605419  # runs_p9/p3 primary instrument recompute (P0 baseline_dual_instrument.json)
+  closed_coverage_fixed_denominator_percent_p4: 29.852936445490425  # runs_p9/p4 clean appearance geometry
+  closed_coverage_delivered_weighted_percent_p3: 64.97046718962349  # reference only (NOT the F2 gate)
+  closed_coverage_delivered_weighted_percent_p4: 61.34314662803626  # reference only
+  structure_geometry_scenes: 0
+  # ---- F3 P0 actual measurements (frozen baselines) ----
+  low_untrusted_fraction: 0.044444444444444446  # runs_p9/p1: 4/90 (F3 gate denominator = P1 single-pass 90 objects)
+  low_untrusted_fraction_p3: 0.08888888888888889  # runs_p9/p3: 8/90 disclosed
+  fixture_priors_hit_rate: 0.7444444444444445  # 67/90 objects (category_prior matched, P0 measured)
+  fixture_priors_missing_categories: [cylinder, kitchen island, range, range hood, kitchen range]
+  fixture_priors_missing_objects: 23
+  recheck_success_rate_p1: 0.96  # 24 rechecked / 25 triggered (24 + 1 exhausted)
+  recheck_success_rate_p3: 1.0   # 52 rechecked / 52 triggered
+  recheck_denominator_definition: "triggered recheck objects = confidence.remeasure_queued | recheck_attempted | rechecked | recheck_exhausted"
+  material_delta_e: 40.40
+  ycb_c5_passed: 1
+  ycb_executability_percent: 100.0
+  lighting_boundary: {rel: 0.0847, hist: 0.278}
+  v1_delta_full_minus_w_o_both_pp: -20.749559082892418
+  ppen_rest_median_percent_p3: 1.8181818181818181
+  residual_decomposition: {mapping: null, measurement: null, assembly: null}  # P0 fills in docs/phase10/placement_residual.md
+
+aggregation:
+  equal_weight_scenes: 9
+  placement_failed_fill: 0.0
+  ocd_failed_fill: worst_observed
+  ppen_failed_fill_percent: 100.0
+  visual_policy: valid_scene_equal_weight
+  mllm_policy: valid_scene_equal_weight
+  call_count:
+    unit: model_api_calls_from_tool_receipts
+    counted: [plan_call, coordinator, object_author, critic, retries]
+    excluded_not_counted_but_wallclock: [perception_inference]
+    receipts_file: traces/tool_receipts.jsonl
+    per_scene_cap_F2: 500
+    resume_dedup_key: [object_id, round, role, call_seq]  # EGL/resume hardening
+
+F1:
+  residual_decomposition_required: true
+  residual_decomposition_doc: docs/phase10/placement_residual.md
+  run_protocol: deterministic_refinement_on_frozen_p9_artifacts
+  gates:
+    obj_at_25: {hard_min: 0.35, soft_min: 0.42}
+    pair_at_10cm: {hard_min: 0.08, soft_min: 0.18}
+    ocd_cm: {hard_max: 55.0, soft_max: 25.0}
+  anti_idle_disclosure_required: true
+  references:
+    obj_at_25: {codex_blendermcp: 0.197, single_scene_agent: 0.419, r1: 0.583, full: 0.685}
+    pair_at_10cm: {codex_blendermcp: 0.005, r1: 0.176, full: 0.284}
+    ocd_cm: {codex_blendermcp: 56.9, r1: 22.5, full: 15.6}
+  attribution_required: [mapping, measurement, assembly]
+  ablation_on_off_required: true
+
+F2:
+  clean_render_required: true
+  room_structure_parametric_required: true
+  forbid_observation_backdrop: true
+  gates:
+    # max(0.65, 0.5808 + 0.07) = 0.6508257688251357
+    scene_dinov3: {hard_min: 0.6508257688251357, hard_gain_min: 0.07, baseline: 0.5808257688251357}
+    closed_coverage_fixed_denominator_percent: {hard_min: 65.0,
+      formula: "sum over GT elements (objects + structure) of min(passing closed delivered area matched to the element, GT element area demand) / sum over GT elements of GT element area demand",
+      forbid_delivered_area_weighted: true,
+      baseline: 34.57937920605419,
+      baseline_p4_clean: 29.852936445490425,
+      plan_estimate_delivered_weighted_percent: [52.5, 57.0]}
+    structure_geometry_scenes: {hard_min: 8, total: 9,
+      required_components: [walls, floor, counter]}
+    clean_render_audit: {geometry_clean: true, texture_clean: true}
+    structure_area_ratio_disclosure: true
+  references:
+    scene_dinov3: {codex_blendermcp: 0.761, full: 0.863}
+  p6_guardrail_rerun_required: true
+
+F3:
+  gates:
+    low_untrusted_fraction: {hard_max: 0.02}
+    fixture_priors_hit_rate: {hard_min: 0.90, hard_gain_min_pp: 10.0,
+      baseline: 0.7444444444444445,
+      denominator: "all objects across 9 scenes (category_prior matched events)",
+      if_baseline_already_ge_90: "keep >=0.90 AND fill >=5 missing categories"}
+    fixture_priors_missing_categories_filled: {hard_min: 5}
+    recheck_success_rate: {hard_min: 0.95,
+      denominator: "triggered recheck objects = remeasure_queued | recheck_attempted | rechecked | recheck_exhausted"}
+    negative_sample_false_deletion: {hard_max: 0}
+  prior_sources_required: true
+  p3_free_cylinder_policy: "colour-seed / single-view high-confidence recheck; still-failing counted honestly"
+
+F4:
+  pilot:
+    scene: robocasa_layout08_style01
+    scenes_max: 1
+    calls_max: 5
+    compare: [model_visual_critic, deterministic_critic_same_scene]
+    required: true
+    config: configs/critic_model.yaml
+    doc: docs/phase10/model_critic_pilot.md
+    gt_in_input_forbidden: true
+  conditional_expansion:
+    obj_delta_threshold: 0.02
+    requires_cp1: true
+    scenes: 9
+    extra_calls_range: [50, 200]
+    if_not_triggered: stop_at_pilot_record_honestly
+
+F5:
+  ycb_c5: {hard_min: 3, total: 5}
+  boundary_four_dimensions:
+    lighting: {hard: true, rel_max: 0.35, hist_min: 0.60}
+    material: {hard: true, delta_e_max: 30.0, baseline_delta_e: 40.40,
+               work_package: "Phase 9 P4 parametric appearance migrated to real domain (fit-parameter transfer + re-eval)"}
+    scale: {policy: "sensor_depth available -> test; otherwise skip and disclose"}
+    domain: {record_only: true, phase7_reference: [0.392, 0.361]}
+  executability: {hard_min_percent: 85.0}
+  hb_contrast:
+    required_by_cp0: true
+    gate: null
+    calls_budget: 650
+
+F6:
+  official_judge:
+    model: gpt-6-luna  # CP0 2026-12-24 user designation
+    config: configs/judge_official.yaml
+    scenes: 9
+    hard: true
+    access_permitted: true
+    bias_disclosure_required: true
+    judge_mode: gpt6luna_self_eval_with_bias_dual_column
+    user_designated_judge_accepted: true  # plan v2 F6①: gpt-6-luna clean re-eval + bias dual column = pass
+    astra_exploration: {soft_exploratory: true, penalty_if_unavailable: false}
+  range_iou_eval:
+    hard: true
+    declared_to_feasible_iou_required: true
+    sweep_stats_required: true
+    narrowed_objects:
+      - {scene: robocasa_layout03_style01, object: range_oven}
+      - {scene: robocasa_layout04_style03, object: oven_microwave_stack}
+      - {scene: robocasa_layout06_style01, object: p3_microwave}
+      - {scene: robocasa_layout06_style01, object: p3_range}
+      - {scene: robocasa_layout08_style01, object: microwave}
+  partnet_mobility_77:
+    hard: false
+    sample_min_objects: 10
+
+F7:
+  triple_column_table_required: true
+  acceptance_report_required: true
+  phase11_handoff_required: true
+  merge_required: true
+  external_reporting_discipline: true
+  completion_checks:
+    final_d1_run1_run2_compare_ok: true
+    final_clean_render_audit: true
+    frozen_scripts_hash_verified: true
+    user_approval_before_merge: true
+
+budget:  # CP0 approved 2026-12-24 (plan v2: +HB 650)
+  real_domain:
+    ycb_calls: 700
+    ycb_cap_with_repair: 860
+    hb_calls: 650
+  critic_pilot:
+    calls_range: [5, 50]
+    expansion_calls_range: [50, 200]
+  deterministic_improvements:
+    model_increment_reserve: 300
+  grand_total:
+    typical_range: [1450, 1750]
+    worst_case_max: 2200
+  judge_selection: gpt-6-luna
+  official_judge_access: approved
+  hb_contrast: required

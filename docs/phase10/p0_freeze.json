@@ -1,0 +1,16 @@
+{
+  "stage": "phase10_p0_freeze",
+  "frozen_at": "2026-12-24T13:00:01+08:00",
+  "plan": "phase10_plan_v2",
+  "files": {
+    "configs/gate_p10.yaml": "1a6d68e5f71d13d1a3ace9854aa940b57d06d76e503c71f22dc0a3a0c73f4a2c",
+    "tools/phase10/final_gate.py": "27c191b4255faca776f92d0effa1a8dd7f5c89da6886e01fb6d97059ecdeb695",
+    "tools/phase10/collect_gate_inputs.py": "fee4381f5aae942efd84352a5945adfb8dc1e3da365faa49b12c6e60982ca63b",
+    "tools/phase10/placement_residual.py": "2f29c389747a05ed83d78c85dd5865792a7cdbb9e11c7cdc5467d8ae597e02e2",
+    "tools/phase10/recompute_baseline.py": "1027afca09c7850990a3190f65905b808cf1f6711742f1f94e0c76c99e61be90",
+    "tools/phase10/receipts_dedup.py": "5b9348efce85a2e94ddab057a03e636510db7140dcf62adb65526a7ae6eee162",
+    "src/p2s/metrics/alignment.py": "20ff98964af3d30a0700a52ea8a45b322440b46842b18e8270c8538b470cb467",
+    "tools/phase8/gap_closure_eval.py": "4bce303b81dc5ec54ed9ebcb9adb1772af5704c1ceedb4f0092beb89f26c719b",
+    "docs/phase10/protocol.md": "fb279f035aece79532e2f9d54680ec20c9001657d7a830247360a7143971b9bd"
+  }
+}
