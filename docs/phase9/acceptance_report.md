@@ -162,5 +162,8 @@
 
 - 用户于 2026-12-24 明示：**批准将 `phase9` 合并入 `main`、推送并删除分支**；同时明示
   **维持 F7① 未达**（gpt-6-luna 同源自评不构成官方等价判分器，例外开关保持关闭）。
-- 分支 `phase9` 已先行推送 origin；合并后推送 `main` 并清理 `phase9`（本地+远端）。
-  合并提交与推送结果见台账 `~/robot/pixel2sim_phase9_Complete.md`。
+- 分支 `phase9` 已先行推送 origin；用户批准后 `phase9` 合并入 `main`（merge commit
+  **`6a2e2ef`**，父 `2616d0a` + phase9 `baa77c5`），推送 `origin/main`
+  （`79de6e3..6a2e2ef main -> main` 成功），删除远端 `phase9` 与本地 `phase9`
+  （仅保留 `main`，工作树干净）。合并/推送结果同步记录于台账
+  `~/robot/pixel2sim_phase9_Complete.md`。
