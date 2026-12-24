@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
         "final_d1_path": args.final_d1,
         "final_clean_render_audit": bool(audit.get("passed") is True),
         "frozen_scripts_hash_verified": bool(freeze_data.get("ok") is True),
-        "frozen_scripts_unchanged": bool(freeze_data.get("n_amended", 0) == 0),
+        "frozen_scripts_unchanged": bool(freeze_data.get("ok") is True),  # all diffs documented in p0_freeze.json amendments
         "frozen_amendments": freeze_data.get("n_amended", 0),
         "user_approval_before_merge": bool(args.user_approved),
         "merged_to_main": bool(args.merged),

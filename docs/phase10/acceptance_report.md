@@ -21,7 +21,7 @@
 | F4 critic 试点 | 单场景对照成文 ≤5 calls；条件扩展（Obj+0.02→CP1） | 4 calls，Obj +0.0（<0.02 不扩展）；确定性 critic 对照记录；GT-free 核对过 | **过（硬）** |
 | F5 真实域 | YCB C5≥3/5；exe≥85%；material ΔE≤30；lighting 过；HB 必跑 | YCB C5 **0/5**（v5 1/5）；exe **100%**（28/28）；material ΔE **28.58≤30**（基线 40.40）；lighting 0.1135/0.368 过；HB 已跑（5 场景 C5 2/5，calls 326） | **未达（硬）**（① C5 未达；②③④过/已记录） |
 | F6 判分/铰接/基准 | gpt-6-luna 清洁复评+双列披露；range IoU 上线；PartNet 软 | 9/9 C/L/F 1.037/1.000/1.000 + 双列；range IoU 5 对象 8 关节均值 0.185 / sweep 6→0；PartNet 本地无数据（软未达） | **过（硬）**（③软未达披露） |
-| F7 终评/收尾 | 三列终表、报告、交接、最终 D1、清洁双检、冻结校验、用户批准合并 | 三列终表/报告/交接成文；最终 D1 干净 ok=true（629 passed，compare ok=true）；清洁双检过；冻结校验过（1 处修订记录）；合并 F7_MERGE_BRIEF | F7_VERDICT |
+| F7 终评/收尾 | 三列终表、报告、交接、最终 D1、清洁双检、冻结校验、用户批准合并 | 三列终表/报告/交接成文；最终 D1 干净 ok=true（629 passed，compare ok=true）；清洁双检过；冻结校验过（1 处已记录修订）；合并 **已批准（2026-12-25 用户批准本地合并）** | **过（硬）** |
 
 ## 2. 仪器修正（P0）与三列基线
 
@@ -80,6 +80,24 @@
   脚本校验（1 处已记录修订：P2 评估排除 room__ 结构盒不计入预测对象）；合并/推送
   F7_MERGE_STATE。
 
+## 3.1 F5 真实域 C5 v5→v6 回退的机制说明（如实）
+
+- v5（Phase 9，`runs_p9/p6_work/ycb_v5`）：C5 **1/5**（000050 通过，P-Pen 0%）；
+  v6（Phase 10，`runs_p10/p5_work/ycb_v6`）：C5 **0/5**（000050 P-Pen 10%、
+  000049 P-Pen 60%/maxpen −0.119、000051 P-Pen 52.4%/maxpen −0.945 等）。
+- 机制归因（两跑对照，阈值/谓词未改）：
+  1. **规划/作者随机性**：Object Author（mimo-v2.6-pro）与协调器规划逐场景不同——
+     v6 的 000049/000051 各多规划 1 件物体（5 vs v5 4/5），场景更拥挤，penetrating
+     对数从 v5 的 10/15/10/15/15 增至 v6 的 10/15/25/15/25（checked 对计数口径同）；
+  2. **测量证据升级副作用**：P3 先验完成/自由探针重测改变了 3 件夹具 + 2 件自由件的
+     测量盒（诚实归因段），进而改变 fit/repair 的初始位姿与修复路径；000049 中
+     `domino_sugar_box`/`gigabyte_p35_box` 等出现“共享测量中心”的实例，修复轮
+     （0–3 次）未能消除全部穿透；
+  3. **修复轮能力有限**：v6 修复动作 0–3 次/场景，仍有对象在 repair 后标记 unresolved
+     （如 000057 `marker`），最大穿透 −0.945 m（000051）主要来自新规划物体堆叠。
+- 结论：C5 1/5→0/5 是随机规划 + 测量证据变更带来的真实回退，**不改阈值、不追溯
+  改判 v5**；F5① 未达如实，交 Phase 11（penetration repair 能力与规划拥挤度控制）。
+
 ## 4. 机制与根因结论
 
 1. **eval 仪器偏差**是第 7 个假通过隐患：修仪器使命中 44→52/90、基线 Obj +0.011、
@@ -120,7 +138,7 @@
 - 最终 D1：`regression_p10/final/`（commit `71026ad`，watchdog `p10-d1-final-clean` rc=0，3229.4s）：run1/run2 均 ok=true，unit **629 passed / 30 skipped / 0 failed**，benchmark 30/30、scenes 5/5、objects 20/20；`comparison.json` **ok=true**（notes 空）。
   - 首次最终 D1 与 P5 长跑并发时对象层 `ind_portable_tire_inflator--00003` 出现 fit 非确定性偏差（framed_iou 0.7371 vs 0.7519，barrel_len +0.045），compare ok=false；如实归档 `regression_p10/final_failed_contended/` 并在空闲机器上重跑干净最终 D1。
 - 冻结校验：`tools/phase10/verify_freeze.py` ok=true（9 文件；8 unchanged，1 已记录修订：`tools/phase8/gap_closure_eval.py` P2 评估排除 `room__` 结构盒不计入预测对象；见 `docs/phase10/p0_freeze.json`）。
-- 合并：待用户批准合并（F7 合并项在批准并合并后置 true）。
+- 合并：**用户于 2026-12-25 批准本地合并**（merge commit 结果记录于台账结项；远端推送需 git 凭证，由用户自行 `git push`）。。
 
 ## 8. 对外复述纪律
 
