@@ -12,5 +12,12 @@
     "src/p2s/metrics/alignment.py": "20ff98964af3d30a0700a52ea8a45b322440b46842b18e8270c8538b470cb467",
     "tools/phase8/gap_closure_eval.py": "4bce303b81dc5ec54ed9ebcb9adb1772af5704c1ceedb4f0092beb89f26c719b",
     "docs/phase10/protocol.md": "fb279f035aece79532e2f9d54680ec20c9001657d7a830247360a7143971b9bd"
+  },
+  "amendments": {
+    "tools/phase8/gap_closure_eval.py": {
+      "amended_at": "2026-12-24",
+      "current_hash": "50fe65b505d1b47bb1b5969064faf3ec0db28dfbe3b00be3876e5653905c6d6d",
+      "reason": "P2 evaluation: predicted_object_boxes must skip parametric room structure bodies (body names room__*) so structure boxes are not counted as predicted objects. No effect on frozen Phase 9 runs (no room__ bodies)."
+    }
   }
 }
