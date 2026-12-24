@@ -1,0 +1,165 @@
+# Phase 11 frozen gate configuration (plan 2026-12-25, P0 2026-12-24).
+# All thresholds / aggregation / failure rules / call-count rules are frozen
+# here; tools/phase11/final_gate.py reads this file and never changes
+# aggregation mid-phase.  Baselines are the Phase 10 corrected-instrument
+# final values (frozen; two-state, thresholds not changed mid-phase).
+version: phase11_gate_v1
+protocol_version: phase11_protocol_v1
+written: "2026-12-24"
+plan_version: phase11_plan_v1
+plan_path: /home/junchuan/robot/pixel2sim_phase11_plan.md
+baseline_source_commit: b57b4de
+baseline_runs_root: /mnt/E/pixel2sim/runs_p10
+runs_root: /mnt/E/pixel2sim/runs_p11
+regression_root: /mnt/E/pixel2sim/regression_p11
+instrument:
+  assignment_primary: semantic_v2
+  alignment_primary: umeyama
+  note: >-
+    Phase 10 instrument correction retained unchanged (E.3.3 semantic
+    compatibility assignment + Umeyama evaluation alignment); Phase 8-10
+    sealed verdicts are not retroactively changed.
+
+scenes:
+  - robocasa_layout02_style01
+  - robocasa_layout03_style01
+  - robocasa_layout04_style03
+  - robocasa_layout05_style05
+  - robocasa_layout06_style01
+  - robocasa_layout07_style07
+  - robocasa_layout08_style01
+  - robocasa_layout09_style09
+  - robocasa_layout10_style01
+
+baseline:
+  # ---- Phase 10 corrected-instrument final values (frozen, final_gate.json) ----
+  obj_at_25: 0.3333333333333333
+  pair_at_10cm: 0.04749022794999806
+  ocd_cm: 86.30987728195282
+  matched_objects_total: 57
+  matched_rate: 0.6333333333333333
+  scene_dinov3_clean: 0.5813086071609969
+  material_delta_e_synth: 25.77
+  closed_coverage_fixed_denominator_percent: 46.51999748155962
+  structure_geometry_scenes: 8
+  structure_area_ratio: 1.3355314239446268
+  # P1-post residual shares (mean-norm): measurement 0.9133/0.8631, assembly
+  # 0.2477/0.8631; P0 pre-P1 measurement share was 0.777 (disclosed twice).
+  measurement_residual_share: 0.7866583810191614
+  measurement_residual_share_p0: 0.777
+  measurement_error_mean_m: 0.9089971525231627
+  assembly_error_mean_m: 0.2534372541507098
+  adjacency_pair_offset_median_m: 1.3714480416264085
+  adjacency_pair_offset_denominator: "matched GT neighbor pairs (horizontal <=1.5 m) under semantic_v2; 58/134 matched; baseline measured P0 runs_p11/p0/pair_offset_baseline.json"
+  ycb_c5_passed: 0
+  ycb_executability_percent: 100.0
+  material_delta_e_real: 28.5825414967789
+  lighting_boundary: {rel: 0.11349765462126624, hist: 0.3684232231333453, passed: true}
+  range_iou_narrowed_objects: 5
+  range_iou_narrowed_joints: 8
+  range_iou_mean: 0.18535147348726114
+  partnet_mobility_objects_sampled: 0
+
+aggregation:
+  equal_weight_scenes: 9
+  placement_failed_fill: 0.0
+  ocd_failed_fill: worst_observed
+  visual_policy: valid_scene_equal_weight
+  call_count:
+    unit: model_api_calls_from_tool_receipts
+    receipts_file: traces/tool_receipts.jsonl
+    role: coordinator, object_author, retries
+    counted: [plan_call, coordinator, object_author, retries]
+    excluded_not_counted_but_wallclock: [perception_inference]
+
+F1:
+  residual_before_after_required: true
+  residual_before_after_doc: docs/phase11/measure_precision_fix.md
+  independent_attribution_required: true
+  gates:
+    obj_at_25: {hard_min: 0.42, soft_min: 0.50, baseline: 0.3333333333333333}
+    pair_at_10cm: {hard_min: 0.10, soft_min: 0.18, baseline: 0.04749022794999806}
+    ocd_cm: {hard_max: 55.0, soft_max: 25.0, baseline: 86.30987728195282}
+    measurement_residual_share: {hard_max: 0.65, baseline: 0.7866583810191614,
+      formula: "mean_error_measurement / (mean_error_measurement + mean_error_assembly) on matched GT objects"}
+  references:
+    obj_at_25: {codex_blendermcp: 0.197, single_scene_agent: 0.419, r1: 0.583, full: 0.685}
+    pair_at_10cm: {codex_blendermcp: 0.005, r1: 0.176, full: 0.284}
+    ocd_cm: {codex_blendermcp: 56.9, r1: 22.5, full: 15.6}
+
+F2:
+  clean_render_required: true
+  attribution_required: true
+  attribution_factors: [structure_materials, object_parts, lighting]
+  materialization_discipline: "observation pixels enter fitted low-dimensional parameters only; no observation-baked textures/backdrop"
+  gates:
+    scene_dinov3: {hard_min: 0.65, baseline: 0.5813086071609969}
+    material_delta_e_synth: {hard_max: 20.0, baseline: 25.77}
+    closed_coverage_fixed_denominator_percent: {hard_min: 60.0,
+      baseline: 46.51999748155962,
+      formula: "sum over GT elements (objects + structure) of min(passing closed delivered area matched to the element, GT element area demand) / sum over GT elements of GT element area demand",
+      forbid_delivered_area_weighted: true}
+    clean_render_audit: {geometry_clean: true, texture_clean: true}
+
+F3:
+  adjacency_graph_relaxation_required: true
+  independent_attribution_required: true
+  gates:
+    pair_at_10cm: {hard_min: 0.12, baseline: 0.04749022794999806}
+    adjacency_pair_offset_median_m: {hard_max: 0.08,
+      baseline: 1.3714480416264085,
+      denominator: "matched GT neighbor pairs (GT centres within 1.5 m horizontally) under semantic_v2; error = ||(delivered_a-delivered_b)-(gt_a-gt_b)||"}
+    guardrail_no_tradeoff: {required: true,
+      rule: "optimized obj_at_25 >= F1 final obj_at_25 AND optimized ocd_cm <= F1 final ocd_cm"}
+
+F4:
+  ycb_c5: {hard_min: 3, total: 5, baseline: 0}
+  plan_stability:
+    jaccard_hard_min: 0.90
+    same_input_two_plans_required: true
+    no_new_duplicate_or_stacking: true
+    duplicate_or_stacking_new_max: 0
+    discipline: "seed/temperature=0 or post-process dedup merge; no replan-until-pass"
+  executability: {hard_min_percent: 85.0}
+  material_delta_e: {hard_max: 28.0, baseline: 28.5825414967789}
+  lighting_boundary: {hard: true, rel_max: 0.35, hist_min: 0.60}
+  boundary_four_dimensions_retest_required: true
+  hb_contrast: {carried_from_phase10: true, gate: null,
+    note: "HB v1 contrast carried over from Phase 10 (5 scenes, 22/22 executable, C5 2/5, calls 326); recorded, no gate"}
+
+F5:
+  partnet_mobility_77:
+    hard: true
+    sample_min_objects: 10
+    data_root: /mnt/E/pixel2sim/datasets/partnet_mobility
+    metric: "E.6 caliber: manifold3d d>0.005, rest/sweeps"
+  range_iou:
+    hard: true
+    extend_to_all_narrowed: true
+    note: "extend range IoU eval to ALL range-narrowed objects (not only the 5 gate objects)"
+  astra:
+    soft_exploratory: true
+    penalty_if_unavailable: false
+
+F6:
+  triple_column_table_required: true
+  closeout_assessment_required: true
+  closeout_paper_tier_rule: "paper baseline tier = Obj>=0.419 (single-scene anchor) AND Scene DINOv3>=0.65"
+  acceptance_report_required: true
+  phase12_handoff_required: true
+  merge_required: true
+  completion_checks:
+    final_d1_run1_run2_compare_ok: true
+    final_clean_render_audit: true
+    frozen_scripts_hash_verified: true
+    user_approval_before_merge: true
+
+budget:
+  cp0_approved: "2026-12-24"
+  real_domain: {ycb_calls: 700, hb_calls_carried: 330}
+  synthetic_appearance_layout: "deterministic primary"
+  object_geometry_reserve: 300
+  grand_total: {typical_range: [1000, 1400], worst_case_max: 1800}
+  judge_selection: gpt-6-luna
+  partnet_download: approved
+  astra: soft_exploratory

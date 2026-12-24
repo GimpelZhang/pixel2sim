@@ -1,0 +1,14 @@
+{
+  "stage": "phase11_p0_freeze",
+  "frozen_at": "2026-12-24T21:40:00+08:00",
+  "plan": "phase11_plan_v1",
+  "files": {
+    "configs/gate_p11.yaml": "b271ab63430b2696c2372fff6ffa27c4a6bf2ad1c7b716cea38f765471c64406",
+    "docs/phase11/protocol.md": "8ae39c4c4b39d2760307dd746e293515cd05e6fc4902dab0e3e042ff9040f4eb",
+    "tools/phase11/final_gate.py": "d1d09156472910fc3a9dcc4209f5b7aefa5755a5b4bcfd1fb76fac57dece69a4",
+    "tools/phase11/collect_gate_inputs.py": "f5fa9eab3c5c8629ae79445e7633a6ae1c1dd2a949c7d225f63bcaf03db72c91",
+    "tools/phase11/verify_freeze.py": "3c9e2bb720ec8c1fc065f1265b1209ee88d529cba0ebe09d736cffd4981c9f97",
+    "tools/phase11/measure_precision.py": "6e538355c9d7074c34cedba4d155389003d7bd1a3117f1320b803248f2678e4a"
+  },
+  "amendments": {}
+}
