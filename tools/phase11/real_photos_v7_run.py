@@ -225,6 +225,10 @@ def main(argv: list[str] | None = None) -> int:
         layout = _read(Path(args.layout_out))
         plan_stab = _read(out_root / "plan_stability.json")
         plan_raw = _read(out_root / "plan_stability_raw.json")
+        raw_id_vals = [((v or {}).get("jaccard") or {}).get("ids_jaccard")
+                       for v in (plan_raw.get("scenes") or {}).values()
+                       if isinstance(v, dict)]
+        raw_id_vals = [float(x) for x in raw_id_vals if x is not None]
         hb_v1 = _read(Path("/mnt/E/pixel2sim/runs_p10/p5/real_photos_summary.json")).get(
             "hb_contrast") or {}
         summary = {
@@ -281,7 +285,8 @@ def main(argv: list[str] | None = None) -> int:
             "plan_stability_jaccard_categories_min": plan_stab.get("min_categories_jaccard"),
             "plan_stability_raw_llm_jaccard_ids_mean": plan_raw.get("mean_ids_jaccard"),
             "plan_stability_raw_llm_jaccard_ids_range": [
-                plan_raw.get("min_ids_jaccard"), plan_raw.get("min_ids_jaccard")],
+                min(raw_id_vals) if raw_id_vals else None,
+                max(raw_id_vals) if raw_id_vals else None],
             "plan_stability_raw_llm": {
                 "ids_mean": plan_raw.get("mean_ids_jaccard"),
                 "ids_min": plan_raw.get("min_ids_jaccard"),
