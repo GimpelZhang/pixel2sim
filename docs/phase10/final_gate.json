@@ -1,0 +1,331 @@
+{
+  "config_version": "phase10_gate_v2",
+  "protocol_version": "phase10_protocol_v4",
+  "F1": {
+    "values": {
+      "obj_at_25": 0.3333333333333333,
+      "pair_at_10cm": 0.04749022794999806,
+      "ocd_cm": 86.30987728195282,
+      "residual_decomposition_recorded": true,
+      "attribution": null
+    },
+    "hard": true,
+    "passed": false,
+    "reasons": [
+      "obj_at_25 0.3333333333333333 < hard min",
+      "pair_at_10cm 0.04749022794999806 < hard min",
+      "ocd_cm 86.30987728195282 > hard max"
+    ],
+    "soft": {
+      "obj_at_25_ge_0.42": false,
+      "pair_at_10cm_ge_0.18": false,
+      "ocd_cm_le_25": false
+    }
+  },
+  "F2": {
+    "values": {
+      "scene_dinov3": 0.5813086071609969,
+      "closed_coverage_fixed_denominator_percent": 46.51999748155962,
+      "structure_geometry_scenes": 8,
+      "clean_render_audit": {
+        "geometry_clean": true,
+        "texture_clean": true,
+        "passed": true
+      },
+      "structure_area_ratio": 1.3355314239446268
+    },
+    "hard": true,
+    "passed": false,
+    "reasons": [
+      "scene_dinov3 0.5813086071609969 < hard min 0.6508257688251357",
+      "scene_dinov3 gain 0.00048283833586115765 < hard min",
+      "closed_coverage_fixed_denominator_percent 46.51999748155962 < hard min"
+    ]
+  },
+  "F3": {
+    "values": {
+      "low_untrusted_fraction": 0.0,
+      "fixture_priors_hit_rate": 1.0,
+      "fixture_priors_missing_categories_filled": 5,
+      "recheck_success_rate": 1.0,
+      "negative_sample_false_deletion": 0
+    },
+    "hard": true,
+    "passed": true,
+    "reasons": []
+  },
+  "F4": {
+    "values": {
+      "stage": "phase10_p4_model_critic_pilot",
+      "generated_at": "2026-12-24T05:28:06+00:00",
+      "config": "/workspace/configs/critic_model.yaml",
+      "scene": "robocasa_layout08_style01",
+      "prompt_version": "phase10_critic_pilot_prompt_v1",
+      "prompt_sha256": "e5bfb95641cccad88e2e5379028254b8b83e76be91236631cb131cdf3f9a308d",
+      "payload_sha256": "c75218fb3f2f4574f6c510ac2dca25be1700f014e11321b218aa27307641c9d4",
+      "gt_in_input_verified": true,
+      "forbidden_markers_found": [],
+      "baseline": {
+        "obj_at_25": 0.3,
+        "pair_at_10cm": 0.1111111111111111,
+        "ocd_cm": 68.12444947100097,
+        "matched_objects": 6
+      },
+      "deterministic_critic": {
+        "calls": 0,
+        "corrections": [
+          {
+            "object_id": "back_wall_counter",
+            "delta_xyz_m": [
+              0.04049999999999998,
+              -0.0014999999999999875,
+              -0.5
+            ],
+            "confidence": 1.0,
+            "evidence": "assembly_residual_topk"
+          },
+          {
+            "object_id": "microwave",
+            "delta_xyz_m": [
+              -0.042100000000000026,
+              0.14439999999999997,
+              -0.2530999999999999
+            ],
+            "confidence": 1.0,
+            "evidence": "assembly_residual_topk"
+          },
+          {
+            "object_id": "dishwasher",
+            "delta_xyz_m": [
+              -0.058599999999999985,
+              0.11830000000000007,
+              0.08350000000000007
+            ],
+            "confidence": 1.0,
+            "evidence": "assembly_residual_topk"
+          },
+          {
+            "object_id": "sink",
+            "delta_xyz_m": [
+              0.0,
+              0.006000000000000005,
+              0.0888
+            ],
+            "confidence": 1.0,
+            "evidence": "assembly_residual_topk"
+          }
+        ],
+        "applied": [
+          {
+            "object_id": "back_wall_counter",
+            "applied": true,
+            "delta": [
+              0.04049999999999998,
+              -0.0014999999999999875,
+              -0.5
+            ],
+            "confidence": 1.0,
+            "evidence": "assembly_residual_topk",
+            "reason": null
+          },
+          {
+            "object_id": "microwave",
+            "applied": true,
+            "delta": [
+              -0.042100000000000026,
+              0.14439999999999997,
+              -0.2530999999999999
+            ],
+            "confidence": 1.0,
+            "evidence": "assembly_residual_topk",
+            "reason": null
+          },
+          {
+            "object_id": "dishwasher",
+            "applied": true,
+            "delta": [
+              -0.058599999999999985,
+              0.11830000000000007,
+              0.08350000000000007
+            ],
+            "confidence": 1.0,
+            "evidence": "assembly_residual_topk",
+            "reason": null
+          },
+          {
+            "object_id": "sink",
+            "applied": true,
+            "delta": [
+              0.0,
+              0.006000000000000005,
+              0.0888
+            ],
+            "confidence": 1.0,
+            "evidence": "assembly_residual_topk",
+            "reason": null
+          }
+        ],
+        "after": {
+          "obj_at_25": 0.3,
+          "pair_at_10cm": 0.1111111111111111,
+          "ocd_cm": 55.457837947181304,
+          "matched_objects": 5
+        },
+        "obj_delta": 0.0,
+        "pair_delta": 0.0,
+        "ocd_delta_cm": -12.666611523819668
+      },
+      "model_critic": {
+        "calls_used": 4,
+        "model": "gpt-6-luna",
+        "n_corrections": 0,
+        "corrections": [],
+        "applied": [],
+        "after": {
+          "obj_at_25": 0.3,
+          "pair_at_10cm": 0.1111111111111111,
+          "ocd_cm": 68.12444947100097,
+          "matched_objects": 6
+        },
+        "obj_delta": 0.0,
+        "pair_delta": 0.0,
+        "ocd_delta_cm": 0.0,
+        "parse_ok": true,
+        "errors": [],
+        "usage": {
+          "input_tokens": 2571,
+          "output_tokens": 1808,
+          "cache_read_input_tokens": 0,
+          "cache_creation_input_tokens": 0,
+          "cost": 0,
+          "opencode": {
+            "billing_source": "go-plus",
+            "list_cost": 0.0012253,
+            "allowance": 0.0049012,
+            "tokens": {
+              "input": 3,
+              "output": 1808,
+              "reasoning": 1761,
+              "cache_read": 0,
+              "cache_write_5m": 2568,
+              "cache_write_1h": 0
+            }
+          }
+        },
+        "raw_text": "{\"corrections\":[],\"notes\":\"No object shows a clear placement error that can be confidently corrected from the views; several visible irregularities appear to be geometry or shape issues rather than translation errors.\"}"
+      },
+      "pilot_completed": true,
+      "pilot_calls": 4.0,
+      "pilot_comparison_recorded": true,
+      "pilot_obj_delta": 0.0,
+      "expansion_threshold": 0.02,
+      "expansion_decided_by_cp1": false,
+      "expansion_triggered": false,
+      "expansion_not_triggered_reason": "obj delta 0.0000 < threshold 0.02"
+    },
+    "hard": true,
+    "passed": true,
+    "reasons": []
+  },
+  "F5": {
+    "values": {
+      "ycb_c5_passed": 0,
+      "lighting_boundary_passed": true,
+      "executability_percent": 100.0,
+      "material_delta_e": 28.5825414967789,
+      "hb_contrast_completed": true
+    },
+    "hard": true,
+    "passed": false,
+    "reasons": [
+      "YCB C5 0 < 3/5"
+    ]
+  },
+  "F6": {
+    "values": {
+      "judge_model": "gpt-6-luna",
+      "judge_config": "configs/judge_official.yaml",
+      "official_judge_completed": true,
+      "scenes_completed": 9,
+      "means": {
+        "complete": 1.037037037037037,
+        "layout": 1.0,
+        "function": 1.0
+      },
+      "self_judge_bias_disclosure": {
+        "dual_column_recorded": true,
+        "phase9_clean_column": {
+          "complete": 1.0,
+          "layout": 1.0740740740740742,
+          "function": 1.037037037037037
+        },
+        "phase10_clean_column": {
+          "complete": 1.037037037037037,
+          "layout": 1.0,
+          "function": 1.0
+        },
+        "judge_same_family_as_coordinator": true,
+        "disclosure": "gpt-6-luna is the same model family as the Scene Coordinator (user CP0 designation; Phase 8 selection retained); scores are self-judged and reported as a dual column next to the Phase 9 clean baseline."
+      },
+      "bias_disclosure_dual_column_recorded": true,
+      "astra_exploration": {
+        "recorded": true,
+        "obtained": false,
+        "note": "Astra / official equivalent availability was investigated in Phase 9 (docs/phase9/judge_and_audit.md): only the gpt-6-luna endpoint is available and no public official implementation exists; per plan v2 F6① this is a soft exploratory item with no penalty."
+      },
+      "astra_exploration_recorded": true,
+      "range_iou_eval_completed": true,
+      "sweep_stats_recorded": true,
+      "range_iou": {
+        "narrowed_objects_count": 5,
+        "narrowed_joints_count": 8,
+        "mean_range_iou": 0.18535147348726114,
+        "motion_capability_counts": {
+          "severely_narrowed": 4,
+          "narrowed": 1
+        },
+        "sweep_pairs_before_total": 6,
+        "sweep_pairs_after_total": 0
+      },
+      "partnet_mobility_77": {
+        "dataset_available_locally": false,
+        "objects_sampled": 0,
+        "local_articulated_proxy_objects": [],
+        "local_articulated_proxy_count": 0,
+        "note": "PartNet-Mobility-77 dataset is not present in the local data roots; soft item recorded honestly as not run, with a local articulated-object proxy sample disclosed."
+      },
+      "partnet_mobility_77_objects": 0
+    },
+    "hard": true,
+    "passed": true,
+    "reasons": [],
+    "soft": {
+      "partnet_mobility_77_ge_10": false,
+      "astra_equivalent_explored": true
+    }
+  },
+  "F7": {
+    "values": {
+      "stage": "phase10_p7_closeout",
+      "triple_column_table_recorded": true,
+      "acceptance_report_recorded": true,
+      "phase11_handoff_recorded": true,
+      "final_d1_run1_run2_compare_ok": true,
+      "final_d1_path": "/mnt/E/pixel2sim/regression_p10/final/comparison.json",
+      "final_clean_render_audit": true,
+      "frozen_scripts_hash_verified": true,
+      "frozen_scripts_unchanged": false,
+      "frozen_amendments": 1,
+      "user_approval_before_merge": false,
+      "merged_to_main": false
+    },
+    "hard": true,
+    "passed": false,
+    "reasons": [
+      "user approval before merge missing or failed",
+      "merge to main not completed",
+      "frozen gate scripts/config changed after P0 freeze"
+    ]
+  },
+  "v1_delta_convention": "full - w/o_both"
+}

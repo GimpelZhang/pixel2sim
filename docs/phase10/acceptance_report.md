@@ -21,7 +21,7 @@
 | F4 critic 试点 | 单场景对照成文 ≤5 calls；条件扩展（Obj+0.02→CP1） | 4 calls，Obj +0.0（<0.02 不扩展）；确定性 critic 对照记录；GT-free 核对过 | **过（硬）** |
 | F5 真实域 | YCB C5≥3/5；exe≥85%；material ΔE≤30；lighting 过；HB 必跑 | YCB C5 **0/5**（v5 1/5）；exe **100%**（28/28）；material ΔE **28.58≤30**（基线 40.40）；lighting 0.1135/0.368 过；HB 已跑（5 场景 C5 2/5，calls 326） | **未达（硬）**（① C5 未达；②③④过/已记录） |
 | F6 判分/铰接/基准 | gpt-6-luna 清洁复评+双列披露；range IoU 上线；PartNet 软 | 9/9 C/L/F 1.037/1.000/1.000 + 双列；range IoU 5 对象 8 关节均值 0.185 / sweep 6→0；PartNet 本地无数据（软未达） | **过（硬）**（③软未达披露） |
-| F7 终评/收尾 | 三列终表、报告、交接、最终 D1、清洁双检、冻结校验、用户批准合并 | 三列终表/报告/交接成文；最终 D1 FINAL_D1_BRIEF；清洁双检过；冻结校验过（1 处修订记录）；合并 F7_MERGE_BRIEF | F7_VERDICT |
+| F7 终评/收尾 | 三列终表、报告、交接、最终 D1、清洁双检、冻结校验、用户批准合并 | 三列终表/报告/交接成文；最终 D1 干净 ok=true（629 passed，compare ok=true）；清洁双检过；冻结校验过（1 处修订记录）；合并 F7_MERGE_BRIEF | F7_VERDICT |
 
 ## 2. 仪器修正（P0）与三列基线
 
@@ -117,10 +117,10 @@
 ## 7. D1 回归与收尾
 
 - P0 基线 D1：基线 run1/run2 ok=true（620/629 passed，30 skipped，0 failed），compare ok=true（`regression_p10/baseline/`，`docs/phase10/p0_d1.md`）。
-- 最终 D1：FINAL_D1_RESULT。
+- 最终 D1：`regression_p10/final/`（commit `71026ad`，watchdog `p10-d1-final-clean` rc=0，3229.4s）：run1/run2 均 ok=true，unit **629 passed / 30 skipped / 0 failed**，benchmark 30/30、scenes 5/5、objects 20/20；`comparison.json` **ok=true**（notes 空）。
   - 首次最终 D1 与 P5 长跑并发时对象层 `ind_portable_tire_inflator--00003` 出现 fit 非确定性偏差（framed_iou 0.7371 vs 0.7519，barrel_len +0.045），compare ok=false；如实归档 `regression_p10/final_failed_contended/` 并在空闲机器上重跑干净最终 D1。
 - 冻结校验：`tools/phase10/verify_freeze.py` ok=true（9 文件；8 unchanged，1 已记录修订：`tools/phase8/gap_closure_eval.py` P2 评估排除 `room__` 结构盒不计入预测对象；见 `docs/phase10/p0_freeze.json`）。
-- 合并：F7_MERGE_STATE（用户批准前置）。
+- 合并：待用户批准合并（F7 合并项在批准并合并后置 true）。
 
 ## 8. 对外复述纪律
 

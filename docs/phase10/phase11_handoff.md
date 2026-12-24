@@ -46,7 +46,7 @@
    （对象覆盖 29.85% 是主要瓶颈）。
 3. **P5 真实域**：C5 0/5（残余穿透主导，P-Pen 4.8–60%）；材质 ΔE 28.58 已过但 000051/000050 sticky 在 38–43；HB 对照 C5 2/5、lighting 0.248 未过（无门槛记录）。
 4. **PartNet-Mobility-77**：数据集本地不可得；软项未跑。
-5. **D1**：基线 run1/run2+compare ok=true；最终 D1 见 `docs/phase10/p0_d1.md`/验收报告 §7。
+5. **D1**：基线 run1/run2+compare ok=true（620→629 单测新增）；最终 D1 干净 ok=true（run1/run2 均 629 passed/30 skipped/0 failed，compare ok=true，notes 空；首次与 P5 并发时 1 对象 fit 非确定性偏差已归档重跑）。
 
 ## 3. 建议的 Phase 11 方向（候选）
 
