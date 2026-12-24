@@ -101,6 +101,45 @@ categories:
     height_m: [0.20, 0.90]
     pose: [floor]
 
+  # Phase 10 P3: RoboCasa scene-object categories missing from the Phase 5
+  # table (P0 baseline hit rate 67/90 = 74.4%).  Intervals come from public
+  # common appliance/furniture dimensions and the Phase 3 injected-probe
+  # protocol; NO ground-truth scene data is used.
+  kitchen island:
+    extent_m: [0.60, 4.00]
+    height_m: [0.55, 1.20]
+    axes_m: [[0.60, 4.00], [0.45, 1.50], [0.55, 1.20]]
+    pose: [floor]
+    source: "public kitchen-island dimensions (1.0-3.5 m run x 0.6-1.2 m depth)"
+  island:
+    extent_m: [0.60, 4.00]
+    height_m: [0.55, 1.20]
+    pose: [floor]
+  range:
+    extent_m: [0.45, 1.25]
+    height_m: [0.65, 1.05]
+    axes_m: [[0.45, 1.25], [0.45, 0.95], [0.65, 1.05]]
+    pose: [floor]
+    source: "public freestanding/built-in range dimensions (0.55-0.90 m wide)"
+  kitchen range:
+    extent_m: [0.45, 1.25]
+    height_m: [0.65, 1.05]
+    axes_m: [[0.45, 1.25], [0.45, 0.95], [0.65, 1.05]]
+    pose: [floor]
+    source: "synonym of range (public appliance dimensions)"
+  range hood:
+    extent_m: [0.25, 1.30]
+    height_m: [0.15, 1.10]
+    axes_m: [[0.25, 1.30], [0.20, 0.65], [0.15, 1.10]]
+    pose: [wall]
+    source: "public wall-mounted range-hood dimensions (0.6-1.2 m wide)"
+  cylinder:
+    extent_m: [0.02, 0.22]
+    height_m: [0.03, 0.30]
+    axes_m: [[0.02, 0.16], [0.02, 0.16], [0.03, 0.30]]
+    pose: [floor, counter, tabletop]
+    source: "Phase 3 injected free-probe protocol (small cylinder ~7 cm dia x 15 cm)"
+
   # Phase 6 P2: real tabletop objects (YCB-Video / HomebrewedDB common props).
   can:
     extent_m: [0.03, 0.28]
@@ -193,4 +232,7 @@ pose_priors:
     wall_offset_m: [0.0, 0.15]
   counter:
     description: object rests on a counter-height surface
+    z_bottom_m: [0.70, 1.10]
+  tabletop:
+    description: object rests on a table/counter-height surface
     z_bottom_m: [0.70, 1.10]
