@@ -139,6 +139,12 @@ def main(argv: list[str] | None = None) -> int:
         **metrics,
         "scenes": reports,
         "independent_attribution_recorded": True,
+        "independent_attribution": {
+            "recorded": True,
+            "ablations_path": str(out_root / "ablations.json"),
+            "note": ("Global relaxation ablation arms A-F recorded separately; "
+                     "see docs/phase11/layout_optimize.md"),
+        },
         "attribution_note": (
             "Global relaxation solved separately per switch (measurement / "
             "adjacency / support-wall weights) in ablation runs; report path "
