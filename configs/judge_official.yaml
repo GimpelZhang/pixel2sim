@@ -1,0 +1,26 @@
+# Phase 9 P7: official MLLM judge re-evaluation configuration (F7①).
+# CP0 2026-12-23: official judge access approved; Phase 8 decision retained:
+# judge model = gpt-6-luna (same family as the scene coordinator -> self-judge
+# bias must be disclosed alongside the official column).
+version: phase9_official_judge_v1
+judge:
+  model: gpt-6-luna
+  role: mllm_scene_judge_official
+  scale: [1, 7]
+  resolution_long_edge_px: 640
+  view_pairs: 16
+  images_total: 32
+  repeats: 3
+  one_response_all_three_scores: true
+  prompt_source: configs/judge.yaml  # E.3.3 verbatim prompt (unchanged)
+  self_judge_bias_disclosure: >-
+    The judge model (gpt-6-luna) is the same family as the Scene Coordinator
+    used for reconstruction (CP0 selection retained from Phase 8).  Scores are
+    therefore self-judged and carry a disclosed bias; the official-goal
+    column (F7①) is reported next to the self-judge baseline and both are
+    disclosed.
+target:
+  root: /mnt/E/pixel2sim/runs_p9/p4  # clean appearance-only final renders
+  scenes: 9
+gate:
+  F7_1_hard: "official judge re-evaluation completed for all 9 scenes"

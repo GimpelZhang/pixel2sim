@@ -241,6 +241,127 @@ def _untrusted(reason: str, *, reference_view: str | None = None,
     }
 
 
+def points_in_box_fraction(points: np.ndarray,
+                           box_min: Sequence[float],
+                           box_max: Sequence[float], *,
+                           margin_m: float = 0.05) -> float:
+    """Fraction of world points inside the coarse box (dilated by margin).
+
+    Geometric-consistency companion to the 2D mask-bbox IoU: a view whose mask
+    is partially occluded / clipped can still have its back-projected points
+    inside the reference box.
+    """
+    pts = np.asarray(points, dtype=float)
+    if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) == 0:
+        return 0.0
+    lo = np.asarray(box_min, dtype=float) - float(margin_m)
+    hi = np.asarray(box_max, dtype=float) + float(margin_m)
+    inside = np.all((pts >= lo) & (pts <= hi), axis=1)
+    return float(np.count_nonzero(inside) / len(pts))
+
+
+def mask_color_feature(image: Any, mask: Any, *, bins: int = 4) -> np.ndarray | None:
+    """Low-dimensional colour histogram feature of a masked view region.
+
+    Used as an optional cross-view appearance cue: two views of the same
+    instance should have similar colour distributions (L2-normalised).  Returns
+    ``None`` when the mask has no valid pixels.
+    """
+    if image is None or mask is None:
+        return None
+    rgb = np.asarray(image, dtype=np.float64)
+    m = np.asarray(mask, dtype=bool)
+    if rgb.ndim != 3 or rgb.shape[2] < 3 or m.shape != rgb.shape[:2]:
+        return None
+    pixels = rgb[m][:, :3]
+    if float(np.max(pixels)) > 1.5:
+        pixels = pixels / 255.0
+    else:
+        pixels = np.clip(pixels, 0.0, 1.0)
+    if len(pixels) == 0:
+        return None
+    hist, _ = np.histogramdd(pixels, bins=bins, range=((0.0, 1.0),) * 3)
+    flat = hist.ravel().astype(np.float64)
+    norm = float(np.linalg.norm(flat))
+    return flat / norm if norm > 0 else None
+
+
+def feature_similarity(first: Any, second: Any) -> float:
+    a = np.asarray(first, dtype=np.float64).ravel()
+    b = np.asarray(second, dtype=np.float64).ravel()
+    if a.size == 0 or b.size == 0 or a.shape != b.shape:
+        return 0.0
+    na, nb = float(np.linalg.norm(a)), float(np.linalg.norm(b))
+    if na <= 1e-12 or nb <= 1e-12:
+        return 0.0
+    return float(np.dot(a, b) / (na * nb))
+
+
+def _candidate_references(names: Sequence[str],
+                          counts: Mapping[str, int],
+                          scores: Mapping[str, Any] | None,
+                          limit: int) -> list[str]:
+    candidates = [name for name in names if counts.get(name, 0) > 0]
+    if scores is None:
+        candidates.sort(key=lambda name: (-counts.get(name, 0), name))
+    else:
+        candidates.sort(key=lambda name: (-_score(scores, name),
+                                          -counts.get(name, 0), name))
+    return candidates[:max(1, int(limit))]
+
+
+def _evaluate_reference(reference: str, *,
+                        names: Sequence[str],
+                        masks: Mapping[str, np.ndarray],
+                        depths: Mapping[str, np.ndarray],
+                        lookup: Mapping[str, Mapping[str, Any]],
+                        counts: Mapping[str, int],
+                        features: Mapping[str, Any] | None,
+                        min_iou: float,
+                        min_points: int,
+                        min_in_box_fraction: float,
+                        min_feature_sim: float,
+                        low: float, high: float) -> dict[str, Any]:
+    reference_points = _points_or_empty(masks.get(reference),
+                                       depths.get(reference), lookup[reference])
+    try:
+        coarse_box = box_from_points(reference_points, low=low, high=high)
+    except ValueError as exc:
+        return {"ok": False, "reason": f"reference view {reference!r} has no "
+                                       f"usable points: {exc}",
+                "reference": reference, "coarse_box": None, "per_view": {},
+                "trusted_views": [], "untrusted_views": list(names)}
+    box_min, box_max = coarse_box["min"], coarse_box["max"]
+    ref_feature = (features or {}).get(reference)
+    per_view: dict[str, dict[str, Any]] = {}
+    for name in names:
+        projection = project_box_to_view(box_min, box_max, lookup[name])
+        iou = mask_bbox_iou(masks.get(name), projection["bbox"])
+        points = int(counts.get(name, 0))
+        pts = _points_or_empty(masks.get(name), depths.get(name), lookup[name])
+        in_box = points_in_box_fraction(pts, box_min, box_max)
+        sim = None
+        if ref_feature is not None and name in (features or {}):
+            sim = feature_similarity(ref_feature, (features or {})[name])
+        if name == reference:
+            # The reference anchors the box; it only has to carry enough
+            # evidence.  Its IoU is recorded for diagnosis.
+            trusted = points > 0 and points >= min_points
+        else:
+            geometric = (bool(projection["valid"]) and points > 0
+                         and points >= min_points
+                         and (iou >= min_iou or in_box >= min_in_box_fraction))
+            appearance_ok = sim is None or sim >= min_feature_sim
+            trusted = bool(geometric and appearance_ok)
+        per_view[name] = {"iou": iou, "points": points, "trusted": bool(trusted),
+                          "in_box_fraction": in_box, "feature_similarity": sim}
+    trusted_views = sorted(n for n, s in per_view.items() if s["trusted"])
+    untrusted_views = sorted(n for n, s in per_view.items() if not s["trusted"])
+    return {"ok": True, "reference": reference, "coarse_box": coarse_box,
+            "per_view": per_view, "trusted_views": trusted_views,
+            "untrusted_views": untrusted_views}
+
+
 def associate_measure(masks: Mapping[str, np.ndarray],
                       depths: Mapping[str, np.ndarray],
                       cameras: Mapping[str, Any] | Sequence[Mapping[str, Any]], *,
@@ -248,16 +369,34 @@ def associate_measure(masks: Mapping[str, np.ndarray],
                       min_iou: float = DEFAULT_MIN_IOU,
                       min_points: int = DEFAULT_MIN_POINTS,
                       low: float = DEFAULT_LOW_PERCENTILE,
-                      high: float = DEFAULT_HIGH_PERCENTILE) -> dict[str, Any]:
+                      high: float = DEFAULT_HIGH_PERCENTILE,
+                      features: Mapping[str, Any] | None = None,
+                      min_feature_sim: float = 0.70,
+                      min_in_box_fraction: float = 0.25,
+                      allow_single_view: bool = False,
+                      max_reference_tries: int = 4) -> dict[str, Any]:
     """Associate per-view instance masks and carve the trusted views.
 
     ``masks``/``depths`` are keyed by view name; ``cameras`` is either the
     evidence ``cameras.json`` mapping (``{"views": [...]}``) or the view list.
-    A view is trusted when it is the reference or when its mask IoU with the
-    projected coarse box is at least ``min_iou`` and it has at least
-    ``min_points`` valid masked depth points.  Fewer than two trusted views
-    (reference included) yields ``{"trusted": False, "reason": ...}`` and no
-    carving.  The returned dict is JSON-serializable.
+
+    Phase 9 P1 upgrade (additive, backwards compatible):
+      * several candidate reference views are tried (ordered by score/points)
+        and the best association is selected instead of committing to the
+        single highest-confidence view;
+      * geometric consistency uses both the 2D mask-bbox IoU and the fraction
+        of back-projected masked points inside the reference box;
+      * optional per-view appearance features (colour histograms) add a
+        cross-view feature-similarity gate;
+      * graded degradation: when only one view carries usable evidence and
+        ``allow_single_view`` is true, a single-view carve is returned with
+        ``mode="single_view"`` (still below the multi-view path; callers mark
+        it recheck-eligible).
+
+    A view is trusted when it is the reference or when it passes the geometry
+    and (optional) feature gates and has at least ``min_points`` valid masked
+    depth points.  Fewer than two trusted views normally yields
+    ``{"trusted": False, "reason": ...}`` and no carving.
     """
     try:
         lookup = _view_lookup(cameras)
@@ -267,39 +406,71 @@ def associate_measure(masks: Mapping[str, np.ndarray],
     names = sorted(lookup)
     counts = {name: _valid_pixel_count(masks.get(name), depths.get(name))
               for name in names}
-    reference = _choose_reference(names, counts, scores)
-    if reference is None:
+    candidates = _candidate_references(names, counts, scores, max_reference_tries)
+    if not candidates:
         return _untrusted("no view has valid masked depth points",
                           untrusted_views=names)
 
-    reference_points = _points_or_empty(masks.get(reference),
-                                       depths.get(reference), lookup[reference])
-    try:
-        coarse_box = box_from_points(reference_points, low=low, high=high)
-    except ValueError as exc:
-        return _untrusted(f"reference view {reference!r} has no usable points: {exc}",
-                          reference_view=reference, untrusted_views=names)
+    evaluations = []
+    for reference in candidates:
+        evaluations.append(_evaluate_reference(
+            reference, names=names, masks=masks, depths=depths, lookup=lookup,
+            counts=counts, features=features, min_iou=min_iou,
+            min_points=min_points, min_in_box_fraction=min_in_box_fraction,
+            min_feature_sim=min_feature_sim, low=low, high=high))
+    usable = [e for e in evaluations if e.get("ok")]
+    if not usable:
+        first = evaluations[0]
+        return _untrusted(first.get("reason") or "no usable reference view",
+                          reference_view=first.get("reference"),
+                          untrusted_views=names)
 
-    box_min = coarse_box["min"]
-    box_max = coarse_box["max"]
-    per_view: dict[str, dict[str, Any]] = {}
-    for name in names:
-        projection = project_box_to_view(box_min, box_max, lookup[name])
-        iou = mask_bbox_iou(masks.get(name), projection["bbox"])
-        points = int(counts.get(name, 0))
-        if name == reference:
-            # The reference anchors the box; it only has to carry enough
-            # evidence.  Its IoU is recorded for diagnosis.
-            trusted = points > 0 and points >= min_points
-        else:
-            trusted = (bool(projection["valid"]) and points > 0
-                       and points >= min_points and iou >= min_iou)
-        per_view[name] = {"iou": iou, "points": points, "trusted": bool(trusted)}
+    def _rank(entry: dict[str, Any]) -> tuple:
+        # Prefer more trusted views, then the higher-priority (score/points)
+        # reference candidate, then mean IoU among trusted views.
+        trusted = entry["trusted_views"]
+        ious = [entry["per_view"][n]["iou"] for n in trusted
+                if n in entry["per_view"]] or [0.0]
+        return (-len(trusted), candidates.index(entry["reference"]),
+                -float(np.mean(ious)))
 
-    trusted_views = sorted(name for name, stats in per_view.items() if stats["trusted"])
-    untrusted_views = sorted(name for name, stats in per_view.items()
-                             if not stats["trusted"])
+    best = sorted(usable, key=_rank)[0]
+    reference = best["reference"]
+    per_view = best["per_view"]
+    coarse_box = best["coarse_box"]
+    trusted_views = best["trusted_views"]
+    untrusted_views = best["untrusted_views"]
+
     if len(trusted_views) < 2:
+        if allow_single_view and trusted_views:
+            # Keep the best single view (highest IoU/or most points).
+            single = max(trusted_views, key=lambda n: (
+                counts.get(n, 0), per_view[n]["iou"], n))
+            single_masks = {single: masks[single]}
+            single_depths = {single: depths[single]}
+            single_cameras = {"views": [lookup[single]]}
+            try:
+                carved = carve_bbox(single_masks, single_depths, single_cameras,
+                                    voxel_m=DEFAULT_VOXEL_M, min_support=1)
+            except (KeyError, TypeError, ValueError) as exc:
+                return _untrusted(
+                    f"single-view carving failed: {type(exc).__name__}: {exc}",
+                    reference_view=single, trusted_views=[single],
+                    untrusted_views=[n for n in names if n != single],
+                    per_view=per_view, coarse_box=coarse_box)
+            return {
+                "trusted": True,
+                "mode": "single_view",
+                "degraded_reason": "single_view_only",
+                "reference_view": single,
+                "trusted_views": [single],
+                "untrusted_views": [n for n in names if n != single],
+                "per_view": per_view,
+                "box": carved["bbox"],
+                "coarse_box": coarse_box,
+                "carving": carved,
+                "source": dict(SOURCE),
+            }
         return _untrusted(
             f"only {len(trusted_views)} trusted view(s); at least 2 required",
             reference_view=reference, trusted_views=trusted_views,
@@ -320,6 +491,7 @@ def associate_measure(masks: Mapping[str, np.ndarray],
 
     return {
         "trusted": True,
+        "mode": "multi_view",
         "reference_view": reference,
         "trusted_views": trusted_views,
         "untrusted_views": untrusted_views,

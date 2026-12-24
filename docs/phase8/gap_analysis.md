@@ -37,6 +37,10 @@
   `untrusted` 并在 object tree 多轮修复中重测；本栈单遍 82 calls、无独立 critic，
   失败后只能深度区域兜底。
 
+> **勘正注记（只读，2026-12-24）**：上述 fallback 根因经 Phase 9 P1 回执核查更正为
+> 并发进程 CUDA 缓存致 SAM3 worker OOM（非多视图关联算法失败）；Phase 8 数字/判定
+> 不回改，详见 `docs/corrections/2026-12-24-gap-analysis-oom-attribution.md`。
+
 ### 2.2 摆位（Placement）
 
 - 证据：full 臂 OCD 均值 84.78 cm（各场景 20.9–157.5 cm），Obj@25% 0.144、

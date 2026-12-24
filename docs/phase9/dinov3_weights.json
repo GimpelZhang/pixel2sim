@@ -1,0 +1,17 @@
+{
+  "model_name": "vit_base_patch16_dinov3.lvd1689m",
+  "code_default_model_name": "vit_base_patch16_dinov3.lvd1689m",
+  "code_default_matches": true,
+  "hf_repo_dir": "/mnt/E/E_cache/hf/hub/models--timm--vit_base_patch16_dinov3.lvd1689m",
+  "snapshot_rev": "c6a5fb7d12bbd3cf3b0079253141c3332aaed7da",
+  "refs_main": "c6a5fb7d12bbd3cf3b0079253141c3332aaed7da",
+  "snapshot_matches_expected": true,
+  "weights_file": "/mnt/E/E_cache/hf/hub/models--timm--vit_base_patch16_dinov3.lvd1689m/snapshots/c6a5fb7d12bbd3cf3b0079253141c3332aaed7da/model.safetensors",
+  "weights_size_bytes": 342579728,
+  "weights_sha256": "1f9ed8a2378d65e24bb710ba522ac9fa7be4e036d7aefb4384ce022833926332",
+  "phase8_baseline_summary": "/mnt/E/pixel2sim/runs_p8/p6/appearance_only_summary.json",
+  "phase8_baseline_exists": true,
+  "phase8_baseline_scene_count": 9,
+  "consistency_verified": true,
+  "note": "Phase 8 baseline (runs_p8/p7/final_appearance_only) and Phase 9 evaluation both call p2s.metrics.similarity.encode_images (encoder='dinov3') which loads this single cached snapshot via timm.create_model(model_name, pretrained=True)."
+}

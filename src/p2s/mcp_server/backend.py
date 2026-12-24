@@ -415,9 +415,29 @@ class RealBackend:
             # Freshly segmented views can disagree (the same text prompt may
             # select different instances).  Only views consistent with the
             # reference view's coarse box may contribute to the measurement.
-            from p2s.measurement.association import associate_measure
+            from p2s.measurement.association import (associate_measure,
+                                                     mask_color_feature)
 
-            association = associate_measure(masks, depths, cameras)
+            features = {}
+            try:
+                from p2s.measurement.color_seed import load_view_images
+                from PIL import Image as _Image
+
+                images = load_view_images(object_dir, set(masks))
+                for name, mask in masks.items():
+                    if name not in images:
+                        continue
+                    image = images[name]
+                    if not isinstance(image, np.ndarray):
+                        image = np.asarray(image)
+                    feature = mask_color_feature(image, mask)
+                    if feature is not None:
+                        features[name] = feature
+            except Exception:
+                features = {}
+            association = associate_measure(
+                masks, depths, cameras, features=features or None,
+                allow_single_view=True)
             if not association.get("trusted"):
                 raise BackendError(
                     "multi-view instance association untrusted: "
@@ -428,6 +448,7 @@ class RealBackend:
                     "reference_view": association["reference_view"],
                     "trusted_views": association["trusted_views"],
                     "untrusted_views": association["untrusted_views"],
+                    "mode": association.get("mode", "multi_view"),
                 },
             })
         sources = {
@@ -439,12 +460,21 @@ class RealBackend:
             "depth": ("ground_truth" if source_kind == "ground_truth"
                       else ("perceived:moge" if need_depth else "provided")),
         }
+        confidence = _confidence_from_carving(carved)
+        if association is not None and association.get("mode") == "single_view":
+            # Graded degradation stage 2: single-view high-confidence mask.
+            # Not the last resort, but recheck-eligible (never silently final).
+            confidence["kind"] = "low"
+            confidence["degraded_reason"] = association.get("degraded_reason")
+            confidence["remeasure_queued"] = True
+        if confidence.get("kind") in ("low", "untrusted"):
+            confidence["remeasure_queued"] = True
         facts = make_facts(str(object_dir.name), bbox=carved["bbox"], source=sources,
                            views=carved["views_used"],
                            notes=[f"voxel={carved['voxel_m']}m",
                                   f"support>={carved['min_support']}",
                                   f"untrusted={carved.get('untrusted')}"],
-                           confidence=_confidence_from_carving(carved),
+                           confidence=confidence,
                            extra={"carving": carved})
         write_facts(object_dir / "facts.json", facts)
         return facts
@@ -635,6 +665,7 @@ class RealBackend:
                                        "untrusted": bool(constrained["untrusted"]),
                                        "method": "depth_region_cluster",
                                        "reason": "no instance mask; depth region fallback",
+                                       "remeasure_queued": True,
                                        "prior": constrained["prior"]},
                            extra={"prior": constrained["prior"],
                                   "clipped": bool(constrained["clipped"]),

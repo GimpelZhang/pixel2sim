@@ -100,6 +100,10 @@ class SceneCoordinator:
         frame_check: bool = True,
         hybrid: bool = False,
         repair_round_wall_seconds: float | None = None,
+        min_rounds: int = 1,
+        deep_mode: bool = False,
+        critic_max_objects: int = 3,
+        resume_existing: bool = False,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.scene_input = Path(scene_input_dir)
@@ -109,6 +113,10 @@ class SceneCoordinator:
         self.evidence_source = evidence_source
         self.config_path = config_path
         self.max_rounds = max(1, int(max_rounds))
+        self.min_rounds = max(1, int(min_rounds))
+        self.deep_mode = bool(deep_mode)
+        self.critic_max_objects = max(1, int(critic_max_objects))
+        self.resume_existing = bool(resume_existing)
         self.max_tokens = max_tokens
         self.frame_check = bool(frame_check)
         self.hybrid = bool(hybrid)
@@ -118,6 +126,7 @@ class SceneCoordinator:
             float(repair_round_wall_seconds)
             if repair_round_wall_seconds is not None else None)
         self.budget_stops: list[str] = []
+        self._deep_joint_repairs: list[dict[str, Any]] = []
         self.monitor = None
         # Smoke/testing hook: a fixed plan instead of a planner model call.
         self.plan_override = plan_override
@@ -385,6 +394,23 @@ class SceneCoordinator:
                     and entry.get("asset_source") == "dataset"
                     and self._build_hybrid_object(entry, object_dir)):
                 continue
+            if (self.resume_existing
+                    and (object_dir / "author_summary.json").exists()
+                    and (object_dir / "program.py").exists()):
+                # Phase 9 P3 resume: object already authored in a previous
+                # (crashed) process; reuse artifacts without new model calls.
+                try:
+                    existing = json.loads((object_dir / "author_summary.json")
+                                          .read_text(encoding="utf-8")) or {}
+                except (OSError, ValueError):
+                    existing = {}
+                author_summaries.append(existing)
+                if not (object_dir / "object.xml").exists():
+                    self._ensure_exported(object_dir)
+                self._ensure_pose(object_dir)
+                print(f"[coordinator] resume {entry['object_id']}: reused "
+                      f"authored artifacts", flush=True)
+                continue
             print(f"[coordinator] delegating {entry['object_id']} "
                   f"({entry.get('category')})", flush=True)
             author = self.author_factory(
@@ -411,6 +437,7 @@ class SceneCoordinator:
         rounds = 0
         summary_text = ""
         repaired: set[str] = set()
+        repair_counts: dict[str, int] = {}
         loop_report: dict[str, Any] = {}
         if self.frame_check:
             try:
@@ -443,16 +470,27 @@ class SceneCoordinator:
                 str(entry["object_id"]) for entry in plan["objects"]
                 if (self.run_dir / "objects" / str(entry["object_id"])
                     / "unmeasured.json").exists())
-            if (export_payload.get("ok") and scene_report
-                    and scene_report.get("passed") and checks_ok
-                    and not unmeasured):
+            scene_passed = bool(
+                export_payload.get("ok") and scene_report
+                and scene_report.get("passed") and checks_ok and not unmeasured)
+            critic_targets: list[str] = []
+            if scene_passed:
                 summary_text = f"scene passed on round {rounds}"
-                break
-            implicated = set(self._implicated_objects(scene_report))
-            implicated |= set(loop_report.get("implicated_objects") or [])
-            implicated |= set(unmeasured)
-            summary_text = (f"round {rounds} failed; implicated objects: "
-                            f"{sorted(implicated)}")
+                if (not self.deep_mode) or rounds >= self.max_rounds:
+                    break
+                if rounds >= self.min_rounds:
+                    break
+                critic_targets = self._critic_targets(loop_report, plan)
+                if not critic_targets:
+                    break
+                implicated = set(critic_targets)
+                summary_text += (f"; deep critic targets: {sorted(implicated)}")
+            else:
+                implicated = set(self._implicated_objects(scene_report))
+                implicated |= set(loop_report.get("implicated_objects") or [])
+                implicated |= set(unmeasured)
+                summary_text = (f"round {rounds} failed; implicated objects: "
+                                f"{sorted(implicated)}")
             if rounds == self.max_rounds or self.time_budget.expired:
                 if self.time_budget.expired:
                     self.budget_stops.append("scene_wall_seconds_exhausted")
@@ -460,6 +498,8 @@ class SceneCoordinator:
             if not implicated:
                 break
             round_started = time.monotonic()
+            critic_entries = ((loop_report.get("audit") or {}).get("top") or [])
+            max_repairs_per_object = max(1, self.max_rounds - 1)
             for object_id in sorted(implicated):
                 if self.repair_round_wall_seconds is not None:
                     elapsed = time.monotonic() - round_started
@@ -467,11 +507,17 @@ class SceneCoordinator:
                         self.budget_stops.append(
                             f"repair_round_wall_seconds_exhausted:round{rounds}")
                         break
-                if object_id in repaired:
+                if self.deep_mode:
+                    if repair_counts.get(object_id, 0) >= max_repairs_per_object:
+                        print(f"[coordinator] {object_id} reached deep repair "
+                              f"cap; marked unresolved", flush=True)
+                        continue
+                elif object_id in repaired:
                     print(f"[coordinator] {object_id} still unresolved after its "
                           f"repair; marked unresolved", flush=True)
                     continue
                 repaired.add(object_id)
+                repair_counts[object_id] = repair_counts.get(object_id, 0) + 1
                 entry = next((e for e in plan["objects"]
                               if e["object_id"] == object_id), None)
                 if entry is None:
@@ -480,11 +526,22 @@ class SceneCoordinator:
                 self._clear_unmeasured(object_dir)
                 author = self.author_factory(object_dir, object_id)
                 if hasattr(author, "extra_instruction"):
-                    author.extra_instruction = (
-                        "A scene repair round found penetration or export problems for "
-                        f"this object. Issues: {json.dumps(scene_report, ensure_ascii=False)[:4000]}. "
-                        "Revise the program so the object no longer penetrates its "
-                        "neighbours, then finish.")
+                    related_critic = [
+                        entry for entry in critic_entries
+                        if str(entry.get("object_id")) == object_id]
+                    if scene_passed and related_critic:
+                        author.extra_instruction = (
+                            "Deep orchestration round (lightweight critic, deterministic): "
+                            f"critic findings for this object: "
+                            f"{json.dumps(related_critic, ensure_ascii=False)[:3000]}. "
+                            "Revise the program to reduce the reported part/silhouette "
+                            "disagreement, keep the measured box placement, then finish.")
+                    else:
+                        author.extra_instruction = (
+                            "A scene repair round found penetration or export problems for "
+                            f"this object. Issues: {json.dumps(scene_report, ensure_ascii=False)[:4000]}. "
+                            "Revise the program so the object no longer penetrates its "
+                            "neighbours, then finish.")
                 if (self.repair_round_wall_seconds is not None
                         and hasattr(author, "time_budget")):
                     from p2s.agents.budget import TimeBudget
@@ -504,6 +561,33 @@ class SceneCoordinator:
                 else:
                     self._ensure_exported(object_dir)
                     self._ensure_pose(object_dir)
+            # Phase 9 P3 CP2 (2026-12-24): every deep repair round must pass
+            # through the P2 GT-free joint objective (joint_repair) instead of
+            # bare translations; record the round ledger.
+            if self.deep_mode:
+                try:
+                    from p2s.scene.assembly import export_scene as _export_scene
+                    from p2s.scene.joint_repair import repair_scene as _joint_repair
+
+                    _export_scene(self.run_dir)
+                    jr_ledger = _joint_repair(self.run_dir, in_place=True)
+                    self._deep_joint_repairs.append({
+                        "round": rounds,
+                        "n_moves": jr_ledger.get("n_moves"),
+                        "n_unresolved": jr_ledger.get("n_unresolved"),
+                        "n_sweep_repairs": jr_ledger.get("n_sweep_repairs"),
+                        "before_ppen": jr_ledger.get("before", {}).get("ppen_percent"),
+                        "after_ppen": jr_ledger.get("after", {}).get("ppen_percent"),
+                    })
+                    _export_scene(self.run_dir)
+                    print(f"[coordinator] deep round {rounds}: P2 joint repair "
+                          f"moves={jr_ledger.get('n_moves')} "
+                          f"ppen {jr_ledger.get('before', {}).get('ppen_percent')}"
+                          f"->{jr_ledger.get('after', {}).get('ppen_percent')}",
+                          flush=True)
+                except Exception as exc:
+                    print(f"[coordinator] deep P2 joint repair failed: "
+                          f"{type(exc).__name__}: {exc}", flush=True)
 
         self.registry.call(ctx, "finish", {"summary": summary_text or "scene finished"})
         summary = {
@@ -517,6 +601,7 @@ class SceneCoordinator:
             "budget": self.budget.to_dict(),
             "budget_stops": list(self.budget_stops),
             "time": self.time_budget.to_dict(),
+            "deep_joint_repairs": list(self._deep_joint_repairs),
             "total_calls": self.budget.calls_used + sum(
                 int(a.get("budget", {}).get("calls_used", 0)) for a in author_summaries),
             "receipts": str(self.run_dir / "traces" / "tool_receipts.jsonl"),
@@ -525,6 +610,39 @@ class SceneCoordinator:
             json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return summary
 
+
+    def _critic_targets(self, loop_report: dict[str, Any],
+                        plan: dict[str, Any]) -> list[str]:
+        """Deterministic zero-call lightweight critic: pick refinement targets.
+
+        Priority: open issue ledger entries for objects, then part-audit top
+        entries; bounded by ``critic_max_objects``.  Only objects that have a
+        buildable program directory are returned.
+        """
+        valid_ids = {str(entry["object_id"]) for entry in plan.get("objects") or []}
+        targets: list[str] = []
+        issues_path = self.run_dir / "scene" / "issues.json"
+        try:
+            issues = json.loads(issues_path.read_text(encoding="utf-8")) or {}
+            for issue in issues.get("issues") or []:
+                if str(issue.get("status") or "open") == "closed":
+                    continue
+                oid = str(issue.get("object_id") or "")
+                if oid in valid_ids and oid not in targets:
+                    targets.append(oid)
+        except (OSError, ValueError):
+            pass
+        for entry in ((loop_report.get("audit") or {}).get("top") or []):
+            oid = str(entry.get("object_id") or "")
+            if oid in valid_ids and oid not in targets:
+                targets.append(oid)
+        out = []
+        for oid in targets:
+            if (self.run_dir / "objects" / oid / "program.py").exists():
+                out.append(oid)
+            if len(out) >= self.critic_max_objects:
+                break
+        return out
 
     def _premeasure_fixtures(self, plan: dict[str, Any]) -> dict[str, Any]:
         """Phase 6 P1: measure plan fixtures once from the calibrated scene input."""
@@ -765,6 +883,31 @@ class SceneCoordinator:
             if object_xml.exists():
                 object_xml.rename(object_dir / "object.xml.unresolved")
             return
+        # Phase 9 P1: low-confidence / depth-region fallback facts must be
+        # rechecked in-session before finalisation (never silently finalised).
+        try:
+            from p2s.measurement.recheck import (needs_remeasure,
+                                                 remeasure_object_dir)
+
+            facts_path = object_dir / "facts.json"
+            if facts_path.exists():
+                current = json.loads(facts_path.read_text(encoding="utf-8"))
+                if needs_remeasure(current):
+                    report = remeasure_object_dir(object_dir)
+                    if report.get("rechecked"):
+                        self._apply_fallback_initial_pose(object_dir)
+                        print(f"[coordinator] remeasure {object_dir.name}: "
+                              f"{report.get('before_method')} -> "
+                              f"{report.get('after_method')} "
+                              f"prior_matched={report.get('prior_matched')}",
+                              flush=True)
+                    else:
+                        print(f"[coordinator] remeasure {object_dir.name} "
+                              f"not completed: {report.get('error')}",
+                              flush=True)
+        except Exception as exc:
+            print(f"[coordinator] remeasure skipped for {object_dir.name}: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
         # Same-type row compression (paper A.2.1): objects measuring to the same
         # scene location are one reconstructed instance, not N overlapping ones.
         try:

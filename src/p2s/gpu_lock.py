@@ -36,6 +36,7 @@ def gpu_serial(label: str = "") -> Iterator[None]:
         try:
             yield
         finally:
+            _release_cuda_cache()
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
     finally:
         handle.close()
@@ -48,3 +49,24 @@ def gpu_serialized(fn):
             return fn(*args, **kwargs)
 
     return wrapper
+
+
+def _release_cuda_cache() -> None:
+    """Return cached CUDA blocks to the driver after a serialized GPU section.
+
+    Phase 8 ran four scene processes concurrently; each PyTorch process kept
+    its caching-allocator blocks (several GB) after fit/look, starving the
+    SAM3/MoGe workers in other processes and causing CUDA OOM -> measurement
+    fallback (the measured root cause of the 57-80% depth-region fallback).
+    Releasing the cache after every GPU section keeps the peak bounded.
+    """
+    import sys
+
+    torch = sys.modules.get("torch")
+    if torch is None:
+        return
+    try:
+        if torch.cuda.is_available() and torch.cuda.is_initialized():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
