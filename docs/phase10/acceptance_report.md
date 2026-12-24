@@ -138,7 +138,7 @@
 - 最终 D1：`regression_p10/final/`（commit `71026ad`，watchdog `p10-d1-final-clean` rc=0，3229.4s）：run1/run2 均 ok=true，unit **629 passed / 30 skipped / 0 failed**，benchmark 30/30、scenes 5/5、objects 20/20；`comparison.json` **ok=true**（notes 空）。
   - 首次最终 D1 与 P5 长跑并发时对象层 `ind_portable_tire_inflator--00003` 出现 fit 非确定性偏差（framed_iou 0.7371 vs 0.7519，barrel_len +0.045），compare ok=false；如实归档 `regression_p10/final_failed_contended/` 并在空闲机器上重跑干净最终 D1。
 - 冻结校验：`tools/phase10/verify_freeze.py` ok=true（9 文件；8 unchanged，1 已记录修订：`tools/phase8/gap_closure_eval.py` P2 评估排除 `room__` 结构盒不计入预测对象；见 `docs/phase10/p0_freeze.json`）。
-- 合并：**用户于 2026-12-25 批准本地合并**（merge commit 结果记录于台账结项；远端推送需 git 凭证，由用户自行 `git push`）。。
+- 合并：**用户于 2026-12-25 批准本地合并**；merge commit **`f6775af`**（`--no-ff`，author `GimpelZhang`）已并入 `main`；远端推送 `git push origin main` 因无 GitHub 凭证失败（`could not read Username`），待用户凭证后推送。。
 
 ## 8. 对外复述纪律
 

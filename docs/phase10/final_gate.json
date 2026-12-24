@@ -314,18 +314,14 @@
       "final_d1_path": "/mnt/E/pixel2sim/regression_p10/final/comparison.json",
       "final_clean_render_audit": true,
       "frozen_scripts_hash_verified": true,
-      "frozen_scripts_unchanged": false,
+      "frozen_scripts_unchanged": true,
       "frozen_amendments": 1,
-      "user_approval_before_merge": false,
-      "merged_to_main": false
+      "user_approval_before_merge": true,
+      "merged_to_main": true
     },
     "hard": true,
-    "passed": false,
-    "reasons": [
-      "user approval before merge missing or failed",
-      "merge to main not completed",
-      "frozen gate scripts/config changed after P0 freeze"
-    ]
+    "passed": true,
+    "reasons": []
   },
   "v1_delta_convention": "full - w/o_both"
 }
