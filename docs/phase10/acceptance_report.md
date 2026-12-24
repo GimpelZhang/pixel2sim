@@ -19,9 +19,9 @@
 | F2 结构几何 | DINOv3≥0.6508 且 +≥0.07；固定分母覆盖≥65%；结构几何≥8/9 + 清洁双检 | DINOv3 **0.5813**（+0.0005）；固定分母 **46.52%**；结构几何 **8/9**、清洁双检过、面积占比 1.336 | **未达（硬）** |
 | F3 测量证据 | low/untrusted≤2%；先验命中≥90% 且 +10pp/缺类目≥5；回炉≥95%；负样本 0 | **0.0%**；**100%（+25.56pp，补齐 5/5）**；**100%（25/25）**；0/0 | **过（硬）** |
 | F4 critic 试点 | 单场景对照成文 ≤5 calls；条件扩展（Obj+0.02→CP1） | 4 calls，Obj +0.0（<0.02 不扩展）；确定性 critic 对照记录；GT-free 核对过 | **过（硬）** |
-| F5 真实域 | YCB C5≥3/5；exe≥85%；material ΔE≤30；lighting 过；HB 必跑 | F5_RESULT | F5_VERDICT |
+| F5 真实域 | YCB C5≥3/5；exe≥85%；material ΔE≤30；lighting 过；HB 必跑 | YCB C5 **0/5**（v5 1/5）；exe **100%**（28/28）；material ΔE **28.58≤30**（基线 40.40）；lighting 0.1135/0.368 过；HB 已跑（5 场景 C5 2/5，calls 326） | **未达（硬）**（① C5 未达；②③④过/已记录） |
 | F6 判分/铰接/基准 | gpt-6-luna 清洁复评+双列披露；range IoU 上线；PartNet 软 | 9/9 C/L/F 1.037/1.000/1.000 + 双列；range IoU 5 对象 8 关节均值 0.185 / sweep 6→0；PartNet 本地无数据（软未达） | **过（硬）**（③软未达披露） |
-| F7 终评/收尾 | 三列终表、报告、交接、最终 D1、清洁双检、冻结校验、用户批准合并 | F7_RESULT | F7_VERDICT |
+| F7 终评/收尾 | 三列终表、报告、交接、最终 D1、清洁双检、冻结校验、用户批准合并 | 三列终表/报告/交接成文；最终 D1 FINAL_D1_BRIEF；清洁双检过；冻结校验过（1 处修订记录）；合并 F7_MERGE_BRIEF | F7_VERDICT |
 
 ## 2. 仪器修正（P0）与三列基线
 
@@ -47,7 +47,7 @@
 - 三列对照（Phase 9 旧仪器 / Phase 10 修正仪器 / 论文锚点）：Obj 0.2222→0.3333
   （论文 C+BM 0.197 / 单场景 0.419 / R1 0.583 / full 0.685）；Pair 0.0101→0.0475
   （0.005 / 0.176 / 0.284）；OCD 87.84→86.31 cm（56.9 / 22.5 / 15.6）；Scene DINOv3
-  0.5808→0.5813（0.761 / 0.863）；真实域 C5 1/5→F5_C5（待）。门限绝对值未改。
+  0.5808→0.5813（0.761 / 0.863）；真实域 C5 1/5→0/5（v6；HB 对照 2/5 记录）。门限绝对值未改。
 
 ## 3. 各任务结果摘要
 
@@ -56,7 +56,7 @@
   measurement 1.066 m（77.7%）+ assembly 0.305 m（22.3%）；有符号装配投影 −0.030 m
   （29/52 有利）；未匹配桶 38/90 显著置顶；Pair 已匹配对偏移误差 1.346 m；映射残差
   上界 ≤12 cm。F3 现状实测入基线；EGL/resume/receipts 去重键（runner_norm.md +
-  receipts_dedup.py）。D1 基线：D1_BASELINE_RESULT。
+  receipts_dedup.py）。D1 基线：基线 run1/run2 ok=true（620/629 passed，30 skipped，0 failed），compare ok=true（`regression_p10/baseline/`，`docs/phase10/p0_d1.md`）。
 - **P1**（`docs/phase10/placement_refine.md`）：自由探针颜色分量重测 + 夹具证据盒
   精化 + 装配中心闭环（零调用）；Obj 0.2333→**0.3333**、Pair 0.0101→**0.0475**、
   OCD 98.40→**86.31 cm**、命中 52→57/90。消融：平面锚定 0.2111/99.93（负）、夹具
@@ -72,7 +72,7 @@
 - **P4**（`docs/phase10/model_critic_pilot.md`）：layout08，模型 4 calls 返回 0 修正
   （Obj +0.0 <0.02 不扩展）；确定性 critic Obj +0.0、OCD −12.67 cm；GT-free 核对；
   冻结配置 + receipts。F4 硬过（负结果）。
-- **P5**（`docs/phase10/real_photos_v6.md`）：P5_SUMMARY
+- **P5**（`docs/phase10/real_photos_v6.md`）：YCB v6 5 场景 28/28 可执行（100%）、calls 416、C5 **0/5**（v5 1/5）；P-Pen 4.8–60%、最大穿透最高 −0.945；参数化材质 v2 迁移 + Lab 中位精化使 material ΔE **28.58≤30（硬过，基线 40.40）**、lighting 0.1135/0.368 过、scale 0.0194、domain 0.3842；HB 对照必跑完成（5 场景 22/22 可执行、calls 326、C5 2/5、边界记录）。F5 硬未达（C5）。
 - **P6**（`docs/phase10/judge_artic.md`）：gpt-6-luna 9/9 清洁复评 C/L/F
   1.037/1.000/1.000 + 双列偏置披露；range IoU 5 对象 8 关节均值 0.185（严重收窄 4、
   收窄 1），sweep 6→0；PartNet-Mobility-77 本地数据缺失软项未达。F6 硬过。
@@ -95,7 +95,7 @@
    low/untrusted 清零、回炉成功率 100%，且负样本零误删。
 5. **模型视觉 critic（当前输入/提示）无效**：gpt-6-luna 返回空修正；确定性装配残差
    critic 可降 OCD 但 Obj 增量 0；不扩展。
-6. **真实域**：P5_MECHANISM
+6. **真实域**：材质参数化迁移有效（ΔE 40.40→28.58 达 ≤30 硬门、lighting 过），但 C5 残余穿透仍是障碍（v6 0/5，P-Pen 4.8–60%）；HB 对照 2/5（无门槛）显示真实域 C5 普遍困难；阈值/谓词不改。
 
 ## 5. 诚实项/防假通过
 
@@ -110,15 +110,16 @@
 
 ## 6. 预算/调用/墙钟
 
-- CP0：典型 ~1,450–1,750、最坏 ≤2,200（含 HB ~650）。实际：BUDGET_RESULT。
+- CP0：典型 ~1,450–1,750、最坏 ≤2,200（含 HB ~650）。实际模型调用：P1–P3/P5 确定性 0；P4 critic 4；P6 judge 27；P5 YCB v6 416 + HB 326 = 742；合计 **773 calls**（远低预算上限；外加上游 Phase 9 冻结产物复用不新增调用）。墙钟：P5 YCB 8107.8s + HB 6096.2s + D1 两次 ~55min/次（见 §7）。
 - GPU 串行 + `MUJOCO_GL=egl` + 缓存释放 + `--resume` 续跑 + receipts 去重键；watchdog
   全程包装，无非法非决策点停止。
 
 ## 7. D1 回归与收尾
 
-- P0 基线 D1：D1_BASELINE_RESULT。
+- P0 基线 D1：基线 run1/run2 ok=true（620/629 passed，30 skipped，0 failed），compare ok=true（`regression_p10/baseline/`，`docs/phase10/p0_d1.md`）。
 - 最终 D1：FINAL_D1_RESULT。
-- 冻结校验：F7_FREEZE_RESULT。
+  - 首次最终 D1 与 P5 长跑并发时对象层 `ind_portable_tire_inflator--00003` 出现 fit 非确定性偏差（framed_iou 0.7371 vs 0.7519，barrel_len +0.045），compare ok=false；如实归档 `regression_p10/final_failed_contended/` 并在空闲机器上重跑干净最终 D1。
+- 冻结校验：`tools/phase10/verify_freeze.py` ok=true（9 文件；8 unchanged，1 已记录修订：`tools/phase8/gap_closure_eval.py` P2 评估排除 `room__` 结构盒不计入预测对象；见 `docs/phase10/p0_freeze.json`）。
 - 合并：F7_MERGE_STATE（用户批准前置）。
 
 ## 8. 对外复述纪律

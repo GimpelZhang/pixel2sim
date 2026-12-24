@@ -25,6 +25,41 @@ from p2s.appearance.fit_materials import (
     sample_visible_colors)
 
 
+def to_lab(rgb: np.ndarray) -> np.ndarray:
+    """sRGB (0..255) -> CIELAB (D65), vectorised."""
+    c = np.asarray(rgb, dtype=np.float64) / 255.0
+    c = np.where(c > 0.04045, ((c + 0.055) / 1.055) ** 2.4, c / 12.92)
+    matrix = np.array([[0.4124, 0.3576, 0.1805],
+                       [0.2126, 0.7152, 0.0722],
+                       [0.0193, 0.1192, 0.9505]])
+    xyz = c @ matrix.T
+    xyz = xyz / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16.0 / 116.0)
+    return np.stack([116.0 * f[..., 1] - 16.0,
+                     500.0 * (f[..., 0] - f[..., 1]),
+                     200.0 * (f[..., 1] - f[..., 2])], axis=-1)
+
+
+def lab_to_rgb(lab: np.ndarray) -> np.ndarray:
+    """CIELAB (D65) -> sRGB (0..255), vectorised."""
+    lab = np.asarray(lab, dtype=np.float64)
+    fy = (lab[..., 0] + 16.0) / 116.0
+    fx = fy + lab[..., 1] / 500.0
+    fz = fy - lab[..., 2] / 200.0
+
+    def inv(t: np.ndarray) -> np.ndarray:
+        return np.where(t ** 3 > 0.008856, t ** 3, 3.0 * 0.008856 * (t - 4.0 / 29.0))
+
+    xyz = np.stack([inv(fx) * 0.95047, inv(fy) * 1.0, inv(fz) * 1.08883], axis=-1)
+    matrix = np.array([[3.2406, -1.5372, -0.4986],
+                       [-0.9689, 1.8758, 0.0415],
+                       [0.0557, -0.2040, 1.0570]])
+    c = np.clip(xyz @ matrix.T, 0.0, 1.0)
+    srgb = np.where(c > 0.0031308, 1.055 * np.power(c, 1.0 / 2.4) - 0.055,
+                    12.92 * c)
+    return np.clip(srgb * 255.0, 0.0, 255.0)
+
+
 def _geom_id_to_name(scene_xml: Path) -> dict[int, str]:
     import mujoco
 
@@ -127,6 +162,47 @@ def fit_run_v2(run_dir: str | Path, cameras_path: str | Path, scene_dir: str | P
                                   for k, val in gains.items()}})
         if max_dev < 0.03:
             break
+    # Phase 10 P5 refinement: Lab-median target update.  The RGB-ratio pass
+    # equalises median RGB; the material boundary metric is the per-pixel
+    # CIELAB delta-E median, so two extra passes set each geom's base colour
+    # toward the observed per-geom Lab-median (converted back to sRGB).  Still
+    # one base colour per geom (low-dimensional parameter, clean discipline).
+    for lab_iter in range(2):
+        rendered = render_scene(out_dir, cameras_path, views=view_names,
+                                modes=("rgb", "segmentation"))
+        rgb = {name: np.asarray(img, dtype=np.float64)
+               for name, img in (rendered.get("rgb") or {}).items()}
+        seg = {name: np.asarray(s[..., 0] if np.ndim(s) == 3 else s)
+               for name, s in (rendered.get("segmentation") or {}).items()}
+        ratios: dict[str, list[np.ndarray]] = {}
+        for name in view_names:
+            if name not in rgb or name not in seg or name not in observed:
+                continue
+            seg_img = seg[name]
+            for gid in np.unique(seg_img):
+                gname = id_to_name.get(int(gid))
+                if not gname:
+                    continue
+                mask = seg_img == gid
+                if int(mask.sum()) < int(min_pixels_per_view):
+                    continue
+                med_lab = np.median(to_lab(observed[name][mask]), axis=0)
+                target = lab_to_rgb(med_lab)
+                rmed = np.median(rgb[name][mask], axis=0)
+                ratios.setdefault(gname, []).append((target + 5.0) / (rmed + 5.0))
+        gains = {}
+        for gname, items in ratios.items():
+            gain = np.clip(np.median(np.asarray(items), axis=0), 0.5, 2.0)
+            gains[gname] = gain.tolist()
+            colors[gname] = [float(np.clip(c * g, 0.0, 1.0))
+                             for c, g in zip(colors[gname], gain)]
+        if not gains:
+            history.append({"iteration": 100 + lab_iter, "phase": "lab_target",
+                            "skipped": "no geom pixels"})
+            break
+        _apply_materials_and_lights(xml_path, colors, lighting)
+        history.append({"iteration": 100 + lab_iter, "phase": "lab_target",
+                        "n_geoms_updated": len(gains)})
     params = {
         "version": "p10_appearance_params_v1",
         "provenance": "param_fitted_from_observations",
