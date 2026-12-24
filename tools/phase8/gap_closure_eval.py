@@ -101,7 +101,7 @@ def predicted_object_boxes(scene_xml: str | Path) -> dict[str, dict[str, Any]]:
             continue
         body_id = int(model.geom_bodyid[geom_id])
         body = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id) or ""
-        if "__" not in body or body.startswith("p8_backdrop"):
+        if "__" not in body or body.startswith(("p8_backdrop", "room__")):
             continue
         object_id = body.split("__", 1)[0]
         aabb = np.asarray(model.geom_aabb[geom_id], dtype=float)
@@ -163,12 +163,84 @@ def _is_free_entry(entry: Mapping[str, Any] | None, object_id: str) -> bool:
             or object_id.startswith("free_"))
 
 
+# Phase 10 P0 instrument correction (design ruling 2026-12-24, "instrument
+# fix" protocol): E.3.3 assigns predicted components to *semantically
+# compatible* GT objects by proximity.  Phase 8's implementation only checked
+# the free flag and silently broke containment ties by GT row order (large GT
+# boxes swallowed many predictions).  The table below maps each GT category
+# to the set of plan categories semantically compatible with it.  Categories
+# not listed are treated as compatible only with an exact string match.
+SEMANTIC_COMPATIBILITY: dict[str, set[str]] = {
+    "kitchen cabinet": {
+        "cabinet", "kitchen cabinet", "kitchen cabinets", "wall cabinet",
+        "wall cabinets", "kitchen island", "island", "range", "kitchen range",
+        "range hood", "microwave", "oven", "oven and microwave",
+        "oven and microwave stack", "built-in oven and microwave",
+        "kitchen sink", "sink", "stovetop", "cooktop",
+        "cooktop and range hood", "countertop", "kitchen counter",
+        "sink counter",
+    },
+    "kitchen counter": {
+        "kitchen counter", "countertop", "sink counter", "kitchen sink",
+        "sink", "stovetop", "cooktop", "cooktop and range hood",
+        "kitchen island", "range", "kitchen range",
+    },
+    "refrigerator": {"refrigerator"},
+    "dishwasher": {"dishwasher"},
+    "oven": {
+        "oven", "range", "kitchen range", "oven and microwave",
+        "oven and microwave stack", "built-in oven and microwave",
+        "cooktop", "stovetop", "cooktop and range hood",
+    },
+    "coffee machine": {"coffee machine"},
+    "small box": {"box", "small box", "p3_free_box"},
+    "small cylinder": {"cylinder", "small cylinder", "p3_free_cylinder"},
+}
+
+
+def _category_compatible(pred_entry: Mapping[str, Any] | None, pred_id: str,
+                         gt_row: Mapping[str, Any]) -> bool:
+    """E.3.3 semantic compatibility between a prediction and a GT object."""
+    pcat = str((pred_entry or {}).get("category") or "").strip().lower()
+    gcat = str(gt_row.get("category") or "").strip().lower()
+    if not pcat or not gcat:
+        return True
+    if pcat == gcat:
+        return True
+    if gcat in SEMANTIC_COMPATIBILITY:
+        return pcat in SEMANTIC_COMPATIBILITY[gcat]
+    return False
+
+
+def _box_iou(box_a: Mapping[str, Any], gt_row: Mapping[str, Any]) -> float:
+    a_lo = np.asarray(box_a.get("min", box_a.get("bbox_min")), dtype=float)
+    a_hi = np.asarray(box_a.get("max", box_a.get("bbox_max")), dtype=float)
+    g_lo = np.asarray(gt_row.get("bbox_min", gt_row.get("min")), dtype=float)
+    g_hi = np.asarray(gt_row.get("bbox_max", gt_row.get("max")), dtype=float)
+    lo = np.maximum(a_lo, g_lo)
+    hi = np.minimum(a_hi, g_hi)
+    inter = float(np.prod(np.maximum(hi - lo, 0.0)))
+    va = float(np.prod(np.maximum(a_hi - a_lo, 1e-9)))
+    vb = float(np.prod(np.maximum(g_hi - g_lo, 1e-9)))
+    return float(inter / (va + vb - inter + 1e-12))
+
+
 def assign_predictions_to_gt(
     gt_objects: Sequence[Mapping[str, Any]],
     predicted: Mapping[str, Mapping[str, Any]],
     plan_objects: Mapping[str, Mapping[str, Any]] | None = None,
+    *,
+    version: str = "semantic_v2",
 ) -> dict[str, Any]:
-    """E.3.3 semantic-compatible proximity assignment + per-GT merging."""
+    """E.3.3 semantic-compatible proximity assignment + per-GT merging.
+
+    ``version="semantic_v2"`` (Phase 10 primary instrument): category
+    compatibility table + containment tie-break by box IoU then stable GT
+    order.  ``version="v1_legacy"`` reproduces the Phase 8/9 instrument
+    (free-flag only, distance-only, row-order tie) for dual-column disclosure.
+    """
+    if version not in ("semantic_v2", "v1_legacy"):
+        raise ValueError(f"unknown assignment version: {version!r}")
     gt_rows = [dict(item) for item in gt_objects]
     plan_objects = dict(plan_objects or {})
     assignments: dict[str, list[str]] = {str(row["id"]): [] for row in gt_rows}
@@ -178,13 +250,20 @@ def assign_predictions_to_gt(
         pred_free = _is_free_entry(pred_entry, pred_id)
         center = np.asarray(pred_box["center"], dtype=float)
         best = None
-        for row in gt_rows:
+        for index, row in enumerate(gt_rows):
             gt_free = bool(row.get("free"))
             if pred_free != gt_free:
                 continue
+            if version == "semantic_v2" and not _category_compatible(
+                    pred_entry, pred_id, row):
+                continue
             distance = _box_distance(center, row)
-            if best is None or distance < best[0]:
-                best = (distance, str(row["id"]))
+            if version == "semantic_v2":
+                key = (distance, -_box_iou(pred_box, row), index)
+            else:
+                key = (distance, index)
+            if best is None or key < best[0]:
+                best = (key, str(row["id"]))
         if best is None:
             unassigned.append(pred_id)
             continue
@@ -208,19 +287,45 @@ def assign_predictions_to_gt(
     return {"merged": merged, "assignments": assignments,
             "unassigned": unassigned,
             "unmatched_gt": [str(row["id"]) for row in gt_rows
-                             if not assignments.get(str(row["id"]))]}
+                             if not assignments.get(str(row["id"]))],
+            "version": version}
 
 
 # --------------------------------------------------------------------------
 # evaluation
 # --------------------------------------------------------------------------
 
+def _scene_alignment(est_cameras: Path, gt_cameras: Path, p2_dir: Path,
+                     gt_dir: Path, method: str) -> dict[str, Any]:
+    """Evaluation-side runtime->GT frame alignment (Phase 10 instruments)."""
+    if method == "umeyama":
+        return scene_similarity_alignment(est_cameras, gt_cameras)
+    if method in ("plane_anchored", "plane_anchored_or_umeyama"):
+        from p2s.metrics.alignment import align_plane_anchored, gt_floor_plane_z
+
+        est = _read_json(est_cameras)
+        gt = _read_json(gt_cameras)
+        depth_dir = p2_dir / "runtime_input" / "depth"
+        depths = {}
+        if depth_dir.is_dir():
+            import numpy as np
+
+            for path in sorted(depth_dir.glob("*.npy")):
+                depths[path.stem] = np.load(path)
+        gt_xml = gt_dir / "scene.xml"
+        floor_z = gt_floor_plane_z(str(gt_xml)) if gt_xml.exists() else 0.0
+        return align_plane_anchored(est, gt, depths, gt_floor_z=floor_z)
+    raise ValueError(f"unknown alignment method: {method!r}")
+
+
 def evaluate_run(run_dir: str | Path, *, scene_id: str,
                  scene_dir: str | Path, p2_dir: str | Path,
                  gt_dir: str | Path, arm: str = "full",
                  state_mode: str = "rest",
                  mllm: bool = False, mllm_repeats: int = 1,
-                 out: str | Path | None = None) -> dict[str, Any]:
+                 out: str | Path | None = None,
+                 alignment_method: str = "plane_anchored",
+                 assignment_version: str = "semantic_v2") -> dict[str, Any]:
     from p2s.metrics.closure import scene_closure_from_run
     from p2s.metrics.placement import evaluate_placement
     from p2s.metrics.ppen_paper import evaluate_scene, evaluate_scene_v1
@@ -250,8 +355,11 @@ def evaluate_run(run_dir: str | Path, *, scene_id: str,
     if not est_cameras.exists():
         est_cameras = p2_dir / "estimated_cameras.json"
     gt_cameras = gt_dir / "cameras.json"
-    alignment = scene_similarity_alignment(est_cameras, gt_cameras)
+    alignment = _scene_alignment(est_cameras, gt_cameras, p2_dir, gt_dir,
+                                 alignment_method)
     result["gt_alignment"] = alignment
+    result["alignment_method"] = alignment.get("method", alignment_method)
+    result["assignment_version"] = assignment_version
 
     # --- placement -------------------------------------------------------
     gt_objects = (_read_json(gt_dir / "gt_objects.json").get("objects")
@@ -264,7 +372,8 @@ def evaluate_run(run_dir: str | Path, *, scene_id: str,
                          for oid, box in raw_boxes.items()}
         except Exception as exc:
             result["errors"].append(f"predicted boxes: {type(exc).__name__}: {exc}")
-    assignment = assign_predictions_to_gt(gt_objects, predicted, plan_map)
+    assignment = assign_predictions_to_gt(gt_objects, predicted, plan_map,
+                                          version=assignment_version)
     result["predicted_objects_in_gt_frame"] = predicted
     result["assignment"] = {
         "assignments": assignment["assignments"],
@@ -405,7 +514,9 @@ def evaluate_run(run_dir: str | Path, *, scene_id: str,
 def evaluate_arms(full_run_dir: str | Path, *, scene_id: str,
                   scene_dir: str | Path, p2_dir: str | Path,
                   gt_dir: str | Path, state_mode: str = "rest",
-                  mllm: bool = False, mllm_repeats: int = 1) -> dict[str, Any]:
+                  mllm: bool = False, mllm_repeats: int = 1,
+                  alignment_method: str = "plane_anchored",
+                  assignment_version: str = "semantic_v2") -> dict[str, Any]:
     full_run_dir = Path(full_run_dir)
     summary: dict[str, Any] = {"scene_id": scene_id, "arms": {}}
     for arm in ARMS:
@@ -416,7 +527,9 @@ def evaluate_arms(full_run_dir: str | Path, *, scene_id: str,
         metrics = evaluate_run(run_dir, scene_id=scene_id, scene_dir=scene_dir,
                                p2_dir=p2_dir, gt_dir=gt_dir, arm=arm,
                                state_mode=state_mode, mllm=mllm,
-                               mllm_repeats=mllm_repeats)
+                               mllm_repeats=mllm_repeats,
+                               alignment_method=alignment_method,
+                               assignment_version=assignment_version)
         summary["arms"][arm] = {
             "metrics_path": metrics.get("metrics_path"),
             "placement": metrics.get("placement"),
@@ -452,6 +565,10 @@ def main(argv: list[str] | None = None) -> int:
     one.add_argument("--state-mode", default="rest", choices=["rest", "all"])
     one.add_argument("--mllm", action="store_true")
     one.add_argument("--mllm-repeats", type=int, default=1)
+    one.add_argument("--alignment-method", default="plane_anchored",
+                     choices=["umeyama", "plane_anchored"])
+    one.add_argument("--assignment-version", default="semantic_v2",
+                     choices=["semantic_v2", "v1_legacy"])
     one.add_argument("--out", default=None)
     arms = sub.add_parser("arms", help="evaluate full + derived arms of one scene")
     arms.add_argument("--full-run-dir", required=True)
@@ -462,6 +579,10 @@ def main(argv: list[str] | None = None) -> int:
     arms.add_argument("--state-mode", default="rest", choices=["rest", "all"])
     arms.add_argument("--mllm", action="store_true")
     arms.add_argument("--mllm-repeats", type=int, default=1)
+    arms.add_argument("--alignment-method", default="plane_anchored",
+                      choices=["umeyama", "plane_anchored"])
+    arms.add_argument("--assignment-version", default="semantic_v2",
+                      choices=["semantic_v2", "v1_legacy"])
     args = parser.parse_args(argv)
     scene_id = args.scene_id
     scene_dir = Path(args.scene_dir or (DEFAULT_SCENE_ROOT / scene_id))
@@ -471,7 +592,9 @@ def main(argv: list[str] | None = None) -> int:
         result = evaluate_run(
             args.run_dir, scene_id=scene_id, scene_dir=scene_dir, p2_dir=p2_dir,
             gt_dir=gt_dir, arm=args.arm, state_mode=args.state_mode,
-            mllm=args.mllm, mllm_repeats=args.mllm_repeats, out=args.out)
+            mllm=args.mllm, mllm_repeats=args.mllm_repeats, out=args.out,
+            alignment_method=args.alignment_method,
+            assignment_version=args.assignment_version)
         print(json.dumps({
             "metrics_path": result.get("metrics_path"),
             "placement": result.get("placement"),
@@ -487,7 +610,9 @@ def main(argv: list[str] | None = None) -> int:
     summary = evaluate_arms(
         args.full_run_dir, scene_id=scene_id, scene_dir=scene_dir,
         p2_dir=p2_dir, gt_dir=gt_dir, state_mode=args.state_mode,
-        mllm=args.mllm, mllm_repeats=args.mllm_repeats)
+        mllm=args.mllm, mllm_repeats=args.mllm_repeats,
+        alignment_method=args.alignment_method,
+        assignment_version=args.assignment_version)
     print(json.dumps(summary, indent=2, ensure_ascii=False, default=float))
     return 0
 

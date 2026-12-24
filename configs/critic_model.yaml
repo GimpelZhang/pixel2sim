@@ -1,0 +1,66 @@
+# Phase 10 P4: model visual critic pilot configuration (plan v2 §6, F4).
+# FROZEN specification; pilot scene layout08, <=5 model calls.
+version: phase10_critic_model_v1
+model: gpt-6-luna
+agent_config: configs/agents.yaml
+role: critic
+pilot:
+  scene: robocasa_layout08_style01
+  calls_max: 5
+  max_corrections: 4
+  max_delta_m: 0.50
+  temperature: 0.0
+  max_tokens: 3000
+endpoint:
+  base_url_env: ANTHROPIC_BASE_URL
+  auth_token_env: ANTHROPIC_AUTH_TOKEN
+  api_version: "2023-06-01"
+  network: host  # P2S_RUN_NETWORK=host for the pilot run
+input_evidence_whitelist:
+  allowed:
+    - runtime_rgb_views
+    - runtime_cameras_table (not passed to model)
+    - plan_object_ids_and_categories
+    - measured_box_centers_sizes (runtime frame)
+    - delivered_geometry_centers (runtime frame)
+  forbidden:
+    - gt_objects
+    - gt_cameras
+    - gt_scene_xml
+    - gt_fixture_boxes
+    - evaluation_metrics
+    - gt_assignments
+  gt_path_marker: "scenes_p8/_gt"
+  gt_free_assertion_required: true
+prompt:
+  version: phase10_critic_pilot_prompt_v1
+  file: configs/critic_prompt.txt
+  sha256: e5bfb95641cccad88e2e5379028254b8b83e76be91236631cb131cdf3f9a308d
+output_schema:
+  type: object
+  required: [corrections]
+  corrections:
+    type: array
+    max_items: 4
+    item:
+      object_id: string
+      delta_xyz_m: [number, number, number]
+      confidence: number
+      evidence: string
+counting:
+  unit: model_api_calls_from_tool_receipts
+  receipts_file: traces/tool_receipts.jsonl
+  dedup_key: [object_id, round, role, call_seq]
+  role: critic
+trace_format:
+  jsonl_fields: [object_id, round, role, call_seq, model, elapsed_ms, ok, error, prompt_sha256, payload_sha256]
+comparison:
+  deterministic_critic:
+    calls: 0
+    method: "assembly-residual top-k: delivered centre -> measured box centre (clamped 0.5 m)"
+  same_scene: true
+  same_max_corrections: 4
+conditional_expansion:
+  obj_delta_threshold: 0.02
+  requires_cp1: true
+  scenes: 9

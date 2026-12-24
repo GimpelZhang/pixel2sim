@@ -408,3 +408,120 @@ def remeasure_object_dir(object_dir: str | Path, *,
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False,
                                       default=str) + "\n", encoding="utf-8")
     return report
+
+
+def complete_collapsed_axes(facts: Mapping[str, Any], category: str | None, *,
+                            priors: Mapping[str, Any] | None = None
+                            ) -> dict[str, Any]:
+    """Phase 10 P3: complete below-minimum axes from the category prior.
+
+    A recheck box whose measured extent on an axis collapsed below the
+    category prior minimum (e.g. depth-region masks projecting onto a
+    countertop) is completed to the prior minimum on that axis while keeping
+    the measured box centre (z bottom preserved for the vertical axis).  The
+    output is marked ``confidence.kind = medium`` (not high) with full
+    provenance; axes above the prior maximum are left as clipped.
+    """
+    from p2s.measurement.fixture_priors import category_prior, load_fixture_priors
+
+    priors = priors if priors is not None else load_fixture_priors()
+    prior = category_prior(category, priors)
+    if not prior.get("matched"):
+        raise ValueError(f"no fixture prior for category {category!r}")
+    out = json.loads(json.dumps(facts))
+    conf = out.setdefault("confidence", {})
+    bbox = out.get("bbox") or {}
+    if not bbox.get("size") or not bbox.get("center"):
+        raise ValueError("facts box missing size/center")
+    values = [float(v) for v in bbox["size"]]
+    center = [float(v) for v in bbox["center"]]
+    original = list(values)
+    completed: list[dict[str, Any]] = []
+    axes = prior.get("axes_m")
+    if axes and len(axes) == 3:
+        for axis in range(3):
+            low = float(axes[axis][0])
+            if values[axis] < low:
+                completed.append({"axis": axis, "from": values[axis],
+                                  "to": low,
+                                  "source": "axes_m_min"})
+                values[axis] = low
+    height_interval = prior.get("height_m")
+    if height_interval and values[2] < float(height_interval[0]):
+        low = float(height_interval[0])
+        completed.append({"axis": 2, "from": values[2], "to": low,
+                          "source": "height_m_min"})
+        values[2] = low
+    extent_interval = prior.get("extent_m")
+    if extent_interval and max(values) < float(extent_interval[0]):
+        low = float(extent_interval[0])
+        longest = max(range(3), key=lambda i: values[i])
+        completed.append({"axis": longest, "from": values[longest],
+                          "to": low, "source": "extent_m_min"})
+        values[longest] = low
+    if not completed:
+        # No axis needs raising; the prior may already have been applied by the
+        # Phase 9 constrain step (box now satisfies all intervals) while the
+        # confidence flag stayed untrusted.  Re-validate before promoting.
+        from p2s.measurement.fixture_priors import constrain_box
+
+        validation = constrain_box(category, bbox, priors=priors)
+        if validation.get("untrusted"):
+            return out
+        resolved = []
+        for reason in conf.get("reasons") or []:
+            text = str(reason)
+            if "below minimum" in text:
+                resolved.append(text)
+        if not resolved and not conf.get("untrusted"):
+            return out
+        conf.update({
+            "kind": "medium",
+            "untrusted": False,
+            "prior_matched": True,
+            "prior_resolved_reasons": resolved,
+            "method": "prior_validated_evidence_recheck",
+            "rechecked": True,
+            "phase10_p3": "prior_validation",
+        })
+        out.setdefault("remeasure", {})["prior_validation"] = {
+            "resolved_reasons": resolved,
+            "validated_bbox": validation["bbox"],
+            "prior": validation.get("prior"),
+        }
+        out.setdefault("notes", []).append(
+            "Phase 10 P3 prior validation: box satisfies category intervals")
+        return out
+    bottom = center[2] - 0.5 * original[2]
+    below_floor = bottom < -0.05
+    new_center = [center[0], center[1], bottom + 0.5 * values[2]]
+    new_bbox = {
+        "min": [new_center[i] - 0.5 * values[i] for i in range(3)],
+        "max": [new_center[i] + 0.5 * values[i] for i in range(3)],
+        "size": values,
+        "center": new_center,
+    }
+    out["bbox"] = new_bbox
+    prior_completion = {
+        "completed_axes": completed,
+        "original_size": original,
+        "new_size": values,
+        "centre_before": center,
+        "centre_after": new_center,
+        "bottom_preserved": True,
+    }
+    out.setdefault("remeasure", {})["prior_completion"] = prior_completion
+    out.setdefault("notes", []).append(
+        "Phase 10 P3 prior completion: " + ", ".join(
+            f"axis{a['axis']} {a['from']:.3f}->{a['to']:.3f}" for a in completed))
+    conf.update({
+        "kind": "untrusted" if below_floor else "medium",
+        "untrusted": bool(below_floor),
+        "prior_matched": True,
+        "prior_completed_axes": completed,
+        "prior_completion": prior_completion,
+        "method": "prior_completed_evidence_recheck",
+        "rechecked": True,
+        "phase10_p3": "prior_completion",
+    })
+    return out
