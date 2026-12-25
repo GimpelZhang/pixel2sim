@@ -142,7 +142,9 @@ F1:
     entity_reconstruction_online:
       hard: true
       acceptance: [unit_test_passed, migration_matrix_recorded, per_scene_log_recorded,
-                   attribution_table_recorded]
+                   attribution_table_recorded, split_materialized]
+      split_materialized_required: true
+      cp1_ruling: "CP1 design ruling: split must be materially delivered (not proposal-only) to count as online"
   bridge_table_required: true
 
 F2:

@@ -85,6 +85,7 @@ def _full_summary():
             "migration_matrix_recorded": True,
             "entity_per_scene_log_recorded": True,
             "entity_attribution_table_recorded": True,
+            "entity_split_materialized": True,
             "bridge_table_recorded": True,
             "dual_column_recorded": True,
         },
@@ -180,6 +181,16 @@ def test_full_summary_passes_all_gates():
     gate = build_gate(_full_summary(), _cfg())
     for key in ("F1", "F2", "F3", "F4", "F5"):
         assert gate[key]["passed"] is True, gate[key]["reasons"]
+
+
+def test_f1_split_materialised_required_cp1_ruling():
+    from tools.phase13.final_gate import build_gate
+
+    s = _full_summary()
+    s["F1"]["entity_split_materialized"] = False
+    out = build_gate(s, _cfg())["F1"]
+    assert out["passed"] is False
+    assert any("split" in r for r in out["reasons"])
 
 
 def test_f1_decision_uses_full_column_and_same_set_no_regression():

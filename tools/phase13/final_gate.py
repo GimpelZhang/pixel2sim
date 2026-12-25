@@ -111,7 +111,8 @@ def evaluate_f1(m: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
                 ("entity_unit_test_passed", "entity reconstruction unit test not passed"),
                 ("migration_matrix_recorded", "entity migration matrix not recorded"),
                 ("entity_per_scene_log_recorded", "entity per-scene log not recorded"),
-                ("entity_attribution_table_recorded", "entity attribution table not recorded")):
+                ("entity_attribution_table_recorded", "entity attribution table not recorded"),
+                ("entity_split_materialized", "entity split not materialised (CP1 ruling: proposal-only does not count as online)")):
             if m.get(key) is not True:
                 reasons.append(label)
     if m.get("bridge_table_recorded") is not True:

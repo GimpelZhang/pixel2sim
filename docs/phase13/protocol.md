@@ -90,8 +90,12 @@
 - **CP0（2026-12-25 用户决定）**：① 公开纹理数据集获取许可（DTD/PolyHaven/ambientCG
   一类，落 `/mnt/E/pixel2sim/datasets/textures/`，来源清单+哈希）；② 预算（§9.1：典型
   832 / 最坏 ≤1,700，receipts 口径）；③ 感知双臂批准（F4 条件项）。
-- **CP1（P1+P2 后）**：桥表 go/no-go、实体/材质结果确认（归 `p2s_design`）。
-- **CP2（P3 前）**：真实域参数确认（归 `p2s_design`）。
+- **CP1（P1+P2 后）**：桥表 go/no-go、实体/材质结果确认（归 `p2s_design`，已确认：
+  P1 护栏回退合规、F1⑥ split 未物化从严未达、同集-全量剪刀差入归因；P2 停止调优、
+  combo 交付态、F2 硬未达如实、留出未过不降阈值）。
+- **CP2（P3 前）**：真实域参数确认（归 `p2s_design`，已确认：v8 冻结缓存复用 + OBB
+  门控 + trust-interval 碰撞求解 + balanced lighting + 冷启动 10 calls；C5 3/5 干净
+  通过、F3③ 未达如实）。
 
 ## 4. 冻结文件清单（9 文件级，`docs/phase13/p0_freeze.json`）
 
