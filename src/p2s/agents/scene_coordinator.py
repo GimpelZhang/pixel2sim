@@ -48,6 +48,14 @@ of the FIRST image where THIS instance is most visible (tl=top-left, tr=top-righ
 bl=bottom-left, br=bottom-right); use different quadrants for different objects
 where possible. ids are lowercase letters, digits and underscores; do not include
 walls, floors or fixed architecture.
+
+Phase 14 completeness checklist (generic public fixture classes — scan every
+image and include an entry when the evidence shows one): base cabinets /
+cabinet runs, wall cabinets, kitchen island, countertop, refrigerator, oven /
+range, microwave, cooktop / stovetop, range hood, dishwasher, sink, coffee
+machine, toaster or other countertop appliance, plus the 2 small counter
+objects. Do not omit an appliance merely because it is small or partly
+occluded; every distinct visible fixture or appliance is a separate entry.
 """
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")

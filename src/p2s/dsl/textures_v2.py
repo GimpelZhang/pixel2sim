@@ -137,7 +137,8 @@ def apply_textures_v2(scene_xml: str | Path,
     arm); otherwise the fitted colour is kept and the prior supplies the
     contrast / high-frequency grid parameters.
     """
-    from p2s.appearance.texture_prior import prior_for_category
+    from p2s.appearance.texture_prior import (prior_for_category,
+                                              select_prototype)
 
     scene_xml = Path(scene_xml)
     params_path = (Path(appearance_params_path)
@@ -194,6 +195,13 @@ def apply_textures_v2(scene_xml: str | Path,
             color_rgb = [float(v) for v in
                          (prior_entry.get("fit_params") or {}).get("mean_rgb")
                          or color_rgb]
+        if prior_entry is not None and prior_entry.get("prototypes"):
+            # Phase 14 v2 exemplar-subclass prior: select the prototype by the
+            # whitelisted fitted colour parameter (nearest mean_rgb).
+            picked = select_prototype(prior_entry["prototypes"], color_rgb)
+            if picked is not None:
+                picked["_category"] = prior_cat
+                prior_entry = picked
         spec = v2_texture_spec(geom_name, color_rgb, category, prior_entry,
                                kind=kind, strength=strength,
                                highfreq=highfreq)
