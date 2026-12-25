@@ -235,6 +235,7 @@ def _hypothesis(category: str | None, bbox: Mapping[str, Any],
         "score": float(score),
         "n_views": int(cluster.get("n_views", 0)),
         "views": list(cluster.get("view_names") or []),
+        "cluster_views": list(cluster.get("view_names") or []),
         "weight_sum": float(cluster.get("weight_sum", 0.0)),
         "center_dispersion_m": float(cluster.get("center_dispersion_m", 0.0)),
         "size_dispersion_m": float(cluster.get("size_dispersion_m", 0.0)),
@@ -311,6 +312,21 @@ def refit_object_precise(object_dir: str | Path, *,
     best = hypotheses[0]
     selected_mode = best["box_mode"]
     chosen = best
+    # Phase 12 P2: oriented bounding box (OBB) fit on the winning cluster's
+    # points (rotating calipers + category prior); exposed alongside the AABB
+    # hypothesis for downstream placement/evaluation.
+    obb = None
+    try:
+        from p2s.measurement.obb_fit import fit_obb as _fit_obb
+
+        _wanted = set(chosen.get("cluster_views") or chosen.get("views") or [])
+        _chunks = [it["points"] for it in items
+                   if it.get("view") in _wanted and len(it["points"])]
+        if _chunks:
+            obb = _fit_obb(np.concatenate(_chunks, axis=0),
+                           category=category, priors=priors, constrain=True)
+    except Exception:
+        obb = None
     # Multi-hypothesis retention for flat / occluded (sparse-view) objects:
     # keep the best hypothesis per box mode (and top-2 distinct centres) in
     # the report; the winning hypothesis is the highest score among all.
@@ -342,5 +358,6 @@ def refit_object_precise(object_dir: str | Path, *,
         "center_dispersion_m": chosen["center_dispersion_m"],
         "size_dispersion_m": chosen["size_dispersion_m"],
         "hypotheses": retained,
+        "obb": obb,
         "model_calls": 0,
     }

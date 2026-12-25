@@ -122,6 +122,9 @@ def test_clean_render_audit_flags_backdrop_and_baked_texture(tmp_path):
 
 
 def test_clean_render_audit_allows_declared_procedural_texture(tmp_path):
+    # Phase 12 P3 upgrade: a file-based texture asset is no longer clean even
+    # when declared procedural (texture-source assertion no_image_file_assets);
+    # the old Phase 9 allowance is superseded by the three texture assertions.
     from tools.phase9.clean_render_audit import audit_run
 
     run = tmp_path / "procedural"
@@ -131,7 +134,9 @@ def test_clean_render_audit_allows_declared_procedural_texture(tmp_path):
         '</asset><worldbody/></mujoco>', encoding="utf-8")
     (run / "appearance_params.json").write_text(json.dumps(
         {"procedural_textures": ["palette.png"]}), encoding="utf-8")
-    assert audit_run(run)["passed"] is True
+    audit = audit_run(run)
+    assert audit["texture_clean"] is False
+    assert audit["texture_source_assertions"]["no_image_file_assets"] is False
 
 
 def test_f7_self_judge_gpt6luna_does_not_pass_official_gate():
