@@ -533,6 +533,16 @@ def main(argv: list[str] | None = None) -> int:
             "closed_coverage_without_parts_percent": delivered_row[
                 "coverage_without_parts_percent"],
             "entity_unit_test_passed": _unit_tests_pass(),
+            "entity_split_materialized": False,
+            "entity_reconstruction_online": False,
+            "f1_6_verdict": "unmet",
+            "f1_6_reason": (
+                "CP1 design ruling: split must be materialised to count as "
+                "online; 5 split proposals are withheld (geometry split "
+                "requires mesh re-authoring out of P1 budget). Merge / "
+                "semantic assignment / entity-group coverage accounting are "
+                "online with unit test, migration matrix, logs and "
+                "attribution table."),
             "migration_matrix_recorded": True,
             "migration_matrix": migration,
             "entity_per_scene_log_recorded": True,
