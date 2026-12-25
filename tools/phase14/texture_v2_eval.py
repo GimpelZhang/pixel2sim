@@ -309,7 +309,17 @@ def main(argv: list[str] | None = None) -> int:
                 and ev["material_delta_e_synth"] <= 20.0
                 and ev.get("lighting_boundary_all_scenes_passed") is True),
         })
+    def _constraints_satisfied(ev: dict[str, Any]) -> int:
+        return sum([
+            bool(ev.get("scene_dinov3") is not None
+                 and ev["scene_dinov3"] >= 0.65),
+            bool(ev.get("material_delta_e_synth") is not None
+                 and ev["material_delta_e_synth"] <= 20.0),
+            bool(ev.get("lighting_boundary_all_scenes_passed") is True),
+        ])
+
     same_arm_satisfying = []
+    frontier_scores = []
     for arm, ev in arm_eval.items():
         if (ev.get("scene_dinov3") is not None
                 and ev["scene_dinov3"] >= 0.65
@@ -317,13 +327,20 @@ def main(argv: list[str] | None = None) -> int:
                 and ev["material_delta_e_synth"] <= 20.0
                 and ev.get("lighting_boundary_all_scenes_passed") is True):
             same_arm_satisfying.append((float(ev["scene_dinov3"]), arm))
+        frontier_scores.append((
+            _constraints_satisfied(ev),
+            float(ev.get("scene_dinov3") or 0.0),
+            arm,
+        ))
     same_arm_satisfying.sort(reverse=True)
     if same_arm_satisfying:
         delivered_arm = same_arm_satisfying[0][1]
-    elif "combo_calibrated" in arm_eval:
-        delivered_arm = "combo_calibrated"
     else:
-        delivered_arm = "combo"
+        # Deterministic frontier delivery rule (CP1-P2 bounded sweep ruling):
+        # when no arm satisfies all three constraints, deliver the arm with the
+        # most satisfied constraints, tie-broken by highest DINOv3 (then name).
+        frontier_scores.sort(reverse=True)
+        delivered_arm = frontier_scores[0][2] if frontier_scores else "combo"
     delivered = arm_eval.get(delivered_arm) or {}
     baseline = arm_eval.get("baseline") or {}
 
@@ -345,6 +362,10 @@ def main(argv: list[str] | None = None) -> int:
         "highfreq_only": _brief(arm_eval.get("highfreq_only")),
         "combo": _brief(arm_eval.get("combo")),
         "combo_calibrated": _brief(arm_eval.get("combo_calibrated")),
+        "delivered_arm_recorded": delivered_arm,
+        "frontier_selection_rule": (
+            "no all-three intersection: deliver arm with most satisfied "
+            "constraints, tie-broken by highest DINOv3 (deterministic)"),
         "deltas_vs_baseline": {
             arm: {"scene_dinov3": _delta(ev, baseline, "scene_dinov3"),
                   "material_delta_e_synth": _delta(ev, baseline,
