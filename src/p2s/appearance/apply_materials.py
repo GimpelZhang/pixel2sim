@@ -118,7 +118,8 @@ def fit_scene(run_dir: str | Path, cameras_path: str | Path,
               fit_structure: bool = True, fit_objects: bool = True,
               fit_lighting: bool = True, fit_iterations: int = 6,
               lab_iterations: int = 2, lighting_iterations: int = 3,
-              min_pixels_per_view: int = 40) -> dict[str, Any]:
+              min_pixels_per_view: int = 40,
+              lighting_gain_mode: str = "median_ratio") -> dict[str, Any]:
     from PIL import Image
 
     from p2s.scene_loop.render import render_scene
@@ -254,6 +255,8 @@ def fit_scene(run_dir: str | Path, cameras_path: str | Path,
             seg = {name: np.asarray(s[..., 0] if np.ndim(s) == 3 else s)
                    for name, s in (rendered.get("segmentation") or {}).items()}
             ratios = []
+            obs_ls: list[float] = []
+            ren_ls: list[float] = []
             for name in view_names:
                 if name not in rgb or name not in seg or name not in observed:
                     continue
@@ -264,15 +267,30 @@ def fit_scene(run_dir: str | Path, cameras_path: str | Path,
                 ren_l = float(np.median(_luminance(rgb[name][mask])))
                 if ren_l > 1e-6:
                     ratios.append(obs_l / ren_l)
+                    obs_ls.append(obs_l)
+                    ren_ls.append(ren_l)
             if not ratios:
                 history.append({"iteration": 200 + it, "phase": "lighting",
                                 "skipped": "no mask pixels"})
                 break
-            gain = float(np.clip(np.median(ratios), 0.4, 2.0))
+            if lighting_gain_mode == "balanced":
+                # Phase 12 P5 exposure-aware calibration: choose the scalar
+                # gain that minimises the median per-view relative luminance
+                # error (the boundary-eval lighting objective), not the median
+                # obs/ren ratio (which ignores asymmetric relative weights).
+                obs_arr = np.asarray(obs_ls, dtype=float)
+                ren_arr = np.asarray(ren_ls, dtype=float)
+                grid = np.geomspace(0.10, 5.0, 500)
+                rel = np.abs(grid[:, None] * ren_arr[None, :]
+                             - obs_arr[None, :]) / np.maximum(obs_arr[None, :], 1e-6)
+                obj = np.median(rel, axis=1) + 1e-6 * np.mean(rel, axis=1)
+                gain = float(np.clip(grid[int(np.argmin(obj))], 0.10, 5.0))
+            else:
+                gain = float(np.clip(np.median(ratios), 0.4, 2.0))
             lighting = _scale_lighting(lighting, gain)
             _apply_json_params(xml_path, colors, lighting)
             history.append({"iteration": 200 + it, "phase": "lighting",
-                            "gain": gain})
+                            "gain": gain, "mode": lighting_gain_mode})
             if abs(gain - 1.0) < 0.03:
                 break
     params = {
