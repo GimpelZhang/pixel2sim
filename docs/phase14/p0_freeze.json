@@ -1,0 +1,39 @@
+{
+  "stage": "phase14_p0_freeze",
+  "frozen_at": "2026-12-25T22:02:34+08:00",
+  "plan": "phase14_plan_v1",
+  "plan_path": "/home/junchuan/robot/pixel2sim_phase14_plan.md",
+  "plan_sha256": "5ace719afe37c1ca4b84f5faed267178ca23838df099c509f6b776fbc128896e",
+  "plan_mtime_ns": 1798206166040687515,
+  "plan_mtime_iso": "2026-12-25T21:42:46.040688+08:00",
+  "plan_size_bytes": 16581,
+  "worker_started_at": "2026-12-25T21:53:00+08:00",
+  "baseline_source_commit": "3e722ed",
+  "matched_set_file": "/mnt/E/pixel2sim/runs_p14/p0/matched_set_frozen.json",
+  "matched_set_file_sha256": "1db3d2a70c0d74e355d9252657db8a2079a3e9e2c9f702ac45160d1b39df5c41",
+  "gt_composites_file": "/mnt/E/pixel2sim/runs_p14/p0/gt_composites_frozen.json",
+  "gt_composites_file_sha256": "c1fa758805ceebc72d4b41c1580731b0f5380278eca5c221343e9d9069c5a4ee",
+  "files": {
+    "configs/gate_p14.yaml": "8f1c892ac2e5a69635a904edac29ea320c085a4e015032cec273f937bf64126c",
+    "docs/phase14/protocol.md": "16f143fe8c6f83e940dd9c2f55fa71a1d50044a691e574cd97d70c543130270c",
+    "tools/phase14/final_gate.py": "885e91dac08ad633cd76f59bcbe32bea7400ac4b505ec6de0b55d6cc87afec5d",
+    "tools/phase14/collect_gate_inputs.py": "662aba98ae24e192c069422cea910c9f65e94a7d4a24cd62a19aecd460472742",
+    "tools/phase14/verify_freeze.py": "354d51cb4af3b84d311937cb839cf51924f91ee2a448a736b517b2bec3a1299a",
+    "tools/phase9/clean_render_audit.py": "a7d99551a21758c579be926db7cfe7f9d150aa3a93f0aabcf6102873fcd624e4",
+    "tests/unit/metrics/test_phase14_gate.py": "c7cca1299831db6acce60fdfabdab1d3a22faf921f047afa85a6dcb7ed16f8a8",
+    "tools/phase14/p0_freeze.py": "cebc539b09ac441ae93e98357e85397ef4dedf8d03ea26cca3ee05268259c331",
+    "/mnt/E/pixel2sim/runs_p14/p0/instrument_hash.json": "19b369a36f3c5ed92a09a9eb980f247824f374a4e360629a12a030a97a302bca"
+  },
+  "frozen_categories": {
+    "configs/gate_p14.yaml": "gate",
+    "docs/phase14/protocol.md": "protocol",
+    "tools/phase14/final_gate.py": "final_gate",
+    "tools/phase14/collect_gate_inputs.py": "collect_gate_inputs",
+    "tools/phase14/verify_freeze.py": "verify_freeze",
+    "tools/phase9/clean_render_audit.py": "audit",
+    "tests/unit/metrics/test_phase14_gate.py": "unit_test",
+    "tools/phase14/p0_freeze.py": "plan_snapshot",
+    "/mnt/E/pixel2sim/runs_p14/p0/instrument_hash.json": "instrument_hash"
+  },
+  "amendments": {}
+}

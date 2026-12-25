@@ -1,0 +1,316 @@
+# Phase 14 frozen gate configuration (plan v1, P0 2026-12-25).
+# All thresholds / aggregation / denominators / comparison sets / failure
+# rules / budget are frozen here; tools/phase14/final_gate.py reads this file
+# and never changes aggregation mid-phase.  Baseline = Phase 13 terminal
+# values (commit 3e722ed) — the single frozen baseline of this phase.
+version: phase14_gate_v1
+protocol_version: phase14_protocol_v1
+written: "2026-12-25"
+plan_version: phase14_plan_v1
+plan_path: /home/junchuan/robot/pixel2sim_phase14_plan.md
+plan_sha256: 5ace719afe37c1ca4b84f5faed267178ca23838df099c509f6b776fbc128896e
+plan_mtime: "2026-12-25 21:42:46 +0800"
+plan_size_bytes: 16581
+worker_started_at: "2026-12-25T21:53:00+08:00"
+baseline_source_commit: 3e722ed
+baseline_runs_root: /mnt/E/pixel2sim/runs_p13
+runs_root: /mnt/E/pixel2sim/runs_p14
+regression_root: /mnt/E/pixel2sim/regression_p14
+
+instrument:
+  assignment_primary: semantic_v2
+  alignment_primary: umeyama
+  frozen: true
+  implementation_hash_file: /mnt/E/pixel2sim/runs_p14/p0/instrument_hash.json
+  note: >-
+    semantic_v2 assignment + Umeyama alignment remain the frozen instrument
+    (zero switch), exactly as Phase 13.  Any instrument correction would
+    require a full dual-column recomputation under the instrument-correction
+    protocol.
+
+scenes:
+  synthetic:
+    - robocasa_layout02_style01
+    - robocasa_layout03_style01
+    - robocasa_layout04_style03
+    - robocasa_layout05_style05
+    - robocasa_layout06_style01
+    - robocasa_layout07_style07
+    - robocasa_layout08_style01
+    - robocasa_layout09_style09
+    - robocasa_layout10_style01
+  ycb: [000050, 000055, 000049, 000057, 000051]
+
+matched_set:
+  metadata_only: true
+  same_set_frozen_file: /mnt/E/pixel2sim/runs_p14/p0/matched_set_frozen.json
+  file_sha256: 1db3d2a70c0d74e355d9252657db8a2079a3e9e2c9f702ac45160d1b39df5c41
+  source: runs_p13/p0/matched_set_frozen.json (reused verbatim; P12 57 objects / 58 pairs)
+  objects_count: 57
+  pairs_count: 58
+  objects_sha256: b7041019d60161670e98d33c0d9ce0eb88106fad4a8b5dbadbc94fb7827b99ff
+  pairs_sha256: 88494ff4452871a1afc08d47b1e0bb9f9281ea0f6930cdccc280c6f3561886e5
+  gt_objects_full: 90
+  gt_pairs_full: 134
+  decision_column_rule: >-
+    Absolute hard thresholds are decided on the FULL denominator column
+    (Obj/share = 90 GT objects; Pair/adjacency = 134 GT pairs; paper
+    denominator).  The same-set frozen column (P12 57 objects / 58 pairs) is
+    used for before/after comparison and no-regression; both columns are
+    disclosed in the same table.  Entity merge/split matching-set changes all
+    enter the migration matrix.
+
+coverage_denominator:
+  file: /mnt/E/pixel2sim/runs_p14/p0/gt_composites_frozen.json
+  file_sha256: c1fa758805ceebc72d4b41c1580731b0f5380278eca5c221343e9d9069c5a4ee
+  payload_sha256: 95a845dbae27427478fd2c2d140293616e96cc465a3ae9caa8f91aa8e558fa72
+  denominator_m2: 2041.2063780542849
+  formula: >-
+    sum over GT composite elements (GT objects + GT structure) of
+    min(passing closed delivered area matched to the element, GT element area
+    demand) / sum over GT elements of GT element area demand; delivered-area-
+    weighted never gates.  Updated for the post-P13 composite list (frozen
+    from scenes_p8/_gt; identical payload hash to Phase 13, verified at P0).
+
+baseline:
+  # ---- Phase 13 terminal values (single frozen baseline; commit 3e722ed) ----
+  obj_at_25: 0.3333333333333333
+  obj_at_25_same_set: 0.5263157894736842
+  pair_at_10cm: 0.05759123805100816
+  pair_at_10cm_same_set: 0.10344827586206896
+  ocd_cm: 80.25139015196943
+  ocd_cm_same_set: 82.10402107285469
+  measurement_residual_share: 0.8269162500850654
+  adjacency_pair_offset_median_m: 1.2898217212280234
+  adjacency_pair_offset_baseline_m: 1.3714480416264085
+  scene_dinov3_clean: 0.6604547830814143
+  material_delta_e_synth: 30.03463421204355
+  lighting_boundary_all_scenes_passed: false
+  lighting_scenes_passed: 5
+  closed_coverage_fixed_denominator_percent: 47.82526895931419
+  closed_coverage_p12_arm_percent: 47.58085726890216
+  parts_scenes_with_rsi: 9
+  ycb_c5_passed: 3
+  material_delta_e_real: 36.9543980137472
+  plan_stability_pipeline_jaccard: 1.0
+  plan_stability_cold_start_jaccard: 0.469047619047619
+  plan_stability_bare_llm_jaccard_mean: 0.352
+  plan_stability_bare_llm_jaccard_range: [0.25, 0.50]
+  executability_percent: 100.0
+  oracle_perception_obj_upper_bound_gain: 0.0444
+
+aggregation:
+  equal_weight_scenes: 9
+  placement_failed_fill: 0.0
+  ocd_failed_fill: worst_observed
+  visual_policy: valid_scene_equal_weight
+  same_set_and_full_dual_column_required: true
+  call_count:
+    unit: model_api_calls_from_tool_receipts
+    receipts_file: traces/tool_receipts.jsonl
+    counted: [planner, judge, scorer]
+    excluded_not_counted_but_wallclock: [embedding, perception_inference]
+
+F1:
+  task: entity_coverage_attack
+  steps:
+    - gt_unmatched_audit.py (90 GT objects decomposed: unplanned/unmeasured/unassigned/wrong-assignment)
+    - planning completeness from image evidence + category priors (GT-free runtime)
+    - entity_split.py (>=3 of 5 split proposals geometrically materialised into scenes)
+    - entity_merge.py (containment_refine with offline guardrail)
+    - entity_adjacency.py (entity-level adjacency model)
+    - migration matrix + attribution table before/after
+  gates:
+    obj_at_25: {hard_min: 0.42, soft_min: 0.50, baseline: 0.3333333333333333,
+                decision_column: full, same_set_control: 0.5263157894736842,
+                same_set_disclosed: true}
+    closed_coverage_fixed_denominator_percent:
+      hard_min: 60.0
+      baseline: 47.82526895931419
+      p12_arm_baseline: 47.58085726890216
+      both_disclosed: true
+    measurement_residual_share:
+      hard_max: 0.65
+      baseline: 0.8269162500850654
+      formula: "per-object |meas|/(|meas|+|asm|) over matched GT objects, scene mean, 9-scene equal-weight mean"
+    gt_unmatched_decomposition:
+      hard: true
+      required_gt_objects: 90
+      required_causes: [unplanned, unmeasured, unassigned, wrong_assignment]
+      per_object_fields: [scene_id, gt_id, category, status, cause, fix_action]
+      migration_matrix_required: true
+      decision: eval_side_only
+    entity_split_materialized:
+      hard: true
+      min_materialized: 3
+      total_proposals: 5
+      required_evidence: [geometry_split, scene_integration, unit_test, per_scene_log]
+    pair_at_10cm: {hard_min: 0.12, baseline: 0.05759123805100816,
+                   decision_column: full, same_set_disclosed: true}
+    adjacency_pair_offset_median_m:
+      hard_max: 0.08
+      baseline: 1.2898217212280234
+      hard_drop_fraction_min: 0.50
+      decision_column: full
+      same_set_disclosed: true
+    entity_reconstruction_online:
+      hard: true
+      acceptance: [unit_test_passed, migration_matrix_recorded, per_scene_log_recorded,
+                   attribution_table_recorded, split_materialized]
+  bridge_table_required: true
+
+F2:
+  task: photometric_three_constraint_closure
+  steps:
+    - photometric_calib.py (per-scene exposure/ambient fit on the synthetic domain)
+    - texture_prior.py fit-quality correction (holdout residual 0.40-0.69 -> <=0.15)
+    - same-arm three-constraint re-test (DINOv3 / deltaE / lighting on one delivered arm)
+  same_arm_rule:
+    required: true
+    rule: "F2 (1)(2)(3) must be measured on the same delivered arm; cross-arm mixing forbidden"
+  gates:
+    scene_dinov3: {hard_min: 0.65, baseline: 0.6604547830814143}
+    material_delta_e_synth: {hard_max: 20.0, baseline: 30.03463421204355}
+    lighting_boundary_all_scenes_passed: {hard: true, baseline: false,
+                                          baseline_scenes_passed: 5, total_scenes: 9}
+    texture_prior_library:
+      hard: true
+      categories: [wood, stone, fabric]
+      min_categories: 3
+      min_samples_per_category: 20
+      holdout_validation_required: true
+      fit_sample_residual_median_max: 0.15
+      param_schema_required: true
+      param_hash_required: true
+      delivery_arm_usage_proof_required: true
+      fit_quality_correction_required: true
+    clean_render_audit_four_check:
+      hard: true
+      required_pass_scenes: 9
+      checks: [geometry, texture, generation_input_whitelist, param_hash_provenance]
+      generation_input_whitelist: [category, fitted_color_params, seed]
+      forbid_target_observation_images: true
+    rsi_parts_non_regression:
+      hard: true
+      required_pass_scenes: 9
+      coverage_non_regression: true
+      baseline_coverage_percent: 47.82526895931419
+      baseline_parts_scenes_with_rsi: 9
+
+F3:
+  task: real_domain_consolidation_v10
+  steps:
+    - migrate P1 entity improvements into the real-domain run (or disclose no-op)
+    - targeted repair of 000055 / 000057 (measurement recheck + collision solve parameters)
+    - real-domain material delta-E correction (per-scene chroma calibration; target <=28)
+    - OBB gate matrix + planning three columns + cold-start rerun maintained
+  ycb_c5:
+    hard_min: 4
+    total: 5
+    baseline: 3
+    target_scenes: [000055, 000057]
+    attribution_to_frozen_baseline_required: true
+  lighting_boundary:
+    per_scene_all_pass: true
+    rule: "rel <= 0.35 OR hist >= 0.60 per scene"
+  material_delta_e:
+    hard_max: 28.0
+    baseline: 36.9543980137472
+  plan_stability:
+    pipeline_jaccard_hard_min: 0.90
+    duplicate_or_stacking_new_max: 0
+    cold_start_rerun_required: true
+    cache_hit_rate_required: true
+    bare_llm_disclosure:
+      required: true
+      baseline_mean: 0.352
+      baseline_range: [0.25, 0.50]
+      pipeline_column_cannot_replace_bare: true
+  obb_trust_gate:
+    hard: true
+    matrix_preregistered: true
+    positive_negative_unit_tests_required: true
+    min_positive_examples: 2
+    min_negative_examples: 2
+    log_coverage_required: true
+    log_coverage_fraction: 1.0
+  hb_contrast:
+    mode: carried_reference
+    note: "Phase 10 HB v1 carried; historical disclosure only, not a contemporaneous control."
+
+F4:
+  task: method_arm_validation
+  conditional: false
+  cp0_approved: true
+  scenes: synthetic_9
+  same_perception_same_input_same_instrument: true
+  combination_arm:
+    components: [entity_split_materialization, entity_merge_refinement, entity_adjacency_model]
+    comparator: reproduction_arm
+  reproduction_arm_baseline:
+    obj_at_25_full: 0.3333333333333333
+    obj_at_25_same_set: 0.5263157894736842
+    ocd_cm_full: 80.25139015196943
+    measurement_residual_share: 0.8269162500850654
+  oracle_upper_bound_reference:
+    obj_gain: 0.0444
+    note: "diagnostic reference line only; oracle perception never enters criteria"
+  attribution_prereg:
+    required: true
+    criteria_file: docs/phase14/f4_prereg.md
+  gates:
+    net_gain_full_obj_at_25:
+      hard_min: 0.05
+      decision_column: full
+    method_arm_experiment_completed: {hard: true}
+    method_arm_documented: {hard: true}
+    prereg_criteria_applied: {hard: true}
+
+F5:
+  task: final_evaluation_and_closeout_v4
+  closeout_paper_tier_rule: "F1(1) obj_at_25 >= 0.42 AND F2(1) scene_dinov3 >= 0.65"
+  freeze_required:
+    file_level_count: 9
+    categories: [gate, protocol, final_gate, collect_gate_inputs, verify_freeze,
+                 audit, unit_test, plan_snapshot, instrument_hash]
+    manifest: docs/phase14/p0_freeze.json
+  completion_checks:
+    triple_column_final_table_recorded: true
+    three_column_definitions: "P13 -> P14 -> paper anchors; same-set + full dual column"
+    closeout_assessment_v4_recorded: true
+    acceptance_report_recorded: true
+    phase15_handoff_recorded: true
+    final_d1_run1_run2_compare_ok: true
+    clean_render_audit_four_check_passed: true
+    frozen_files_hash_verified: true
+    consistency_checklist_recorded: true
+    user_approval_before_merge: true
+    merged_to_main: true
+
+budget:
+  counting_unit: receipts
+  note: "receipts = planner/judge/scorer receipts; embedding/perception inference not counted (wall-clock disclosed)"
+  table:
+    ycb_v10: {typical: 332, worst_case_max: 700, note: "repair rounds / gate re-placement / cold-start rerun headroom"}
+    planning_completion_p1: {typical: 20, worst_case_max: 60, note: "missing-entity plan completion calls"}
+    texture_sample_expansion: {typical: 0, worst_case_max: 0, note: "CP0 approved <=72 CC0 samples, no model calls; optional within texture discipline v2"}
+    spare: {typical: 200, worst_case_max: 240, note: "one rerun batch"}
+    total: {typical: 552, worst_case_max: 1000}
+  fuse_rule: "repair rounds > 3 per scene OR rerun > 1 batch -> stop and report consumption"
+
+discipline:
+  gate_tightening_only: true
+  no_threshold_change_mid_phase: true
+  no_trust_drop: true
+  no_score_inflation: true
+  three_segment_attribution: true
+  instrument_zero_switch: true
+  texture_discipline_v2:
+    allowed_sources: [procedural_params, public_dataset_fitted_statistical_or_procedural_params]
+    public_images_into_fitter_only: true
+    pixels_never_entered_renderer: true
+    forbid_target_observation_images: true
+  clean_audit_four_check: true
+  gt_free_runtime: true
+  method_arm_discipline: "same perception, same input, same instrument; full-column net gain; oracle upper bound reference only"
+  closeout_tier_discipline: "only F1(1) and DINOv3(F2(1)) hard values decide the paper tier; no second standard"

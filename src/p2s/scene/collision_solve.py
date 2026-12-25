@@ -312,3 +312,428 @@ def solve_scene(run_dir: str | Path, *, apply: bool = True,
     report_path = run_dir / "scene" / "collision_solve_report.json"
     _write(report_path, report)
     return report
+
+
+# --------------------------------------------------------------------------
+# Phase 14 P3: trust-interval linear-programming separation (repair round)
+# --------------------------------------------------------------------------
+
+def _pair_constraint_options(boxes: Mapping[str, Mapping[str, Any]],
+                             a: str, b: str, allow: Mapping[str, list[float]],
+                             *, margin_m: float = MARGIN_M
+                             ) -> list[tuple[int, int, float]]:
+    """Enumerate feasible separation constraints for one overlapping pair.
+
+    Each option is ``(axis, sign, need)`` meaning
+    ``sign * (delta_a[axis] - delta_b[axis]) >= need`` where ``delta_*`` are
+    translations from the current pose.  Options exceeding the sum of both
+    objects' trust allowances along that axis are pruned.
+    """
+    options = []
+    for axis in range(3):
+        need_a_plus = margin_m + (float(boxes[b]["max"][axis])
+                                  - float(boxes[a]["min"][axis]))
+        need_b_plus = margin_m + (float(boxes[a]["max"][axis])
+                                  - float(boxes[b]["min"][axis]))
+        room = float(allow[a][axis]) + float(allow[b][axis])
+        if need_a_plus <= room + 1e-9:
+            options.append((axis, 1, float(need_a_plus)))
+        if need_b_plus <= room + 1e-9:
+            options.append((axis, -1, float(need_b_plus)))
+    return options
+
+
+def solve_translations_lp(run_dir: str | Path, *, margin_m: float = MARGIN_M
+                          ) -> dict[str, Any]:
+    """Find a minimum-L1 translation set separating all penetrating pairs.
+
+    Uses the frozen trust interval relative to ``pose0`` (the pose at the
+    start of the call) as box bounds for a linear program over translations.
+    For each overlapping pair one of the feasible axis/sign separation
+    constraints is chosen (enumeration; pruned by the trust bounds) and
+    ``scipy.optimize.linprog`` solves the resulting feasibility/minimum-L1
+    problem.  Deterministic; GT-free; zero model calls.
+    """
+    import itertools
+
+    from scipy.optimize import linprog
+
+    from p2s.scene.penetration_repair import load_config, trust_allowance
+
+    run_dir = Path(run_dir)
+    objects = _load_objects(run_dir)
+    if not objects:
+        return {"feasible": False, "reason": "no objects", "deltas": {}}
+    boxes = _boxes(objects)
+    score, pairs = penetration_score(boxes, margin_m=margin_m)
+    if not pairs:
+        return {"feasible": True, "already_separated": True, "deltas": {},
+                "before": {"score": score, "n_pairs": 0, "pairs": []}}
+    params = load_config()
+    trust = params["trust_interval"]
+    ids = sorted(objects)
+    allow = {}
+    for oid in ids:
+        obj = objects[oid]
+        allow[oid] = []
+        for axis in range(3):
+            half = float(boxes[oid]["size"][axis]) / 2.0
+            coord = float(obj["pose"]["xyz"][axis])
+            allowance = float(trust_allowance(
+                float(obj["pose0"]["xyz"][axis]) if not False else coord,
+                half, trust))
+            # allowance is relative to the current-call starting pose0
+            allow[oid].append(allowance)
+    # The LP solves translations from the CURRENT pose; the trust allowance is
+    # computed relative to the starting pose0 of the call.
+    for oid in ids:
+        obj = objects[oid]
+        allow[oid] = [
+            float(trust_allowance(float(obj["pose0"]["xyz"][ax]),
+                                  float(boxes[oid]["size"][ax]) / 2.0, trust))
+            for ax in range(3)]
+    option_lists = []
+    detail = []
+    for pair in pairs:
+        opts = _pair_constraint_options(boxes, pair["a"], pair["b"], allow,
+                                        margin_m=margin_m)
+        detail.append({"a": pair["a"], "b": pair["b"],
+                       "depth_m": pair["depth_m"],
+                       "n_options": len(opts)})
+        option_lists.append(opts)
+    if any(not opts for opts in option_lists):
+        return {"feasible": False, "reason": "no feasible single-pair option",
+                "deltas": {}, "pair_options": detail,
+                "before": {"score": score, "n_pairs": len(pairs),
+                           "pairs": pairs}}
+    total_combos = 1
+    for opts in option_lists:
+        total_combos *= len(opts)
+    index = {oid: i for i, oid in enumerate(ids)}
+    n_objects = len(ids)
+    nvar = n_objects * 6  # (p,n) per axis per object: delta = p - n
+    bounds = []
+    for oid in ids:
+        for axis in range(3):
+            bounds.append((0.0, float(allow[oid][axis])))
+            bounds.append((0.0, float(allow[oid][axis])))
+    objective = np.ones(nvar)
+    best = None
+    best_combo = None
+    combos = itertools.product(*option_lists)
+    if total_combos > 20000:
+        return {"feasible": False, "reason": "constraint enumeration too large",
+                "deltas": {}, "pair_options": detail,
+                "n_combos": int(total_combos)}
+    for combo in combos:
+        rows = []
+        rhs = []
+        for (axis, sign, need), pair in zip(combo, pairs):
+            row = np.zeros(nvar)
+
+            def add(oid: str, coef: float) -> None:
+                base = index[oid] * 6 + axis * 2
+                row[base] += coef
+                row[base + 1] -= coef
+
+            if sign > 0:
+                add(pair["a"], 1.0)
+                add(pair["b"], -1.0)
+            else:
+                add(pair["b"], 1.0)
+                add(pair["a"], -1.0)
+            # need: row @ x >= need  ->  -row @ x <= -need
+            rows.append(-row)
+            rhs.append(-need)
+        res = linprog(objective, A_ub=np.asarray(rows), b_ub=np.asarray(rhs),
+                      bounds=bounds, method="highs")
+        if res.success:
+            val = float(res.fun)
+            if best is None or val < best - 1e-12:
+                best = val
+                best_combo = combo
+                deltas = {}
+                for oid in ids:
+                    deltas[oid] = [
+                        float(res.x[index[oid] * 6 + ax * 2]
+                              - res.x[index[oid] * 6 + ax * 2 + 1])
+                        for ax in range(3)]
+                best_deltas = deltas
+    if best is None:
+        return {"feasible": False, "reason": "LP infeasible under trust bounds",
+                "deltas": {}, "pair_options": detail,
+                "before": {"score": score, "n_pairs": len(pairs),
+                           "pairs": pairs}}
+    return {
+        "feasible": True,
+        "l1_displacement_m": float(best),
+        "deltas": best_deltas,
+        "constraints": [
+            {"a": pair["a"], "b": pair["b"], "axis": int(orig[0]),
+             "sign": int(orig[1]), "need_m": float(orig[2])}
+            for orig, pair in zip(best_combo, pairs)],
+        "pair_options": detail,
+        "trust_allowances": allow,
+        "before": {"score": score, "n_pairs": len(pairs), "pairs": pairs},
+    }
+
+
+def solve_scene_lp(run_dir: str | Path, *, apply: bool = True,
+                   max_rounds: int = 1, margin_m: float = MARGIN_M
+                   ) -> dict[str, Any]:
+    """Apply the LP separation solver for up to ``max_rounds`` repair rounds."""
+    from p2s.scene.assembly import integrate
+
+    run_dir = Path(run_dir)
+    rounds = []
+    for round_idx in range(int(max_rounds)):
+        res = solve_translations_lp(run_dir, margin_m=margin_m)
+        rounds.append({
+            "round": round_idx,
+            "feasible": bool(res.get("feasible")),
+            "l1_displacement_m": res.get("l1_displacement_m"),
+            "deltas": res.get("deltas"),
+            "before": res.get("before"),
+            "constraints": res.get("constraints"),
+            "reason": res.get("reason"),
+        })
+        if not res.get("feasible") or not res.get("deltas"):
+            break
+        if not apply:
+            break
+        for oid, delta in sorted(res["deltas"].items()):
+            if max(abs(float(v)) for v in delta) <= 1e-9:
+                continue
+            obj_dir = run_dir / "objects" / oid
+            fit_path = obj_dir / "fit.json"
+            fit = _read(fit_path)
+            if fit:
+                pose = dict(fit.get("pose") or {})
+                xyz = [float(pose.get("xyz", [0, 0, 0])[i]) + float(delta[i])
+                       for i in range(3)]
+                pose["xyz"] = xyz
+                fit["pose"] = pose
+                fit.setdefault("placement_refine", {})[
+                    "phase14_collision_solve_lp"] = {
+                        "round": round_idx, "xyz_delta": list(delta)}
+                _write(fit_path, fit)
+            facts_path = obj_dir / "facts.json"
+            facts = _read(facts_path)
+            bbox = facts.get("bbox") or {}
+            if bbox.get("min") is not None:
+                lo = np.asarray(bbox["min"], dtype=float) + np.asarray(delta)
+                hi = np.asarray(bbox["max"], dtype=float) + np.asarray(delta)
+                facts["bbox"] = {"min": lo.tolist(), "max": hi.tolist(),
+                                 "center": ((lo + hi) / 2.0).tolist(),
+                                 "size": (hi - lo).tolist()}
+                facts.setdefault("placement_refine", {})[
+                    "phase14_collision_solve_lp"] = {
+                        "round": round_idx, "xyz_delta": list(delta)}
+                _write(facts_path, facts)
+        integrate(run_dir)
+        # check whether anything remains
+        objects = _load_objects(run_dir)
+        boxes = _boxes(objects)
+        score_after, pairs_after = penetration_score(boxes, margin_m=margin_m)
+        rounds[-1]["after"] = {"score": score_after,
+                               "n_pairs": len(pairs_after),
+                               "pairs": pairs_after}
+        if not pairs_after:
+            break
+    objects = _load_objects(run_dir)
+    boxes = _boxes(objects)
+    score_after, pairs_after = penetration_score(boxes, margin_m=margin_m)
+    report = {
+        "stage": "phase14_p3_collision_solve_lp",
+        "run_dir": str(run_dir),
+        "rounds": rounds,
+        "apply": bool(apply),
+        "after": {"score": score_after, "n_pairs": len(pairs_after),
+                  "pairs": pairs_after},
+    }
+    _write(run_dir / "scene" / "collision_solve_lp_report.json", report)
+    return report
+
+
+def solve_scene_distance(run_dir: str | Path, *, apply: bool = True,
+                         max_iters: int = 40,
+                         tol_m: float = 0.002) -> dict[str, Any]:
+    """Exact-geometry repair: separate penetrating pairs with ``mj_geomDistance``.
+
+    Phase 14 P3 collision-solver parameter upgrade.  Instead of the conservative
+    world-AABB model, this solver evaluates the exact MuJoCo link-pair
+    distances used by ``scene_scan`` (``mj_geomDistance``) and performs a
+    bounded coordinate search over free-object translations within the frozen
+    trust intervals (relative to the pose at the start of the call).  Each step
+    picks the feasible single-axis move that maximally reduces the violation
+    (number of penetrating pairs, total penetration deficit) with the smallest
+    displacement; loops until no pair is below ``-tol_m`` or ``max_iters``.
+    Deterministic; GT-free; zero model calls.
+    """
+    import mujoco
+
+    from p2s.scene.penetration_repair import load_config, trust_allowance
+    from p2s.scene.scan import _collision_geoms_by_body, _local_radius
+
+    run_dir = Path(run_dir)
+    xml = run_dir / "scene" / "scene.xml"
+    objects = _load_objects(run_dir)
+    start_boxes = _boxes(objects)
+    params = load_config()
+    trust = params["trust_interval"]
+    allow: dict[str, list[float]] = {}
+    for oid, obj in objects.items():
+        allow[oid] = []
+        for axis in range(3):
+            half = float(start_boxes[oid]["size"][axis]) / 2.0
+            coord = float(obj["pose0"]["xyz"][axis])
+            allow[oid].append(float(trust_allowance(coord, half, trust)))
+
+    model = mujoco.MjModel.from_xml_path(str(xml))
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    qpos0 = np.array(data.qpos, dtype=float)
+    groups = _collision_geoms_by_body(model)
+    names = sorted(groups)
+    radii = {g: float(_local_radius(model, g))
+             for g in range(int(model.ngeom))}
+    object_ids = sorted({n.split("__", 1)[0] for n in names})
+    qadr: dict[str, int] = {}
+    for bid in range(int(model.nbody)):
+        bname = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, bid) or ""
+        if "__" not in bname:
+            continue
+        oid = bname.split("__", 1)[0]
+        if oid in object_ids and oid not in qadr and int(model.body_jntnum[bid]) > 0:
+            j = int(model.body_jntadr[bid])
+            if int(model.jnt_type[j]) == int(mujoco.mjtJoint.mjJNT_FREE):
+                qadr[oid] = int(model.jnt_qposadr[j])
+
+    def evaluate(deltas: Mapping[str, Sequence[float]]
+                 ) -> dict[tuple[str, str], float | None]:
+        data.qpos[:] = qpos0
+        for oid, delta in deltas.items():
+            if oid in qadr:
+                data.qpos[qadr[oid]:qadr[oid] + 3] += np.asarray(delta, float)
+        mujoco.mj_forward(model, data)
+        centres = np.asarray(data.geom_xpos, dtype=float)
+        out: dict[tuple[str, str], float | None] = {}
+        for i, na in enumerate(names):
+            for nb in names[i + 1:]:
+                best = None
+                for ga in groups[na]:
+                    for gb in groups[nb]:
+                        if float(np.linalg.norm(centres[ga] - centres[gb])) > \
+                                radii[ga] + radii[gb] + 0.5:
+                            continue
+                        try:
+                            dist = float(mujoco.mj_geomDistance(
+                                model, data, ga, gb, 0.5, None))
+                        except TypeError:
+                            dist = float(mujoco.mj_geomDistance(
+                                model, data, ga, gb, 0.5))
+                        except Exception:
+                            continue
+                        if best is None or dist < best:
+                            best = dist
+                out[(na.split("__", 1)[0], nb.split("__", 1)[0])] = best
+        return out
+
+    def violation(distances: Mapping[tuple[str, str], float | None]
+                  ) -> tuple[int, float, float]:
+        deficits = [float(-tol_m - d) for d in distances.values()
+                    if d is not None and d < -tol_m]
+        min_d = min([d for d in distances.values() if d is not None],
+                    default=1.0)
+        return len(deficits), float(sum(deficits)), float(min_d)
+
+    deltas: dict[str, list[float]] = {oid: [0.0, 0.0, 0.0]
+                                      for oid in qadr}
+    distances = evaluate(deltas)
+    initial_viol = violation(distances)
+    steps: list[dict[str, Any]] = []
+    for it in range(int(max_iters)):
+        n_viol, deficit, min_d = violation(distances)
+        if n_viol == 0:
+            break
+        violating = sorted(
+            [(pair, d) for pair, d in distances.items()
+             if d is not None and d < -tol_m],
+            key=lambda item: (item[1], item[0]))
+        worst_pair = violating[0][0]
+        best = None
+        for oid in worst_pair:
+            if oid not in qadr:
+                continue
+            for axis in range(3):
+                for sign in (1.0, -1.0):
+                    room = float(allow[oid][axis]) - deltas[oid][axis] * sign
+                    if room <= 1e-6:
+                        continue
+                    for frac in (1.0, 0.75, 0.5, 0.25):
+                        step = sign * room * frac
+                        trial = {k: list(v) for k, v in deltas.items()}
+                        trial[oid][axis] += step
+                        dist_t = evaluate(trial)
+                        nv, df, md = violation(dist_t)
+                        disp = abs(step)
+                        key = (nv, df, disp)
+                        if key < (n_viol, deficit, float("inf")):
+                            if best is None or key < best[0]:
+                                best = (key, oid, axis, step, trial)
+        if best is None:
+            break
+        _, oid, axis, step, trial = best
+        deltas = trial
+        distances = evaluate(deltas)
+        steps.append({"iter": it, "object_id": oid, "axis": int(axis),
+                      "step_m": float(step),
+                      "violations": violation(distances)[0],
+                      "min_distance_m": violation(distances)[2]})
+        if data.qpos is None:
+            break
+    final_viol = violation(distances)
+    report: dict[str, Any] = {
+        "stage": "phase14_p3_collision_solve_distance",
+        "run_dir": str(run_dir),
+        "initial_violations": initial_viol[0],
+        "initial_min_distance_m": initial_viol[2],
+        "final_violations": final_viol[0],
+        "final_min_distance_m": final_viol[2],
+        "steps": steps,
+        "n_steps": len(steps),
+        "deltas": deltas,
+        "trust_allowances": allow,
+        "apply": bool(apply),
+    }
+    if apply and steps:
+        for oid, delta in deltas.items():
+            if max(abs(float(v)) for v in delta) <= 1e-9:
+                continue
+            obj_dir = run_dir / "objects" / oid
+            fit_path = obj_dir / "fit.json"
+            fit = _read(fit_path)
+            if fit:
+                pose = dict(fit.get("pose") or {})
+                pose["xyz"] = [float(pose.get("xyz", [0, 0, 0])[i])
+                               + float(delta[i]) for i in range(3)]
+                fit["pose"] = pose
+                fit.setdefault("placement_refine", {})[
+                    "phase14_collision_solve_distance"] = {
+                        "xyz_delta": list(delta)}
+                _write(fit_path, fit)
+            facts_path = obj_dir / "facts.json"
+            facts = _read(facts_path)
+            bbox = facts.get("bbox") or {}
+            if bbox.get("min") is not None:
+                lo = np.asarray(bbox["min"], dtype=float) + np.asarray(delta)
+                hi = np.asarray(bbox["max"], dtype=float) + np.asarray(delta)
+                facts["bbox"] = {"min": lo.tolist(), "max": hi.tolist(),
+                                 "center": ((lo + hi) / 2.0).tolist(),
+                                 "size": (hi - lo).tolist()}
+                _write(facts_path, facts)
+        from p2s.scene.assembly import integrate
+
+        integrate(run_dir)
+    _write(run_dir / "scene" / "collision_solve_distance_report.json", report)
+    return report

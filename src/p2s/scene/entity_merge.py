@@ -168,7 +168,8 @@ def decide_merge(groups: Mapping[str, Any]) -> dict[str, Any]:
 def containment_refinement(boxes: Mapping[str, Mapping[str, Any]],
                            groups: Mapping[str, Any],
                            basis: np.ndarray,
-                           *, margin_m: float = 0.05) -> dict[str, Any]:
+                           *, margin_m: float = 0.05,
+                           max_shift_m: float | None = None) -> dict[str, Any]:
     """Minimal horizontal shift of contained components that sit outside
     their parent's footprint (upright frame).
 
@@ -207,6 +208,17 @@ def containment_refinement(boxes: Mapping[str, Mapping[str, Any]],
                     delta_u[ax] = high - c[ax]
             if float(np.linalg.norm(delta_u)) < 1e-6:
                 continue
+            if max_shift_m is not None and float(
+                    np.linalg.norm(delta_u)) > float(max_shift_m):
+                decisions.append({
+                    "object_id": m, "parent": root,
+                    "entity_id": group["entity_id"],
+                    "delta_upright": delta_u.tolist(),
+                    "distance_m": float(np.linalg.norm(delta_u)),
+                    "decision": "containment_refine_skipped",
+                    "reason": f"shift exceeds max_shift_m {max_shift_m}",
+                })
+                continue
             delta_runtime = np.asarray(basis, dtype=float).T @ delta_u
             shifts[m] = delta_runtime.tolist()
             decisions.append({
@@ -229,6 +241,7 @@ def load_scene_boxes(run_dir: Path) -> dict[str, dict[str, Any]]:
 def apply_entity_layer(src_root: Path, out_root: Path, scenes: list[str], *,
                        refine_containment: bool = False,
                        basis_cameras_root: Path | None = None,
+                       max_shift_m: float | None = None,
                        ) -> dict[str, Any]:
     """Build the entity-layer run copy and per-scene entity reports.
 
@@ -266,7 +279,8 @@ def apply_entity_layer(src_root: Path, out_root: Path, scenes: list[str], *,
                            or (plan_map.get(oid) or {}).get("category") or "")
             split_decisions.append(decide_split(oid, boxes[oid], facts,
                                                 category, basis))
-        refinement = (containment_refinement(boxes, groups, basis)
+        refinement = (containment_refinement(boxes, groups, basis,
+                                             max_shift_m=max_shift_m)
                       if refine_containment else {"shifts": {}, "decisions": []})
         applied_shifts: list[dict[str, Any]] = []
         if refinement["shifts"]:
@@ -286,6 +300,7 @@ def apply_entity_layer(src_root: Path, out_root: Path, scenes: list[str], *,
             "stage": "phase13_p1_entity_layer",
             "scene_id": scene,
             "refine_containment": bool(refine_containment),
+            "max_shift_m": max_shift_m,
             "upright_basis": np.asarray(basis).tolist(),
             "n_objects": len(boxes),
             "groups": groups["groups"],
