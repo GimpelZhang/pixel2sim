@@ -304,3 +304,243 @@ def optimize_scene(run_dir: str | Path, *, structure_manifest: Path | None = Non
             integrate(run_dir)
     _write_json(run_dir / "scene" / "layout_optimize_report.json", report)
     return report
+
+
+# ---------------------------------------------------------------------------
+# Phase 12 P4: trust-aware progressive relaxation + copypose-full rules
+# ---------------------------------------------------------------------------
+
+DEFAULT_V2_ROUNDS = 3
+DEFAULT_V2_MAX_STEP_M = 0.35
+DEFAULT_V2_TRUST_VIEWS = 4.0
+
+
+def _trust_weight(confidence: Mapping[str, Any] | None) -> float:
+    """Trust in the measurement anchor in [0.5, 1.0] from recorded views."""
+    conf = confidence or {}
+    try:
+        n_views = float(conf.get("n_views") or 0.0)
+    except (TypeError, ValueError):
+        n_views = 0.0
+    trust = 0.5 + 0.5 * min(max(n_views, 0.0), DEFAULT_V2_TRUST_VIEWS) / DEFAULT_V2_TRUST_VIEWS
+    if conf.get("untrusted"):
+        trust *= 0.75
+    return float(trust)
+
+
+def optimize_scene_v2(run_dir: str | Path, *,
+                      structure_manifest: Path | None = None,
+                      priors: Mapping[str, Any] | None = None,
+                      weights: Mapping[str, float] | None = None,
+                      delta_scale: float = 1.0,
+                      rounds: int = DEFAULT_V2_ROUNDS,
+                      max_step_m: float = DEFAULT_V2_MAX_STEP_M,
+                      apply: bool = False) -> dict[str, Any]:
+    """Trust-aware progressive relaxation with copypose-full rule constraints.
+
+    * trust: measurement anchor weight scales with the recorded view count
+      (``_trust_weight``); the per-object step gain decreases with trust so
+      well-measured objects move less, poorly-measured ones relax more;
+    * progressive: up to ``rounds`` damped least-squares rounds, each with a
+      per-object step clamp of ``max_step_m``;
+    * rules: ``copypose_full.rule_placement_constraints`` adds same-class
+      tiling (pairwise equal spacing), wall snapping and counter snapping as
+      linear constraints integrated in the same objective.
+    """
+    from p2s.measurement.fixture_priors import load_fixture_priors
+    from p2s.scene.copypose_full import rule_placement_constraints
+    from p2s.scene.placement_refine import (_shift_pose_only, _write_json)
+
+    run_dir = Path(run_dir)
+    weights = dict(DEFAULT_WEIGHTS, **(dict(weights or {})))
+    weights.setdefault("rules", 1.0)
+    priors = priors if priors is not None else load_fixture_priors()
+    plan = _read(run_dir / "scene" / "plan.json")
+    plan_map = {str(e.get("object_id")): e for e in plan.get("objects") or []}
+    manifest = _read(structure_manifest) if structure_manifest else {}
+    entities = manifest.get("entities") or []
+    up = np.asarray(manifest.get("up") or [0.0, 0.0, 1.0], dtype=float)
+    up = up / max(float(np.linalg.norm(up)), 1e-12)
+    delivered = _visual_object_boxes(run_dir / "scene" / "scene.xml")
+    objects: dict[str, dict[str, Any]] = {}
+    for oid, entry in plan_map.items():
+        facts = _read(run_dir / "objects" / oid / "facts.json")
+        box = facts.get("bbox") or {}
+        if box.get("center") is None or box.get("size") is None:
+            continue
+        measured_center = np.asarray(box["center"], dtype=float)
+        measured_size = np.asarray(box["size"], dtype=float)
+        delivered_center = (np.asarray(delivered[oid]["center"], dtype=float)
+                            if oid in delivered else measured_center.copy())
+        trust = _trust_weight(facts.get("confidence") or {})
+        objects[oid] = {
+            "category": entry.get("category"),
+            "measured_center": measured_center,
+            "measured_size": measured_size,
+            "delivered_center": delivered_center,
+            "trust": trust,
+            "support": _support_targets(entry.get("category"), measured_center,
+                                        measured_size, up=up,
+                                        structure_entities=entities,
+                                        priors=priors),
+        }
+    oids = sorted(objects)
+    n = len(oids)
+    if n == 0:
+        return {"scene_id": run_dir.name, "n_objects": 0, "deltas": {}}
+    index = {oid: i for i, oid in enumerate(oids)}
+    rules = rule_placement_constraints(run_dir, manifest, priors)
+    adjacency_pairs = []
+    for ai, a in enumerate(oids):
+        ma = objects[a]["measured_center"]
+        for other in oids[ai + 1:]:
+            mb = objects[other]["measured_center"]
+            delta = ma - mb
+            if float(np.hypot(delta[0], delta[1])) <= NEIGHBOR_HORIZONTAL_M:
+                adjacency_pairs.append([a, other])
+
+    current = {oid: np.asarray(objects[oid]["delivered_center"], dtype=float).copy()
+               for oid in oids}
+    accumulated = {oid: np.zeros(3, dtype=float) for oid in oids}
+    round_log: list[dict[str, Any]] = []
+    for rnd in range(int(rounds)):
+        A = np.zeros((3 * n, 3 * n), dtype=float)
+        b = np.zeros(3 * n, dtype=float)
+
+        def add_single(i: int, direction: np.ndarray, target: float,
+                       weight: float) -> None:
+            d = np.asarray(direction, dtype=float)
+            block = A[3 * i:3 * i + 3, 3 * i:3 * i + 3]
+            block += weight * np.outer(d, d)
+            b[3 * i:3 * i + 3] += weight * float(target) * d
+
+        def add_pair(i: int, j: int, direction: np.ndarray | None,
+                     target: np.ndarray | float, weight: float) -> None:
+            if direction is None:
+                t = np.asarray(target, dtype=float)
+                A[3 * i:3 * i + 3, 3 * i:3 * i + 3] += weight * np.eye(3)
+                A[3 * j:3 * j + 3, 3 * j:3 * j + 3] += weight * np.eye(3)
+                A[3 * i:3 * i + 3, 3 * j:3 * j + 3] -= weight * np.eye(3)
+                A[3 * j:3 * j + 3, 3 * i:3 * i + 3] -= weight * np.eye(3)
+                b[3 * i:3 * i + 3] += weight * t
+                b[3 * j:3 * j + 3] -= weight * t
+            else:
+                d = np.asarray(direction, dtype=float)
+                v = np.zeros(3 * n)
+                v[3 * i:3 * i + 3] = d
+                v[3 * j:3 * j + 3] = -d
+                A[:, :] += weight * np.outer(v, v)
+                b[:] += weight * float(target) * v
+
+        # measurement anchors (trust-weighted, full 3-D vector target)
+        for oid in oids:
+            obj = objects[oid]
+            i = index[oid]
+            target = obj["measured_center"] - current[oid]
+            w_meas = weights["measurement"] * obj["trust"]
+            A[3 * i:3 * i + 3, 3 * i:3 * i + 3] += w_meas * np.eye(3)
+            b[3 * i:3 * i + 3] += w_meas * target
+        # adjacency relative offsets (measured evidence)
+        for a, other in adjacency_pairs:
+            ma = objects[a]["measured_center"]
+            mb = objects[other]["measured_center"]
+            target = (ma - mb) - (current[a] - current[other])
+            add_pair(index[a], index[other], None, target, weights["adjacency"])
+        # support / wall planes (structure manifest)
+        for oid in oids:
+            obj = objects[oid]
+            i = index[oid]
+            sup = obj["support"]
+            if "floor_target_up" in sup:
+                add_single(i, up, sup["floor_target_up"] - float(up @ current[oid]),
+                           weights["floor"] * sup.get("floor_weight", 1.0))
+            if "support_target_up" in sup:
+                add_single(i, up,
+                           sup["support_target_up"] - float(up @ current[oid]),
+                           weights["counter"] * sup.get("support_weight", 1.0))
+            if "wall_target" in sup:
+                nw = np.asarray(sup["wall_normal"], dtype=float)
+                add_single(i, nw,
+                           sup["wall_target"] - float(nw @ current[oid]),
+                           weights["wall"] * sup.get("wall_weight", 1.0))
+        # copypose-full rules
+        for c in rules["single"]:
+            oid = c["object_id"]
+            if oid not in index:
+                continue
+            d = np.asarray(c["direction"], dtype=float)
+            add_single(index[oid], d,
+                       float(c["target"]) - float(d @ current[oid]),
+                       float(c.get("weight", 1.0)) * weights["rules"])
+        for pair in rules["pairs"]:
+            a, bb = pair["a"], pair["b"]
+            if a not in index or bb not in index:
+                continue
+            d = np.asarray(pair["direction"], dtype=float)
+            target = float(pair["spacing"]) - float(d @ (current[a] - current[bb]))
+            add_pair(index[a], index[bb], d, target,
+                     float(pair.get("weight", 1.0)) * weights["rules"])
+        A += 1e-6 * np.eye(3 * n)
+        try:
+            solution = np.linalg.solve(A, b)
+        except np.linalg.LinAlgError:
+            solution = np.linalg.lstsq(A, b, rcond=None)[0]
+        steps = {}
+        for oid in oids:
+            i = index[oid]
+            trust = objects[oid]["trust"]
+            gain = float(delta_scale) * (0.5 + (1.0 - trust))
+            step = gain * solution[3 * i:3 * i + 3]
+            norm = float(np.linalg.norm(step))
+            if norm > float(max_step_m):
+                step = step * (float(max_step_m) / max(norm, 1e-12))
+                norm = float(max_step_m)
+            current[oid] = current[oid] + step
+            accumulated[oid] = accumulated[oid] + step
+            steps[oid] = norm
+        round_log.append({
+            "round": rnd,
+            "mean_step_m": float(np.mean(list(steps.values()))) if steps else 0.0,
+            "max_step_m": float(max(steps.values())) if steps else 0.0,
+            "mean_trust": float(np.mean([objects[o]["trust"] for o in oids])),
+        })
+
+    deltas = {oid: accumulated[oid].tolist() for oid in oids}
+    report = {
+        "stage": "phase12_p4_layout_v2",
+        "scene_id": run_dir.name,
+        "n_objects": n,
+        "weights": weights,
+        "delta_scale": float(delta_scale),
+        "rounds": int(rounds),
+        "max_step_m": float(max_step_m),
+        "trust": {oid: objects[oid]["trust"] for oid in oids},
+        "round_log": round_log,
+        "adjacency_pairs": adjacency_pairs,
+        "rule_constraints": {
+            "n_single": len(rules["single"]),
+            "n_tiling_pairs": len(rules["pairs"]),
+            "rows": rules["rows"],
+        },
+        "deltas": deltas,
+        "delta_norms": {oid: float(np.linalg.norm(accumulated[oid]))
+                        for oid in oids},
+        "has_structure": bool(entities),
+        "applied": bool(apply),
+        "model_calls": 0,
+    }
+    if apply:
+        changed = False
+        for oid in oids:
+            delta = accumulated[oid]
+            if float(np.linalg.norm(delta)) > 1e-6:
+                _shift_pose_only(run_dir / "objects" / oid, delta,
+                                 "phase12_layout_v2_trust_relaxation")
+                changed = True
+        if changed:
+            from p2s.scene.assembly import integrate
+
+            integrate(run_dir)
+    _write_json(run_dir / "scene" / "layout_v2_report.json", report)
+    _write_json(run_dir / "scene" / "copypose_full_report.json", rules["log"])
+    return report
