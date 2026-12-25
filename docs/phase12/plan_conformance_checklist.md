@@ -69,3 +69,13 @@
 - [ ] 重新跑 `collect_gate_inputs.py` + `final_gate.py`，逐条核对 FAIL/PASS 理由
 - [ ] 偏差审计附录（计划 mtime vs 启动、偏差清单、影响、补正 commit）
 - [ ] 用户批准后才合并/推送；台账机读项全勾选；watchdog `state=done`
+
+## 5. D1 义务范围声明（P0 机制化，对应计划 §3.2 逐任务 D1 缺跑裁定）
+
+- **D1 义务范围**：本阶段 D1 义务 = ① P0 基线 D1（`regression_p12/baseline`，两跑 +
+  compare）；② 各实现分支集成到 `phase12` 后的集成 D1 一次（终态前的干净验证）；
+  ③ 终态 D1（`regression_p12/final`，两跑 + compare，空闲机器、冻结最終提交）。
+- **逐任务 D1**：按 Phase 11 审计判读可接受性裁定，逐任务 D1 不作为单独义务；其保护
+  意图由上述终态 D1 承担（全量单测 + benchmark + scenes + objects 四层回归）。
+- 本声明随 P0 冻结清单修订记录：`docs/phase12/p0_freeze.json::amendments`
+  （原哈希保留）。
