@@ -22,7 +22,7 @@
 | F1 实体级重建 | Obj ≥0.42（软 0.50）；覆盖 ≥60%；份额 ≤0.65；Pair ≥0.12、邻接 ≤8cm 且降 ≥50%；OCD ≤55（全量）且同集 ≤80.25；上线（CP1 从严：split 须物化） | 全量 Obj **0.3333**（同集 0.5263）、覆盖 **47.83%**（不含部件 46.84%）、份额 **0.8269**、Pair **0.0576**（同集 0.1034）、邻接 **1.290 m**（降 5.95%）、OCD **80.25**（同集 82.10）；merge/语义分配/实体组覆盖上线但 **split 未物化**（5 提案 withheld）；containment_refine 护栏回退 | **未达（硬）** |
 | F2 材质先验与高频程序化 | DINOv3 ≥0.65；ΔE ≤20；lighting 全场景过（同臂）；先验库（≥3 类/≥20 样本/hash/留出≤0.15/使用证明）；四查 9/9 + RSI 9/9 + 覆盖不回退 | 交付臂 `combo`（单臂三约束）：DINOv3 **0.6605**、ΔE **30.03**、lighting **未全过（4/9 场景未过）**；先验库 3 类×24 样本/hash/使用证明齐备但**留出残差 0.40–0.69 >0.15 未达**；四查 9/9 过；RSI 9/9；覆盖 47.58% 不回退 | **未达（硬）**（①⑤ 过；②③④ 未达） |
 | F3 真实域组合拳 v9 | C5 ≥3/5（双基线净增益）；lighting 全过；ΔE ≤28；规划三列；OBB 门控 | **C5 3/5**（000050/000049/000051；双基线归因：消除 OBB 负迁移 +1、组合拳净增益 +2）；lighting **5/5 all-pass（0.0682）**；材质 ΔE **36.95**（>28）；管线 Jaccard 1.0/命中 1.0/0 calls；冷启动 **0.469**（10 calls）；裸 0.352 披露；门控 27 候选采纳 15/拒 12、日志覆盖 1.0、单测 7 passed | **未达（硬）**（①②④⑤ 过；③ 未达） |
-| F4 感知天花板双臂（已批准） | 诊断完成并成文；固定感知版本；复现臂冻结协议；工程臂分栏；预注册判据 | 双臂完成成文；感知版本 VGGT-Omega-1B-512+MoGe-3-ViTL（meta 哈希）；复现臂 0.3333/0.5263/80.25/0.8269；工程臂（oracle 感知）0.3778/0.5614/60.38/0.7845；判据差值 +0.0444<0.05 → `method_gap_dominant` | **过** |
+| F4 感知天花板双臂（已批准） | 诊断完成并成文；固定感知版本；复现臂冻结协议；工程臂分栏；预注册判据 | 双臂完成成文；感知版本 VGGT-Omega-1B-512+MoGe-3-ViTL（meta 哈希）；复现臂 0.3333/0.5263/80.25/0.8269；**oracle 感知上界臂**（GT 相机/深度/掩码，上界实验）0.3778/0.5614/60.38/0.7845；判据差值 +0.0444<0.05 → `method_gap_dominant` | **过** |
 | F5 终评与收官 v3 | 三列终表、收官评估 v3、验收报告、phase14_handoff、D1 双跑 compare ok、清洁四查、9 文件冻结校验、一致性清单、用户批准合并 | 见 §1.1 | **见 §1.1** |
 
 ### 1.1 F5 完成判据
@@ -33,11 +33,11 @@
 | 收官评估 v3（论文基线档判定 = F1①≥0.42 且 F2①≥0.65） | `docs/phase13/closeout_assessment.md`：**未达论文基线档**（全量 Obj 0.3333<0.42；DINOv3 0.6605≥0.65 首次达标） |
 | 验收报告 | 本文件 |
 | Phase 14 交接 | `docs/phase13/phase14_handoff.md` |
-| 最终 D1 双跑 + compare ok | {{FINAL_D1}} |
+| 最终 D1 双跑 + compare ok | ok=true（commit `61567d5`；watchdog `p13-d1-final` rc=0、3235.3s）：run1/run2 各 **713 passed / 30 skipped / 0 failed**（collected 743），benchmark 30/30、scenes 5/5、objects 20/20（physics 10/20），compare **ok=true**（notes 空） |
 | 清洁四查（交付臂 9/9） | `runs_p13/p2/texture_prior_summary.json`：geometry/texture clean，四查字段全 true，four_check_passed=true，pass_scenes 9/9 |
 | 9 文件冻结校验 | `tools/phase13/verify_freeze.py` ok（9 文件；amended 记录见 `p0_freeze.json::amendments`：CP1 F1⑥ 从严 + checklist 交付状态） |
 | 一致性清单 | `docs/phase13/plan_conformance_checklist.md` |
-| 用户批准合并 | {{USER_APPROVAL}} |
+| 用户批准合并 | 待用户批准（见 §8） |
 
 ## 2. 三列对照（Phase 12 → Phase 13 → 论文锚点；同集 + 全量双列）
 
@@ -63,7 +63,7 @@
 | 真实域可执行率 | 100% | 100%（27/27） | — | ≥85%（披露） |
 | 非自由实体实体组（P1） | — | 11 合并组、5 split 提案（未物化） | — | — |
 | 感知双臂 Obj（复现/工程 oracle） | — | **0.3333 / 0.3778** | 0.5263 / 0.5614 | 判据阈值 +0.05 |
-| D1 回归 | baseline 654 / final 671 | {{D1_SUMMARY}} | — | compare ok |
+| D1 回归 | baseline 654 / final 671 | baseline **685** / final **713 passed** / 30 skipped / 0 failed（collected 743；benchmark 30/30、scenes 5/5、objects 20/20；compare ok） | — | compare ok |
 
 ## 3. 三大发现（收官核心结论）
 
@@ -78,11 +78,13 @@
    同臂 ΔE 30.03（>20）与 lighting 4/9 场景未过仍破坏第三/第二约束——纹理-光度
    取舍在 v2 仍成立；先验库留出残差 0.40–0.69 >0.15 未达，如实记录。CP1 go/no-go =
    停止调优。
-3. **同集-全量剪刀差与分配/感知诊断**：P1 同集 Obj 0.5263 vs 全量 0.3333（GT 实体
-   覆盖率是主瓶颈）；P4 双臂显示 oracle 感知可把全量 Obj 提到 0.3778（+0.0444，
-   <0.05 阈值）、OCD 降 19.9 cm、份额降 0.042，仍不足以补齐到 0.42，判读
-   `method_gap_dominant`：方法侧（实体/几何/分配与 authored 网格）仍是主要差距；
-   感知底座贡献可观但非充分。实体层 containment 修订被防取舍护栏正确回退（负结果）。
+3. **同集-全量剪刀差与 oracle 感知上界诊断**：P1 同集 Obj 0.5263 vs 全量 0.3333
+   （GT 实体覆盖率是主瓶颈）；P4 双臂显示 **oracle 感知上界臂**（GT 感知上界实验，
+   非可获得的强感知）可把全量 Obj 提到 0.3778（+0.0444，<0.05 阈值）、OCD 降
+   19.9 cm、份额降 0.042，仍不足以补齐到 0.42，判读 `method_gap_dominant`：方法侧
+   （实体/几何/分配与 authored 网格）仍是主要差距；感知底座贡献可观但非充分；真实
+   强感知收益必落在复现臂与 oracle 上界之间。六轮后差距归因闭环：不是感知底座、
+   不是编排、不是调参，是实体层/方法本身。实体层 containment 修订被防取舍护栏正确回退（负结果）。
 
 ## 4. 各任务结果摘要
 
@@ -138,7 +140,23 @@
 
 ## 6. D1 回归与冻结校验
 
-{{D1_SECTION}}
+- **基线 D1**（`regression_p13/baseline`，commit `0b20c3c`，watchdog `p13-d1-baseline`
+  rc=0、3353.3s）：run1/run2 ok=true，unit **685 passed / 30 skipped / 0 failed**
+  （collected 715；含 P0 gate 单测 14），benchmark 30/30、scenes 5/5、objects 20/20
+  （physics 10/20），compare ok=true（notes 空）。见 `docs/phase13/p0_d1.md`。
+- **最终 D1**（`regression_p13/final`，commit `61567d5`，空闲机器，watchdog
+  `p13-d1-final` rc=0、3235.3s）：run1/run2 均 ok=true，unit **713 passed / 30
+  skipped / 0 failed**（collected 743；671 P12 + 42 新增单测），benchmark 30/30、
+  scenes 5/5、objects 20/20（physics 10/20），compare **ok=true**（notes 空）。
+- **冻结校验**（`tools/phase13/verify_freeze.py`）：ok=true，9 文件，**5 amended**
+  （configs/gate_p13.yaml、docs/phase13/protocol.md、tools/phase13/final_gate.py、
+  tools/phase13/collect_gate_inputs.py、tests/unit/metrics/test_phase13_gate.py；
+  amendments 记录于 `docs/phase13/p0_freeze.json::amendments`，理由 = CP1 F1⑥ 从严
+  收紧 + CP1/CP2 确认入档；原哈希保留；阈值/口径/匹配集未改）。
+- **计划一致性**：计划开工快照 → 交付复核 `docs/phase13/p0_freeze.json`（修订版
+  sha256 `0104468a…`）；逐条对照表与交付前 checklist 见
+  `docs/phase13/plan_conformance_checklist.md`；CP0/CP1/CP2 记录于台账；偏差审计
+  见 §7 无未披露项。
 
 ## 7. 执行偏差与补正记录
 
@@ -148,5 +166,11 @@
 | 2 | P1 实体合并/分裂/语义分配上线 | merge/语义分配/实体组覆盖上线；split 仅提案（几何 split 需重写网格，超出 P1 零模型调用预算） | CP1 判读从严：F1⑥ 未达；提案/反事实与日志全部披露（gate/final_gate 按 CP1 收紧） |
 | 3 | P2 先验库留出验证 ≤0.15 | 公开纹理类内方差大，残差中位 0.40–0.69 | 阈值冻结不改；F2④ 未达如实；CP1 停止调优 |
 | 4 | P3 YCB v9 重新规划 | 复用 v8 冻结计划缓存（0 calls）+ 冷启动另行实测（10 calls） | 预算远低于典型；冷启动证据列补齐；CP2 确认 |
-| 5 | P4 工程臂「强感知」 | 采用 oracle 感知（GT 相机+深度+框投影掩码）作天花板探针，单独分栏；自由探针保留原感知输入 | 预注册允许更强感知；仅诊断分栏、不进复现臂；判定 `method_gap_dominant` |
+| 5 | P4 工程臂「强感知」 | 采用 oracle 感知上界臂（GT 相机+深度+框投影掩码）作上界实验，单独分栏；自由探针保留原感知输入 | 比计划「强感知」更硬的上界实验（design 终审确认 F4 过并要求称「oracle 感知上界臂」）；真实强感知落在复现臂与上界之间；仅诊断分栏、不进复现臂；判定 `method_gap_dominant` |
 | 6 | CP1/CP2 复核 | 通过跨会话消息提交 `p2s_design` 并获确认（CP1：护栏合规/F1⑥ 未达/P2 停止调优；CP2：参数确认、C5 通过核验） | 结论与修改已入档 |
+
+
+## 8. 合并与推送
+
+- 待用户批准合并后填写（`phase13` → `main`，`--no-ff`，merge commit；push origin
+  `main` 与 `phase13`；作者 `GimpelZhang <zjunchuan@gmail.com>`）。

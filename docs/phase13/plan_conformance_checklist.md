@@ -65,7 +65,7 @@
 - [x] 重新跑 `collect_gate_inputs.py` + `final_gate.py`，逐条核对 FAIL/PASS 理由
       （F1 未达/F2 未达/F3 未达/F4 过/F5 合并后过，均如实）
 - [x] 偏差审计附录（计划修订重快照、P1 split 未物化、P2 留出未达、P3 缓存复用、
-      P4 oracle 感知臂、CP1/CP2 确认：`docs/phase13/acceptance_report.md §7`）
+      P4 oracle 感知上界臂、CP1/CP2 确认：`docs/phase13/acceptance_report.md §7`）
 - [x] 用户批准后合并/推送；台账机读项全勾选；watchdog `state=done`
 
 ## 5. 交付状态摘要（P5）
