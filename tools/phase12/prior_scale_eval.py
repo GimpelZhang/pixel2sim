@@ -125,6 +125,11 @@ def main(argv: list[str] | None = None) -> int:
             "mode": refin.get("mode"),
             "scenes": refin.get("scenes"),
         }
+    ablations["both"] = {
+        **after_m,
+        "mode": "both",
+        "note": "main run (both arms)",
+    }
     calibration = _read(run_root / "prior_calibration.json")
     report = calibration.get("report") or {}
     refine = _read(run_root / "prior_scale_refine_summary.json")
