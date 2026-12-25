@@ -277,11 +277,16 @@ def calibrate_scene(run_dir: str | Path, cameras_path: str | Path,
     initial = evaluate_rendered(observed, rendered, views)
     cumulative_light_gain = 1.0
     for it in range(int(iterations)):
+        # 1. per-geom colour update against the current render
         rgb_by_view = rendered.get("rgb") or {}
         seg_by_view = rendered.get("segmentation") or {}
         color_report = _update_geom_colors(
             run_dir, seg_by_view, rgb_by_view, observed, id_to_name,
             min_pixels=min_pixels, gain_bounds=geom_gain_bounds)
+        rendered = render()
+        # 2. exposure/ambient gain measured on the post-colour render
+        rgb_by_view = rendered.get("rgb") or {}
+        seg_by_view = rendered.get("segmentation") or {}
         ratios = []
         for name in views:
             if name not in rgb_by_view or name not in observed:

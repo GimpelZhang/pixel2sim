@@ -44,13 +44,13 @@
 
 | 路径 | 任务 | 状态 |
 | :--- | :--- | :--- |
-| `tools/phase14/gt_unmatched_audit.py` | P0/P1 | 进行中 |
-| `src/p2s/scene/entity_split.py` | P1 | 待建 |
-| `src/p2s/scene/entity_merge.py`（扩展） | P1 | 待扩展 |
-| `src/p2s/scene/entity_adjacency.py` | P1 | 待建 |
-| `src/p2s/appearance/photometric_calib.py` | P2 | 待建 |
-| `tools/phase14/method_arm_eval.py` | P4 | 待建 |
-| `configs/gate_p14.yaml`、`docs/phase14/protocol.md`、`docs/phase14/p0_freeze.json` 等 9 文件冻结 | P0 | 冻结 |
+| `tools/phase14/gt_unmatched_audit.py` | P0/P1 | 已完成（90 GT 分解闭环、基线+交付臂、迁移矩阵） |
+| `src/p2s/scene/entity_split.py` | P1 | 已完成（5/5 提案几何物化、12 闭合子网格、单测+日志） |
+| `src/p2s/scene/entity_merge.py`（扩展） | P1 | 已完成（护栏 ≤0.25 m；merge_refine 臂护栏通过） |
+| `src/p2s/scene/entity_adjacency.py` | P1 | 已完成（4 规则+消融；护栏回退如实） |
+| `src/p2s/appearance/photometric_calib.py` | P2 | 已完成（逐场景色参+照明拟合 5 轮） |
+| `tools/phase14/method_arm_eval.py` | P4 | 已完成（净增益 0.0000 < 0.05 未达如实） |
+| `configs/gate_p14.yaml`、`docs/phase14/protocol.md`、`docs/phase14/p0_freeze.json` 等 9 文件冻结 | P0 | 冻结（verify ok，9 文件 0 amended） |
 
 ## 4. 交付前（P5）
 
