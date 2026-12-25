@@ -38,7 +38,7 @@
 | 清洁四查（交付臂 9/9） | `runs_p14/p2/texture_prior_summary.json`：four_check_passed=true，pass_scenes 9/9 |
 | 9 文件冻结校验 | `tools/phase14/verify_freeze.py` ok（9 文件；amended 0） |
 | 一致性清单 | `docs/phase14/plan_conformance_checklist.md` |
-| 用户批准合并 | **待用户决策**（合并前 AskUserQuestion） |
+| 用户批准合并 | **已批准（2026-12-25 AskUserQuestion 选择「批准合并并推送」）**；merge commit **`8814a85`**（`--no-ff`，author `GimpelZhang`）；终评 F5 PASS（F1–F4 未达如实、F5 过） |
 
 ## 2. 三列对照（Phase 13 → Phase 14 → 论文锚点；同集 + 全量双列）
 
@@ -158,5 +158,18 @@
 
 ## 8. 合并与推送
 
-**待最终 D1、用户批准后填入**（合并 `phase14` → `main`，记录 merge commit、终评
-`final_gate.json`、推送结果）。
+- 合并：`phase14` → `main`，`--no-ff`，merge commit **`8814a85`**（父 `3e722ed` +
+  `c98d262`；author `GimpelZhang <zjunchuan@gmail.com>`）。
+- 终评 `runs_p14/final_gate.json`（`collect_gate_inputs.py` + `final_gate.py`，closeout
+  记录 user_approval_before_merge=true、merged_to_main=true、merge_commit=`8814a85`）：
+  **F1 未达、F2 未达、F3 未达、F4 未达（硬，如实）、F5 过**（F5 全部完成判据 true）。
+- 收官评估 v4：**未达论文基线档——DINOv3 已过（0.6585≥0.65），档线只差全量 Obj
+  （0.3333<0.42，差 0.087）**；四大发现（C5 5/5 精确碰撞求解机制定案；光度三约束
+  前沿无可达交集、ΔE 地板 ≈24.3 第五范式天花板；wrong_assignment 56/90 主桶、
+  已物化未采纳、方法臂净增益 0；五天花板谱系与跨臂基线教训）见
+  `docs/phase14/closeout_assessment.md`。
+- 推送：`git push origin main` 与 `git push origin phase14`（凭证取自项目内
+  `user_access_methods.txt`，不落盘打印）；结果记入台账。
+- 封存：Phase 14 终态 = F1/F2/F3/F4 硬未达（如实）、F5 过、未达论文基线档；C5 5/5
+  里程碑、lighting 9/9、DINOv3 0.6585 过档线单边、wrong_assignment 主桶入档；
+  冻结校验 ok（9 文件，0 amended）。
