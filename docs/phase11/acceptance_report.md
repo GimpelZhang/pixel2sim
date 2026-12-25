@@ -35,7 +35,7 @@
 | 最终 D1 双跑+compare ok | ok=true（run1/run2 各 **643 passed / 30 skipped / 0 failed**，collected 673；benchmark 30/30、scenes 5/5、objects 20/20；compare **ok=true**、notes 空） |
 | 最终清洁双检 | P2 full 9/9 geometry+texture 过（`runs_p11/p2/appearance_closure_summary.json`） |
 | 冻结校验 | `tools/phase11/verify_freeze.py` ok=true（见 `docs/phase11/freeze_verify.json`） |
-| 用户批准合并 | **待用户批准**（p2s_worker11 已备妥合并；见 §8）。 |
+| 用户批准合并 | **已批准（2026-12-25 用户批准合并并推送）**；merge commit **a811ebd**（`--no-ff`，author `GimpelZhang`），已并入 `main` |
 
 ## 2. 三列对照（Phase 10 → Phase 11 → 论文锚点）
 
@@ -142,7 +142,18 @@
 
 ## 8. 合并与收尾
 
-F7_MERGE_TEXT
+- **用户批准**：2026-12-25 用户在决策点批准「合并并推送」（AskUserQuestion 选择 批准合并并推送）。
+- **合并**：`phase11` → `main`（`--no-ff`，author `GimpelZhang`），merge commit
+  **`a811ebd`**（父 `b57b4de` + `aa0b0c6`）；工作树干净；本地分支 `phase11` 保留
+  （可删除）。
+- **推送**：`git push origin main` 结果见台账结项记录（凭证取自项目内
+  `user_access_methods.txt`，不落盘打印）。
+- **终评**（`/mnt/E/pixel2sim/runs_p11/final_gate.json`）：F1 未达、F2 未达、F3 未达、
+  F4 未达、**F5 过、F6 过**。收官评估：未达论文基线档。
+- **最终 D1**：`regression_p11/final/`（commit `554776b`；run1/run2 643 passed /
+  30 skipped / 0 failed，compare ok=true；总 3247.3s）。
+- **冻结校验**：ok=true（6 文件 unchanged，0 修订）。
+- **watchdog**：state 将置 done；台账结项。
 
 ## 9. 对外复述纪律
 
