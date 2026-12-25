@@ -58,9 +58,19 @@ ARM_FLAGS = {
     "highfreq_only": {"use_prior_color": False, "highfreq": True, "prior": False},
     "combo": {"use_prior_color": False, "highfreq": True, "prior": True},
     "combo_calibrated": {"use_prior_color": False, "highfreq": True, "prior": True,
-                         "calibrated": True},
+                         "calibrated": True, "iterations": 5},
+    # CP1 bounded calibration-strength sweep (p2s_design ruling 2026-12-27):
+    # deterministic iteration-count frontier, zero model calls.
+    "sweep_it1": {"use_prior_color": False, "highfreq": True, "prior": True,
+                  "calibrated": True, "iterations": 1},
+    "sweep_it2": {"use_prior_color": False, "highfreq": True, "prior": True,
+                  "calibrated": True, "iterations": 2},
+    "sweep_it3": {"use_prior_color": False, "highfreq": True, "prior": True,
+                  "calibrated": True, "iterations": 3},
 }
-EVAL_ARMS = tuple(ARM_FLAGS)
+BASE_EVAL_ARMS = ("baseline", "prior_only", "highfreq_only", "combo",
+                  "combo_calibrated")
+EVAL_ARMS = BASE_EVAL_ARMS + ("sweep_it1", "sweep_it2", "sweep_it3")
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -120,7 +130,8 @@ def build_arm(arm: str, *, library: dict[str, Any], scenes: list[str],
             calib = calibrate_scene(
                 dst, P2_ROOT / scene / "runtime_input" / "cameras.json",
                 SCENE_ROOT / scene / "rgb",
-                iterations=photometric_iterations)
+                iterations=int(flags.get("iterations",
+                                         photometric_iterations)))
             report["scenes"][scene] = {
                 "n_textures": (tex_report or {}).get("n_textures", 0),
                 "prior_ids_used": (tex_report or {}).get("prior_ids_used", []),
@@ -256,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stage", default="all",
                         choices=["build", "eval", "all", "summary"])
     parser.add_argument("--scenes", default=",".join(SCENES))
-    parser.add_argument("--arms", default=",".join(EVAL_ARMS))
+    parser.add_argument("--arms", default=",".join(BASE_EVAL_ARMS))
     parser.add_argument("--photometric-iterations", type=int, default=5)
     args = parser.parse_args(argv)
     scenes = [s.strip() for s in args.scenes.split(",") if s.strip()]
@@ -276,6 +287,28 @@ def main(argv: list[str] | None = None) -> int:
         d = _read(OUT_ROOT / arm / "p2_arm_eval.json")
         if d:
             arm_eval[arm] = {k: v for k, v in d.items() if k != "scenes"}
+    # CP1 bounded calibration-strength frontier record (if swept)
+    sweep_rows = []
+    for arm in EVAL_ARMS:
+        if arm not in arm_eval or arm in ("baseline",):
+            continue
+        ev = arm_eval[arm]
+        sweep_rows.append({
+            "arm": arm,
+            "iterations": (ARM_FLAGS.get(arm) or {}).get("iterations", 0)
+            if (ARM_FLAGS.get(arm) or {}).get("calibrated") else 0,
+            "scene_dinov3": ev.get("scene_dinov3"),
+            "material_delta_e_synth": ev.get("material_delta_e_synth"),
+            "lighting_scenes_passed": ev.get("lighting_scenes_passed"),
+            "lighting_boundary_all_scenes_passed": ev.get(
+                "lighting_boundary_all_scenes_passed"),
+            "all_three_constraints_same_arm": bool(
+                ev.get("scene_dinov3") is not None
+                and ev["scene_dinov3"] >= 0.65
+                and ev.get("material_delta_e_synth") is not None
+                and ev["material_delta_e_synth"] <= 20.0
+                and ev.get("lighting_boundary_all_scenes_passed") is True),
+        })
     same_arm_satisfying = []
     for arm, ev in arm_eval.items():
         if (ev.get("scene_dinov3") is not None
@@ -379,8 +412,17 @@ def main(argv: list[str] | None = None) -> int:
                 (ARM_FLAGS.get(delivered_arm) or {}).get("calibrated")),
             "report_root": str(OUT_ROOT / delivered_arm),
             "method": ("per-scene exposure/ambient scalar light gain + per-geom "
-                       "fitted texture colour update (5 iterations)"),
+                       "fitted texture colour update"),
             "model_calls": 0,
+        },
+        "calibration_strength_sweep": {
+            "authority": "CP1-P2 p2s_design ruling 2026-12-27: one bounded "
+                         "deterministic sweep, zero model calls; STOP if no "
+                         "intersection point on the frontier",
+            "arms": sweep_rows,
+            "intersection_arm": (same_arm_satisfying[0][1]
+                                 if same_arm_satisfying else None),
+            "frontier_intersection_found": bool(same_arm_satisfying),
         },
         "model_calls": 0,
     }
