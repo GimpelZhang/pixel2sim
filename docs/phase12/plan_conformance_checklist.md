@@ -55,26 +55,29 @@
 
 | 路径 | 任务 | 状态 |
 | :--- | :--- | :--- |
-| `src/p2s/measurement/prior_calibration.py`、`scale_refit.py` | P1 | 待建 |
-| `src/p2s/measurement/obb_fit.py` | P2 | 待建 |
-| `src/p2s/dsl/textures.py`、`src/p2s/scene/parts_enrich.py` | P3 | 待建 |
-| `tools/phase9/clean_render_audit.py` | P3 | 待改（三查） |
-| `src/p2s/scene/copypose_full.py` | P4 | 待建 |
-| `tools/phase12/{prior_scale,obb,parts_textures,layout_v2,real_v8,partnet77,range_oven}_eval.py` | P1–P6 | 待建 |
+| `src/p2s/measurement/prior_calibration.py`、`scale_refit.py` | P1 | 已完成 |
+| `src/p2s/measurement/obb_fit.py` | P2 | 已完成 |
+| `src/p2s/dsl/textures.py`、`src/p2s/scene/parts_enrich.py` | P3 | 已完成 |
+| `tools/phase9/clean_render_audit.py` | P3 | 已完成（三查） |
+| `src/p2s/scene/copypose_full.py` | P4 | 已完成 |
+| `tools/phase12/{prior_scale,obb,parts_textures,layout_v2,real_v8,partnet77,range_oven}_eval.py` | P1–P6 | 已完成 |
 | `configs/gate_p12.yaml`、`docs/phase12/protocol.md`、`docs/phase12/plan_conformance_checklist.md` | P0 | 已完成（冻结） |
 
 ## 4. 交付前（P7）
 
-- [ ] `tools/phase12/verify_freeze.py` ok（修订写入 amendments 且有理由）
-- [ ] 重新跑 `collect_gate_inputs.py` + `final_gate.py`，逐条核对 FAIL/PASS 理由
-- [ ] 偏差审计附录（计划 mtime vs 启动、偏差清单、影响、补正 commit）
-- [ ] 用户批准后才合并/推送；台账机读项全勾选；watchdog `state=done`
+- [x] `tools/phase12/verify_freeze.py` ok（9 文件，1 修订写入 amendments 且有理由）
+- [x] 重新跑 `collect_gate_inputs.py` + `final_gate.py`，逐条核对 FAIL/PASS 理由
+  （F1–F4 硬未达如实、F5 过、F6 合并后过）
+- [x] 偏差审计附录（计划 mtime vs 启动、偏差清单、影响、补正 commit：
+  `docs/phase12/acceptance_report.md §7.1`）
+- [x] 用户批准后才合并/推送（2026-12-25 用户批准「批准合并并推送」）；台账机读项
+  全勾选；watchdog `state=done`
 
 ## 5. D1 义务范围声明（P0 机制化，对应计划 §3.2 逐任务 D1 缺跑裁定）
 
 - **D1 义务范围**：本阶段 D1 义务 = ① P0 基线 D1（`regression_p12/baseline`，两跑 +
   compare）；② 各实现分支集成到 `phase12` 后的集成 D1 一次（终态前的干净验证）；
-  ③ 终态 D1（`regression_p12/final`，两跑 + compare，空闲机器、冻结最終提交）。
+  ③ 终态 D1（`regression_p12/final`，两跑 + compare，空闲机器、冻结最终提交）。
 - **逐任务 D1**：按 Phase 11 审计判读可接受性裁定，逐任务 D1 不作为单独义务；其保护
   意图由上述终态 D1 承担（全量单测 + benchmark + scenes + objects 四层回归）。
 - 本声明随 P0 冻结清单修订记录：`docs/phase12/p0_freeze.json::amendments`

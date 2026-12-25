@@ -37,7 +37,7 @@
 | 最终 D1 双跑 + compare ok | ok=true（commit `f4cd44c`；watchdog `p12-d1-final` rc=0、3271.3s；run1/run2 各 **671 passed / 30 skipped / 0 failed**（collected 701），benchmark 30/30、scenes 5/5、objects 20/20；compare **ok=true**、notes 空） |
 | 最终清洁双检 + 纹理三查 | P3 full 9/9：geometry_clean/texture_clean 全 true，三查全 true（`runs_p12/p3/parts_textures_summary.json`） |
 | 冻结校验 | `tools/phase12/verify_freeze.py` ok=true（9 文件，1 修订：checklist §5 D1 义务范围声明，经 `p0_freeze.json::amendments` 记录） |
-| 用户批准合并 | @@USER_APPROVAL_ROW@@ |
+| 用户批准合并 | **已批准（2026-12-25 用户选择「批准合并并推送」）**；merge commit **`f2bd3ae`**（`--no-ff`，author `GimpelZhang`） |
 
 ## 2. 三列对照（Phase 11 → Phase 12 → 论文锚点；同集 + 全量双列）
 
@@ -166,4 +166,11 @@ PartNet 77、range_oven、D1 机制化等均清偿/归档）；F1–F4 硬未达
 
 ## 8. 合并与推送
 
-@@MERGE_SECTION@@
+- 合并：`phase12` → `main`，`--no-ff`，merge commit **`f2bd3ae`**（父 `f937b85`
+  + `4217801`；author `GimpelZhang`）；合并前最终 D1 在 `f4cd44c` 上完成（671 passed、
+  compare ok）。
+- 推送：`git push origin main` + `git push origin phase12` 成功（凭证取自项目内
+  `user_access_methods.txt`，不落盘打印）；`origin/main` = `f2bd3ae` 后续结项文档
+  commit 见台账。
+- 封存：Phase 12 终态 = F1–F4 硬未达（如实）、F5/F6 过、未达论文基线档；Phase 13
+  与否由用户依据 `closeout_assessment.md §5` 决定。

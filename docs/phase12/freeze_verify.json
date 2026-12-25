@@ -13,9 +13,9 @@
     },
     "docs/phase12/plan_conformance_checklist.md": {
       "ok": true,
-      "hash": "62bfacaa1939b225e31a58ee290074c24aa5b24b3316899ee08727aa74d33c2d",
+      "hash": "8c909bf8cba7e363c72e3982d664bccc03a5daf66fb92e8abb7399f70f4ecdee",
       "status": "amended",
-      "reason": "D1 obligation scope statement added (section 5) per plan 3.2 debt row (per-task D1 delegated to final D1 ruling, P0 mechanism)"
+      "reason": "D1 obligation scope statement (section 5) added per plan 3.2 debt row; P7 delivery: section 3 file statuses and section 4 delivery checklist marked complete"
     },
     "tools/phase12/final_gate.py": {
       "ok": true,
