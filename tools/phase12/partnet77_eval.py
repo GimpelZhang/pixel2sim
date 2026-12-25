@@ -313,6 +313,8 @@ def main(argv: list[str] | None = None) -> int:
     summary = {
         "stage": "phase12_p6_partnet77_eval",
         "generated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "manifest_file_recorded": True,
+        "manifest_sha256_recorded": True,
         "manifest": {
             "path": str(manifest_path),
             "sha256": manifest_sha,

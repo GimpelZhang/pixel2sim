@@ -1,0 +1,53 @@
+{
+  "ok": true,
+  "files": {
+    "configs/gate_p12.yaml": {
+      "ok": true,
+      "hash": "925c60a72a6f842644c5b58d8ad902cee96a83e7f837da735c8dfe1ecc6e895b",
+      "status": "unchanged"
+    },
+    "docs/phase12/protocol.md": {
+      "ok": true,
+      "hash": "bee0c15c6d99dca64e67cfccbb0e4093c290e718dd80065da9608bfec34d34fe",
+      "status": "unchanged"
+    },
+    "docs/phase12/plan_conformance_checklist.md": {
+      "ok": true,
+      "hash": "62bfacaa1939b225e31a58ee290074c24aa5b24b3316899ee08727aa74d33c2d",
+      "status": "amended",
+      "reason": "D1 obligation scope statement added (section 5) per plan 3.2 debt row (per-task D1 delegated to final D1 ruling, P0 mechanism)"
+    },
+    "tools/phase12/final_gate.py": {
+      "ok": true,
+      "hash": "446874a66276beef98b18f525f0b5474ae11ce3ae10e206ab25f62170b83bca3",
+      "status": "unchanged"
+    },
+    "tools/phase12/collect_gate_inputs.py": {
+      "ok": true,
+      "hash": "b7a07ea37f2632a63e18c21ed184234278e9260dafc12e74f94b20f1a73321f6",
+      "status": "unchanged"
+    },
+    "tools/phase12/verify_freeze.py": {
+      "ok": true,
+      "hash": "85ab6670f835d91dd3f205143046f3a1a963af3dc5db6d74216ac5a1cd69b524",
+      "status": "unchanged"
+    },
+    "tools/phase12/p0_baseline.py": {
+      "ok": true,
+      "hash": "ad579f23e8c27e0d35f5870d8e771a0b23a3d3d011e4035bb21551fe017aad1e",
+      "status": "unchanged"
+    },
+    "tools/phase12/p0_freeze.py": {
+      "ok": true,
+      "hash": "74b54666b29d8eb51c00271c21c8ab2a75f247f266340e46ba138d8354629572",
+      "status": "unchanged"
+    },
+    "tests/unit/metrics/test_phase12_gate.py": {
+      "ok": true,
+      "hash": "89e6b4f0f7c52adaac97ab145db16063f02f95e82bdac97cb36e485eb7edbf50",
+      "status": "unchanged"
+    }
+  },
+  "n_files": 9,
+  "n_amended": 1
+}

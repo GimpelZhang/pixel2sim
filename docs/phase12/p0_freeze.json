@@ -22,5 +22,11 @@
     "tools/phase12/p0_freeze.py": "74b54666b29d8eb51c00271c21c8ab2a75f247f266340e46ba138d8354629572",
     "tests/unit/metrics/test_phase12_gate.py": "89e6b4f0f7c52adaac97ab145db16063f02f95e82bdac97cb36e485eb7edbf50"
   },
-  "amendments": {}
+  "amendments": {
+    "docs/phase12/plan_conformance_checklist.md": {
+      "amended_at": "2026-12-25",
+      "current_hash": "62bfacaa1939b225e31a58ee290074c24aa5b24b3316899ee08727aa74d33c2d",
+      "reason": "D1 obligation scope statement added (section 5) per plan 3.2 debt row (per-task D1 delegated to final D1 ruling, P0 mechanism)"
+    }
+  }
 }
