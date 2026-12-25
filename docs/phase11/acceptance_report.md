@@ -153,7 +153,8 @@
 - **最终 D1**：`regression_p11/final/`（commit `554776b`；run1/run2 643 passed /
   30 skipped / 0 failed，compare ok=true；总 3247.3s）。
 - **冻结校验**：ok=true（6 文件 unchanged，0 修订）。
-- **watchdog**：state 将置 done；台账结项。
+- **p2s_design 终审判读（2026-12-25）**：**通过，结项成立**——收官评估「未达论文基线档」判定正确；F1–F6 两态判定与全部披露项合规（P4 裸规划 Jaccard 0.552 双列、lighting 000051 退化 0.4122、C5 1/5、PartNet sha256 差异/清单日志、range IoU 异常）；冻结校验 6 文件零修订；D1 643 零差、compare ok=true；合并 a811ebd、推送完成、台账结项。
+- **watchdog**：state 置 done；台账结项。
 
 ## 9. 对外复述纪律
 
