@@ -37,7 +37,7 @@
 | 清洁四查（交付臂 9/9） | `runs_p13/p2/texture_prior_summary.json`：geometry/texture clean，四查字段全 true，four_check_passed=true，pass_scenes 9/9 |
 | 9 文件冻结校验 | `tools/phase13/verify_freeze.py` ok（9 文件；amended 记录见 `p0_freeze.json::amendments`：CP1 F1⑥ 从严 + checklist 交付状态） |
 | 一致性清单 | `docs/phase13/plan_conformance_checklist.md` |
-| 用户批准合并 | 待用户批准（见 §8） |
+| 用户批准合并 | **已批准（2026-12-25 AskUserQuestion 选择「批准合并并推送」）**；merge commit **`c5938f1`**（`--no-ff`，author `GimpelZhang`）；终评 F5 PASS（F1/F2/F3 未达、F4 过、F5 过） |
 
 ## 2. 三列对照（Phase 12 → Phase 13 → 论文锚点；同集 + 全量双列）
 
@@ -172,5 +172,15 @@
 
 ## 8. 合并与推送
 
-- 待用户批准合并后填写（`phase13` → `main`，`--no-ff`，merge commit；push origin
-  `main` 与 `phase13`；作者 `GimpelZhang <zjunchuan@gmail.com>`）。
+- 合并：`phase13` → `main`，`--no-ff`，merge commit **`c5938f1`**（父 `c220d29`
+  + `6c2fa8b`；author `GimpelZhang <zjunchuan@gmail.com>`）。
+- 终评 `runs_p13/final_gate.json`（`collect_gate_inputs.py` + `final_gate.py`）：
+  **F1 未达、F2 未达、F3 未达（硬，如实）、F4 过、F5 过**（F5 全部完成判据 true，
+  含 user_approval_before_merge=true、merged_to_main=true、merge_commit=c5938f1）。
+- 收官评估 v3：**未达论文基线档**（全量 Obj 0.3333<0.42；DINOv3 0.6605≥0.65
+  单边过、档线需双边）；三大发现与 Phase 14 建议（实体层方法差距第一杠杆）见
+  `docs/phase13/closeout_assessment.md`。
+- 推送：`git push origin main` 与 `git push origin phase13`（凭证取自项目内
+  `user_access_methods.txt`，不落盘打印）；结果记入台账。
+- 封存：Phase 13 终态 = F1/F2/F3 硬未达（如实）、F4/F5 过、未达论文基线档；C5
+  3/5 里程碑与 DINOv3 0.6605 破 0.65 记录在案；冻结校验 ok（9 文件，5 amended）。
