@@ -75,40 +75,71 @@ def _coordinator_class():
 
     class TabletopCoordinator(SceneCoordinator):
         def _plan(self) -> dict[str, Any]:
-            result = self.client.complete(
-                TABLETOP_PLAN_PROMPT, images=self._scene_images(),
-                max_tokens=self.max_tokens)
-            self._plan_usage = dict(result.usage or {})
-            text = result.text
-            start, end = text.find("{"), text.rfind("}")
-            if start < 0 or end <= start:
-                raise ValueError("tabletop plan did not contain a JSON object")
-            plan = json.loads(text[start:end + 1])
-            objects = plan.get("objects")
-            if not isinstance(objects, list) or not objects:
-                raise ValueError("tabletop plan has no objects")
-            used: set[str] = set()
-            for index, entry in enumerate(objects, 1):
-                raw = str(entry.get("object_id") or "").strip().lower()
-                object_id = raw if _ID_RE.match(raw) else f"object_{index}"
-                while object_id in used:
-                    object_id = f"{object_id}_{index}"
-                entry["object_id"] = object_id
-                entry["free"] = True
-                used.add(object_id)
-            quadrants = ["tl", "tr", "bl", "br"]
-            counts = Counter(entry.get("region") for entry in objects)
-            for entry in objects:
-                region = entry.get("region")
-                if region not in quadrants or counts[region] <= 2:
-                    continue
-                target = min(quadrants, key=lambda q: counts[q])
-                if target == region:
-                    continue
-                counts[region] -= 1
-                counts[target] += 1
-                entry["region"] = target
-            plan["objects"] = objects
+            # Phase 11 P4: planning stability (temperature=0 planning call,
+            # deterministic input-digest plan cache, duplicate/stacking merge).
+            from p2s.agents.plan_stability import (
+                dedup_plan_objects, normalize_planned_ids, plan_input_digest)
+
+            model = getattr(self.client, "model", None)
+            digest = plan_input_digest(self.scene_input, TABLETOP_PLAN_PROMPT,
+                                       model=model)
+            cache_dir = Path(os.environ.get(
+                "P2S_PLAN_CACHE_DIR",
+                str(self.run_dir.parent / "plan_cache")))
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            cache_path = cache_dir / f"plan_{digest[:16]}.json"
+            cache_hit = False
+            if cache_path.exists():
+                try:
+                    payload = json.loads(cache_path.read_text(encoding="utf-8"))
+                    plan = payload.get("plan")
+                    if isinstance(plan, dict) and plan.get("objects"):
+                        cache_hit = True
+                        self._plan_usage = {"cache_hit": True}
+                except (OSError, ValueError):
+                    plan = None
+            if not cache_hit:
+                result = None
+                try:
+                    result = self.client.complete(
+                        TABLETOP_PLAN_PROMPT, images=self._scene_images(),
+                        max_tokens=self.max_tokens, temperature=0.0)
+                except TypeError:
+                    result = self.client.complete(
+                        TABLETOP_PLAN_PROMPT, images=self._scene_images(),
+                        max_tokens=self.max_tokens)
+                self._plan_usage = dict(result.usage or {})
+                text = result.text
+                start, end = text.find("{"), text.rfind("}")
+                if start < 0 or end <= start:
+                    raise ValueError("tabletop plan did not contain a JSON object")
+                plan = json.loads(text[start:end + 1])
+                objects = plan.get("objects")
+                if not isinstance(objects, list) or not objects:
+                    raise ValueError("tabletop plan has no objects")
+                for entry in objects:
+                    entry["free"] = True
+                plan = normalize_planned_ids({"objects": objects})
+                kept, merged = dedup_plan_objects(plan["objects"])
+                plan["objects"] = kept
+                plan["plan_stability"] = {
+                    "temperature": 0.0,
+                    "digest": digest,
+                    "dedup_merged": merged,
+                    "n_dedup_merged": len(merged),
+                }
+                cache_path.write_text(json.dumps(
+                    {"digest": digest, "model": model, "plan": plan},
+                    indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            else:
+                plan = normalize_planned_ids(plan)
+                kept, merged = dedup_plan_objects(plan["objects"])
+                plan["objects"] = kept
+                plan["plan_stability"] = {
+                    "temperature": 0.0, "digest": digest,
+                    "dedup_merged": merged,
+                    "n_dedup_merged": len(merged), "cache_hit": True,
+                }
             (self.run_dir / "scene").mkdir(parents=True, exist_ok=True)
             (self.run_dir / "scene" / "plan.json").write_text(
                 json.dumps(plan, indent=2, ensure_ascii=False) + "\n",
