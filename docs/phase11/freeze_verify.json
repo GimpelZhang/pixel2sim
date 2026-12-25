@@ -3,23 +3,27 @@
   "files": {
     "configs/gate_p11.yaml": {
       "ok": true,
-      "hash": "b271ab63430b2696c2372fff6ffa27c4a6bf2ad1c7b716cea38f765471c64406",
-      "status": "unchanged"
+      "hash": "27a29ed2ad358221de2a74b0f6b5743e9f369e0e22841a7d7ee77026cb216656",
+      "status": "amended",
+      "reason": "2026-12-25 plan-conformance amendment: F1(4) share formula switched to final-plan per-object |meas|/(|meas|+|asm|) (baseline 0.8404, legacy mean-norm kept); F3(2) added >=50% drop-from-P0 dual hard condition; F6 tier set to gate-same-source 0.42 (0.419 anchor); F4 lighting note (inherited Phase10 boundary, stricter than plan F4 literal). Threshold numeric values unchanged; F1-F6 verdicts unchanged."
     },
     "docs/phase11/protocol.md": {
       "ok": true,
-      "hash": "8ae39c4c4b39d2760307dd746e293515cd05e6fc4902dab0e3e042ff9040f4eb",
-      "status": "unchanged"
+      "hash": "8d9379e176f55b72c6b181e024576f88c9c3b1a2ca75ffb3ef06538e525d5094",
+      "status": "amended",
+      "reason": "2026-12-25 plan-conformance amendment: protocol text aligned to final plan (F1(4) share formula, F3(2) double condition, F6 tier 0.42 gate-same-source, F4 lighting disclosure) plus section 7 amendment record; thresholds unchanged."
     },
     "tools/phase11/final_gate.py": {
       "ok": true,
-      "hash": "d1d09156472910fc3a9dcc4209f5b7aefa5755a5b4bcfd1fb76fac57dece69a4",
-      "status": "unchanged"
+      "hash": "b950219b344185352014c8e0a9d8cc380286b3f44e4bc5117220c4bfe76a95f2",
+      "status": "amended",
+      "reason": "2026-12-25 plan-conformance amendment: evaluate_f3 enforces the >=50% drop-from-baseline condition in addition to hard_max; F1 share check uses the plan-formula value supplied by summary (legacy column disclosed). Threshold values unchanged."
     },
     "tools/phase11/collect_gate_inputs.py": {
       "ok": true,
-      "hash": "f5fa9eab3c5c8629ae79445e7633a6ae1c1dd2a949c7d225f63bcaf03db72c91",
-      "status": "unchanged"
+      "hash": "c2738283d510fd395bfb71df41ce511c4f380638de63c7f189d742cdf6340846",
+      "status": "amended",
+      "reason": "2026-12-25 plan-conformance amendment: carry F1 plan-formula share metadata/legacy column from precision_fix_summary.json; no threshold changes."
     },
     "tools/phase11/verify_freeze.py": {
       "ok": true,
@@ -33,5 +37,5 @@
     }
   },
   "n_files": 6,
-  "n_amended": 0
+  "n_amended": 4
 }

@@ -10,5 +10,26 @@
     "tools/phase11/verify_freeze.py": "3c9e2bb720ec8c1fc065f1265b1209ee88d529cba0ebe09d736cffd4981c9f97",
     "tools/phase11/measure_precision.py": "6e538355c9d7074c34cedba4d155389003d7bd1a3117f1320b803248f2678e4a"
   },
-  "amendments": {}
+  "amendments": {
+    "configs/gate_p11.yaml": {
+      "amended_at": "2026-12-25",
+      "current_hash": "27a29ed2ad358221de2a74b0f6b5743e9f369e0e22841a7d7ee77026cb216656",
+      "reason": "2026-12-25 plan-conformance amendment: F1(4) share formula switched to final-plan per-object |meas|/(|meas|+|asm|) (baseline 0.8404, legacy mean-norm kept); F3(2) added >=50% drop-from-P0 dual hard condition; F6 tier set to gate-same-source 0.42 (0.419 anchor); F4 lighting note (inherited Phase10 boundary, stricter than plan F4 literal). Threshold numeric values unchanged; F1-F6 verdicts unchanged."
+    },
+    "docs/phase11/protocol.md": {
+      "amended_at": "2026-12-25",
+      "current_hash": "8d9379e176f55b72c6b181e024576f88c9c3b1a2ca75ffb3ef06538e525d5094",
+      "reason": "2026-12-25 plan-conformance amendment: protocol text aligned to final plan (F1(4) share formula, F3(2) double condition, F6 tier 0.42 gate-same-source, F4 lighting disclosure) plus section 7 amendment record; thresholds unchanged."
+    },
+    "tools/phase11/final_gate.py": {
+      "amended_at": "2026-12-25",
+      "current_hash": "b950219b344185352014c8e0a9d8cc380286b3f44e4bc5117220c4bfe76a95f2",
+      "reason": "2026-12-25 plan-conformance amendment: evaluate_f3 enforces the >=50% drop-from-baseline condition in addition to hard_max; F1 share check uses the plan-formula value supplied by summary (legacy column disclosed). Threshold values unchanged."
+    },
+    "tools/phase11/collect_gate_inputs.py": {
+      "amended_at": "2026-12-25",
+      "current_hash": "c2738283d510fd395bfb71df41ce511c4f380638de63c7f189d742cdf6340846",
+      "reason": "2026-12-25 plan-conformance amendment: carry F1 plan-formula share metadata/legacy column from precision_fix_summary.json; no threshold changes."
+    }
+  }
 }

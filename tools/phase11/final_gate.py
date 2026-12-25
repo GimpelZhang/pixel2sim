@@ -117,8 +117,21 @@ def evaluate_f3(m: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
     adj = _num(m.get("adjacency_pair_offset_median_m"))
     if pair is None or pair < g["pair_at_10cm"]["hard_min"]:
         reasons.append(f"pair_at_10cm {pair} < hard min")
-    if adj is None or adj > g["adjacency_pair_offset_median_m"]["hard_max"]:
+    adj_gate = g["adjacency_pair_offset_median_m"]
+    if adj is None or adj > adj_gate["hard_max"]:
         reasons.append(f"adjacency_pair_offset_median_m {adj} > hard max")
+    drop_fraction = None
+    adj_baseline = _num(adj_gate.get("baseline"))
+    drop_min = _num(adj_gate.get("hard_drop_fraction_min"))
+    if drop_min is not None:
+        if adj_baseline is None or adj is None or adj_baseline <= 0:
+            reasons.append("adjacency_pair_offset_median_m drop condition missing baseline/value")
+        else:
+            drop_fraction = (adj_baseline - adj) / adj_baseline
+            if drop_fraction < drop_min:
+                reasons.append(
+                    f"adjacency_pair_offset_median_m drop {drop_fraction:.4f} "
+                    f"< hard min {drop_min}")
     guard = g["guardrail_no_tradeoff"]
     if guard.get("required"):
         f1 = m.get("f1_obj_at_25"), m.get("f1_ocd_cm")
@@ -133,7 +146,8 @@ def evaluate_f3(m: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
     if m.get("independent_attribution_recorded") is not True:
         reasons.append("independent attribution not recorded")
     return gate_state(m | {"pair_at_10cm": pair,
-                            "adjacency_pair_offset_median_m": adj},
+                            "adjacency_pair_offset_median_m": adj,
+                            "adjacency_pair_offset_drop_fraction": drop_fraction},
                       not reasons, reasons)
 
 

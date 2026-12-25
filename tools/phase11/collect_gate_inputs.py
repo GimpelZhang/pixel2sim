@@ -49,6 +49,10 @@ def collect(runs_root: Path = DEFAULT_RUNS,
         "pair_at_10cm": p1.get("pair_at_10cm"),
         "ocd_cm": p1.get("ocd_cm"),
         "measurement_residual_share": p1.get("measurement_residual_share"),
+        "measurement_residual_share_formula": p1.get(
+            "measurement_residual_share_formula"),
+        "measurement_residual_share_legacy_mean_norm": p1.get(
+            "measurement_residual_share_legacy_mean_norm"),
         "residual_before_after_recorded": bool(
             p1.get("residual_before_after") and residual_doc.exists()),
         "independent_attribution_recorded": bool(p1.get("independent_attribution")),

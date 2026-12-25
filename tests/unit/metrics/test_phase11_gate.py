@@ -23,11 +23,14 @@ def test_gate_config_frozen_thresholds_and_cp0_budget():
     assert cfg["F1"]["gates"]["pair_at_10cm"]["hard_min"] == 0.10
     assert cfg["F1"]["gates"]["ocd_cm"]["hard_max"] == 55.0
     assert cfg["F1"]["gates"]["measurement_residual_share"]["hard_max"] == 0.65
+    assert cfg["F1"]["gates"]["measurement_residual_share"]["baseline"] == pytest.approx(0.8403878382593548)
+    assert cfg["baseline"]["measurement_residual_share_legacy_mean_norm"] == pytest.approx(0.7866583810191614)
     assert cfg["F2"]["gates"]["scene_dinov3"]["hard_min"] == 0.65
     assert cfg["F2"]["gates"]["material_delta_e_synth"]["hard_max"] == 20.0
     assert cfg["F2"]["gates"]["closed_coverage_fixed_denominator_percent"]["hard_min"] == 60.0
     assert cfg["F3"]["gates"]["pair_at_10cm"]["hard_min"] == 0.12
     assert cfg["F3"]["gates"]["adjacency_pair_offset_median_m"]["hard_max"] == 0.08
+    assert cfg["F3"]["gates"]["adjacency_pair_offset_median_m"]["hard_drop_fraction_min"] == 0.50
     assert cfg["F4"]["ycb_c5"]["hard_min"] == 3
     assert cfg["F4"]["plan_stability"]["jaccard_hard_min"] == 0.90
     assert cfg["F4"]["material_delta_e"]["hard_max"] == 28.0
@@ -122,3 +125,18 @@ def test_f4_stability_blocks_duplicate_or_low_jaccard():
     out = build_gate({"F4": f4}, cfg)["F4"]
     assert out["passed"] is False
     assert sum(1 for r in out["reasons"] if "plan_stability" in r or "duplicate" in r) >= 2
+
+
+def test_f3_drop_condition_blocks_insufficient_reduction():
+    from tools.phase11.final_gate import build_gate
+    import copy
+
+    cfg = copy.deepcopy(_cfg())
+    cfg["F3"]["gates"]["adjacency_pair_offset_median_m"]["baseline"] = 0.15
+    f3 = {"pair_at_10cm": 0.15, "adjacency_pair_offset_median_m": 0.079,
+          "obj_at_25": 0.43, "ocd_cm": 50.0, "f1_obj_at_25": 0.43,
+          "f1_ocd_cm": 50.0, "independent_attribution_recorded": True}
+    out = build_gate({"F3": f3}, cfg)["F3"]
+    assert out["passed"] is False
+    assert any("drop" in r for r in out["reasons"])
+    assert out["values"]["adjacency_pair_offset_drop_fraction"] < 0.5

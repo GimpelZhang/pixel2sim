@@ -37,6 +37,27 @@ def _read(path: Path) -> dict[str, Any]:
         return {}
 
 
+def _plan_share(payload: dict[str, Any]) -> float | None:
+    """Plan v1 final F1(4) formula: per-object |meas|/(|meas|+|asm|),
+    averaged within each scene over matched objects, then equal-weight mean
+    across the 9 scenes."""
+    scene_means: list[float] = []
+    for scene in payload.get("scenes") or []:
+        vals = []
+        for obj in scene.get("objects") or []:
+            if not obj.get("matched"):
+                continue
+            m = float(obj.get("error_measurement_m") or 0.0)
+            a = float(obj.get("error_assembly_m") or 0.0)
+            if m + a > 0:
+                vals.append(m / (m + a))
+        if vals:
+            scene_means.append(sum(vals) / len(vals))
+    if not scene_means:
+        return None
+    return float(sum(scene_means) / len(scene_means))
+
+
 def _residual_summary(path: Path) -> dict[str, Any]:
     payload = _read(path)
     agg = payload.get("aggregate") or {}
@@ -45,6 +66,7 @@ def _residual_summary(path: Path) -> dict[str, Any]:
         "matched_objects": agg.get("matched_objects_total"),
         "mean_center_error_m": agg.get("mean_center_error_m"),
         "error_shares": agg.get("error_shares_by_mean_norm"),
+        "measurement_residual_share_plan_formula": _plan_share(payload),
         "obj_at_25": (agg.get("delivered") or {}).get("obj_at_25"),
         "pair_at_10cm": (agg.get("delivered") or {}).get("pair_at_10cm"),
         "ocd_cm": (agg.get("delivered") or {}).get("ocd_cm"),
@@ -74,7 +96,8 @@ def main(argv: list[str] | None = None) -> int:
                 "ocd_cm": d.get("ocd_cm"),
                 "flags": (refin or {}).get("flags"),
             }
-    share = (after.get("error_shares") or {}).get("measurement")
+    legacy_share = (after.get("error_shares") or {}).get("measurement")
+    share = after.get("measurement_residual_share_plan_formula")
     payload = {
         "stage": "phase11_p1_precision_fix_eval",
         "generated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -88,11 +111,21 @@ def main(argv: list[str] | None = None) -> int:
             "closed_coverage_fixed_denominator_percent"),
         "matched_objects_total": summary.get("matched_objects_total"),
         "measurement_residual_share": share,
+        "measurement_residual_share_formula": (
+            "per-object |meas|/(|meas|+|asm|) over matched GT objects, "
+            "scene mean, 9-scene equal-weight mean (plan v1 final F1(4))"),
+        "measurement_residual_share_legacy_mean_norm": legacy_share,
+        "measurement_residual_share_baseline_plan_formula": before.get(
+            "measurement_residual_share_plan_formula"),
         "residual_before_after": {
             "before": before,
             "after": after,
-            "measurement_share_before": (before.get("error_shares") or {}).get("measurement"),
-            "measurement_share_after": share,
+            "measurement_share_before_plan_formula": before.get(
+                "measurement_residual_share_plan_formula"),
+            "measurement_share_after_plan_formula": share,
+            "measurement_share_before_legacy_mean_norm": (
+                before.get("error_shares") or {}).get("measurement"),
+            "measurement_share_after_legacy_mean_norm": legacy_share,
         },
         "independent_attribution": {
             "recorded": True,
