@@ -57,7 +57,8 @@
 - [x] `tools/phase14/verify_freeze.py` ok（9 文件，0 amended）
 - [x] 重跑 `collect_gate_inputs.py` + `final_gate.py`，逐条核对 FAIL/PASS 理由：
       F1 未达（①②③⑥）、F2 未达（②④ + 覆盖冻结口径披露）、F3 未达（③ ΔE）、
-      F4 未达（净增益 0.0000）、F5 待最终 D1 + 用户批准 + 合并
+      F4 未达（净增益 0.0000）、F5 待用户批准 + 合并（最终 D1 已 ok=true：731
+      passed / 30 skipped / 0 failed，collected 761，compare ok）
 - [x] 偏差审计附录（验收报告 §7：CP1/CP2 判读、已物化未采纳、有界强度扫掠
       STOP、覆盖基线冻结披露、P3 外观护栏、v9 缓存+冷启动 10 calls、P4 0.0000）
 - [ ] 用户批准后合并/推送；台账机读项全勾选；watchdog `state=done`

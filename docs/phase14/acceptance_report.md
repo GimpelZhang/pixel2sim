@@ -34,7 +34,7 @@
 | 收官评估 v4（档线 = F1①≥0.42 且 DINOv3≥0.65） | `docs/phase14/closeout_assessment.md`：**未达论文基线档——DINOv3 已过（0.6585≥0.65），档线只差 Obj（0.3333<0.42，差 0.087）** |
 | 验收报告 | 本文件 |
 | Phase 15 交接 | `docs/phase14/phase15_handoff.md` |
-| 最终 D1 双跑 + compare ok | **待最终 D1 完成填入**（`regression_p14/final`；watchdog `p14-d1-final`） |
+| 最终 D1 双跑 + compare ok | **ok=true**（commit `9f7add6`；空闲机器；watchdog `p14-d1-final2` rc=0、3604.1 s）：run1/run2 各 **731 passed / 30 skipped / 0 failed**（collected 761），benchmark 30/30、scenes 5/5、objects 20/20（physics 10/20），compare **ok=true**（notes 空） |
 | 清洁四查（交付臂 9/9） | `runs_p14/p2/texture_prior_summary.json`：four_check_passed=true，pass_scenes 9/9 |
 | 9 文件冻结校验 | `tools/phase14/verify_freeze.py` ok（9 文件；amended 0） |
 | 一致性清单 | `docs/phase14/plan_conformance_checklist.md` |
@@ -63,7 +63,7 @@
 | 方法臂净增益（全量 Obj） | —（oracle 上界 +0.0444 参照） | **0.0000**（0.3333 vs 0.3333） | — | 阈值 ≥+0.05 |
 | 实体分裂物化/采纳 | 0/5 提案 | **已物化 5/5 / 已采纳 0** | — | ≥3/5 |
 | 先验库留出残差中位 | 0.40–0.69 | **0.209–0.473**（wood 0.209/stone 0.225/fabric 0.473） | — | ≤0.15 |
-| D1 回归 | baseline 685 / final 713 | baseline **724** / final **待填** | — | compare ok |
+| D1 回归 | baseline 685 / final 713 | baseline **724** / final **731**（+7：P1 4 + P3 3） | — | compare ok |
 
 ## 3. 四大发现（收官核心结论）
 
@@ -153,7 +153,8 @@
 | 6 | P3 真实域修复（测量重查+碰撞求解参数） | 精确 `mj_geomDistance` 碰撞求解（冻结信任区间内，1 轮/场景）修 000055/000057；复用 v9 缓存 + 冷启动 10 calls | C5 5/5（+2）；F3③ ΔE 34.85 未达如实 |
 | 7 | P3 材质 ΔE 修正 | 色度标定护栏采纳 000055/000051，其余回退；ΔE 36.95→34.85 | 未达 28 如实 |
 | 8 | P4 方法臂 | 护栏采纳子集（merge_refine）；净增益 0.0000 | F4 未达如实（方法杠杆不足） |
-| 9 | CP1/CP2 复核 | `p2s_design` 跨会话确认 2026-12-27（F1 判定、已物化未采纳分列、F2 有界扫掠、覆盖基线保持冻结、C5 5/5 与 F3 判定） | 判读入档 |
+| 9 | CP1/CP2 复核 | `p2s_design` 跨会话确认 2026-12-27（F1 判定、已物化未采纳分列、F2 有界扫掠、覆盖基线保持冻结、C5 5/5 与 F3 判定；终审定案五天花板谱系与「DINOv3 已过、档线只差 Obj」口径） | 判读入档 |
+| 10 | 最终 D1 双跑 | 首跑与并发任务同机（commit `e014033`）因 `fit_program` 30s 墙钟预算漂移 compare 失败；空闲机器重跑（`9f7add6`，`p14-d1-final2`）compare ok=true | 非代码回归；记入 D1 纪律（空闲机器执行） |
 
 ## 8. 合并与推送
 
