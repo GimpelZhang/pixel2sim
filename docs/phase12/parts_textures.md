@@ -97,5 +97,5 @@
 - §6 文件：`src/p2s/dsl/textures.py`、`src/p2s/scene/parts_enrich.py` 存在且为
   入口；`tools/phase9/clean_render_audit.py` 已升级三查；
   `tools/phase12/parts_textures_eval.py` 为评估入口。
-- 纹理纪律：仅 builtin 程序化纹理（无图像文件资产、无观测哈希、参数来源记录）；强度参数与扫描记录在 `appearance_params.json::procedural_textures[].strength`。
+- 纹理纪律：仅 builtin 程序化纹理（无图像文件资产、无观测哈希、参数来源记录）；强度参数与扫描记录在 `appearance_params.json::procedural_textures[].strength`。既有 Phase 9 单测 `test_clean_render_audit_allows_declared_procedural_texture` 按三查升级更新为「文件纹理资产不再合规（no_image_file_assets=false, texture_clean=false）」。
 - 计划偏差：无（CP1 纹理强度扫描按 p2s_design 建议在 P3 收尾前完成并记录）；F2 未达如实；未改阈值/仪器/比较集合。
