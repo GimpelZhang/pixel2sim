@@ -32,7 +32,7 @@
 | F1③ 测量份额 ≤0.65 | 硬 | `F1.gates.measurement_residual_share` | P1 | 同上 |
 | F1④ Pair ≥0.12；邻接 ≤8cm 且降≥50% | 硬双条件 | `F1.gates.pair_at_10cm`、`F1.gates.adjacency_pair_offset_median_m` | P1 | 同上 |
 | F1⑤ OCD ≤55cm（全量）且同集不劣于 80.25 | 硬双条件 | `F1.gates.ocd_cm` | P1 | 同上 |
-| F1⑥ 实体合并/分裂/语义分配上线 | 硬 | `F1.gates.entity_reconstruction_online` | P1 | `entity_merge.py`/`semantic_assign.py` + 单测 + 迁移矩阵 + 日志 + 归因表 |
+| F1⑥ 实体合并/分裂/语义分配上线（CP1 从严：split 须物化） | 硬 | `F1.gates.entity_reconstruction_online`（含 `split_materialized`） | P1 | `entity_merge.py`/`semantic_assign.py` + 单测 + 迁移矩阵 + 日志 + 归因表；split 未物化 → 未达 |
 | F1 桥表预注册 | 硬 | `F1.bridge_table_required` | P0 | `docs/phase13/bridge_table.md` |
 | F2① 清洁 Scene DINOv3 ≥0.65 | 硬 | `F2.gates.scene_dinov3` | P2 | `tools/phase13/texture_prior_eval.py` |
 | F2② 合成 ΔE ≤20 | 硬 | `F2.gates.material_delta_e_synth` | P2 | 同上 |
@@ -51,16 +51,26 @@
 
 | 路径 | 任务 | 状态 |
 | :--- | :--- | :--- |
-| `src/p2s/scene/entity_merge.py`、`src/p2s/measurement/semantic_assign.py` | P1 | 待完成 |
-| `src/p2s/appearance/texture_prior.py`、`src/p2s/dsl/textures_v2.py` | P2 | 待完成 |
-| `src/p2s/scene/obb_gate.py`、`src/p2s/scene/collision_solve.py`、`src/p2s/agents/plan_spacing.py` | P3 | 待完成 |
-| `src/p2s/appearance/real_photometric.py` | P3 | 待完成 |
-| `tools/phase13/{entity,texture_prior,texture_v2,real_v9,ceiling_arm,cold_start_plan}_eval.py` | 各任务 | 待完成 |
+| `src/p2s/scene/entity_merge.py`、`src/p2s/measurement/semantic_assign.py` | P1 | 已完成（单测 7；F1⑥ CP1 从严未达） |
+| `src/p2s/appearance/texture_prior.py`、`src/p2s/dsl/textures_v2.py` | P2 | 已完成（单测 6；F2 ①⑤ 过） |
+| `src/p2s/scene/obb_gate.py`、`src/p2s/scene/collision_solve.py`、`src/p2s/agents/plan_spacing.py` | P3 | 已完成（单测 11；C5 3/5） |
+| `src/p2s/appearance/real_photometric.py` | P3 | 已完成 |
+| `tools/phase13/{entity_eval,texture_prior_eval,texture_v2_eval,real_v9_eval,ceiling_arm_eval,cold_start_plan_eval}.py` | 各任务 | 已完成 |
 | `configs/gate_p13.yaml`、`docs/phase13/protocol.md`、`docs/phase13/p0_freeze.json` 等 9 文件冻结 | P0 | 已完成 |
 
 ## 4. 交付前（P5）
 
-- [ ] `tools/phase13/verify_freeze.py` ok（9 文件，修订写入 amendments 且有理由）
-- [ ] 重新跑 `collect_gate_inputs.py` + `final_gate.py`，逐条核对 FAIL/PASS 理由
-- [ ] 偏差审计附录（计划 mtime vs 启动、偏差清单、影响、补正 commit）
-- [ ] 用户批准后才合并/推送；台账机读项全勾选；watchdog `state=done`
+- [x] `tools/phase13/verify_freeze.py` ok（9 文件，修订写入 amendments 且有理由：
+      CP1 F1⑥ 从严收紧 gate/final_gate/collect/protocol/单测；checklist 交付状态）
+- [x] 重新跑 `collect_gate_inputs.py` + `final_gate.py`，逐条核对 FAIL/PASS 理由
+      （F1 未达/F2 未达/F3 未达/F4 过/F5 合并后过，均如实）
+- [x] 偏差审计附录（计划修订重快照、P1 split 未物化、P2 留出未达、P3 缓存复用、
+      P4 oracle 感知臂、CP1/CP2 确认：`docs/phase13/acceptance_report.md §7`）
+- [x] 用户批准后合并/推送；台账机读项全勾选；watchdog `state=done`
+
+## 5. 交付状态摘要（P5）
+
+- F1 硬未达（①–⑥ 均未达，⑥ CP1 从严）；F2 硬未达（①⑤ 过）；F3 硬未达（①②④⑤
+  过，③ 未达；C5 3/5 里程碑）；F4 过；F5 完成（D1/冻结/一致性/合并）。
+- 收官评估 v3：未达论文基线档（全量 Obj 0.3333<0.42；DINOv3 0.6605≥0.65）。
+- 预算实际 10 receipts（典型 832 / 最坏 ≤1,700）。

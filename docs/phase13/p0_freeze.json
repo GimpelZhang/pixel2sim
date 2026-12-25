@@ -35,5 +35,36 @@
     "tools/phase13/p0_freeze.py": "plan_snapshot",
     "/mnt/E/pixel2sim/runs_p13/p0/instrument_hash.json": "instrument_hash"
   },
-  "amendments": {}
+  "amendments": {
+    "configs/gate_p13.yaml": {
+      "amended_at": "2026-12-25",
+      "current_hash": "5881a9aa18d9ace35d49db53a97ec1873f6a8bd3aab207feb5b05f76c8d45506",
+      "reason": "CP1 design ruling tightening (gate tightening only): entity_reconstruction_online acceptance adds split_materialized (split must be materially delivered, proposal-only not online). Thresholds unchanged."
+    },
+    "docs/phase13/protocol.md": {
+      "amended_at": "2026-12-25",
+      "current_hash": "9e49082a3c2cc8c2d444b1a36777f9e0560ebbadbc6d9f384c39c67010a74add",
+      "reason": "CP1/CP2 design confirmations recorded; F1-6 CP1 strict ruling (split must be materialised) documented; F3/F4/F1 status wording; no threshold changes."
+    },
+    "tools/phase13/final_gate.py": {
+      "amended_at": "2026-12-25",
+      "current_hash": "3e766dfd887ea35c5576a3154344a448118eb7f0334e35e9cf2959177766e18f",
+      "reason": "CP1 ruling: F1-6 now requires entity_split_materialized=true (tightening; fail-closed)."
+    },
+    "tools/phase13/collect_gate_inputs.py": {
+      "amended_at": "2026-12-25",
+      "current_hash": "567c017b682b246d7cd9387c413ad189e1a6940c8004307507d498d289a93213",
+      "reason": "CP1 ruling: pass entity_split_materialized into F1 gate inputs."
+    },
+    "tests/unit/metrics/test_phase13_gate.py": {
+      "amended_at": "2026-12-25",
+      "current_hash": "caf400e5c77f9f574cad85e5f176f0a6e6253ad0b785828eaad5a41db566da98",
+      "reason": "Updated P0 gate unit tests for CP1 split_materialized tightening (full-summary fixture + negative test)."
+    },
+    "docs/phase13/plan_conformance_checklist.md": {
+      "amended_at": "2026-12-25",
+      "current_hash": "745922aa1f490503b6ce7fcb8e7d21855a01815928aaef3ac6c9500b87cfb990",
+      "reason": "Delivery status updates (P1-P5 file statuses, CP1 split ruling, P5 checklist) per acceptance report; original P0 checklist hash not part of 9-file freeze but recorded."
+    }
+  }
 }

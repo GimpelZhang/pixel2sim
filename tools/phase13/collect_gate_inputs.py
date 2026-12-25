@@ -58,6 +58,7 @@ def collect(runs_root: Path = DEFAULT_RUNS) -> dict[str, Any]:
         "entity_per_scene_log_recorded": bool(p1.get("entity_per_scene_log_recorded")),
         "entity_attribution_table_recorded": bool(
             p1.get("entity_attribution_table_recorded")),
+        "entity_split_materialized": bool(p1.get("entity_split_materialized")),
         "bridge_table_recorded": bool(p1.get("bridge_table_recorded")),
         "dual_column_recorded": bool(p1.get("dual_column_recorded")),
     } if p1 else {}

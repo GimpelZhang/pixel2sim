@@ -3,23 +3,27 @@
   "files": {
     "configs/gate_p13.yaml": {
       "ok": true,
-      "hash": "acd2302c8e422f86e1550213055565a9abaf76ba910343e76700c6ebd38b0ff4",
-      "status": "unchanged"
+      "hash": "5881a9aa18d9ace35d49db53a97ec1873f6a8bd3aab207feb5b05f76c8d45506",
+      "status": "amended",
+      "reason": "CP1 design ruling tightening (gate tightening only): entity_reconstruction_online acceptance adds split_materialized (split must be materially delivered, proposal-only not online). Thresholds unchanged."
     },
     "docs/phase13/protocol.md": {
       "ok": true,
-      "hash": "f623c325f30acfd3bb9fbc4caa5765e3cf12f989d75d4041d1b6952f9a7af71c",
-      "status": "unchanged"
+      "hash": "9e49082a3c2cc8c2d444b1a36777f9e0560ebbadbc6d9f384c39c67010a74add",
+      "status": "amended",
+      "reason": "CP1/CP2 design confirmations recorded; F1-6 CP1 strict ruling (split must be materialised) documented; F3/F4/F1 status wording; no threshold changes."
     },
     "tools/phase13/final_gate.py": {
       "ok": true,
-      "hash": "f4da4900b6bdefc02507750c833e0779fb68473c38c72552f9b76f2770695c3e",
-      "status": "unchanged"
+      "hash": "3e766dfd887ea35c5576a3154344a448118eb7f0334e35e9cf2959177766e18f",
+      "status": "amended",
+      "reason": "CP1 ruling: F1-6 now requires entity_split_materialized=true (tightening; fail-closed)."
     },
     "tools/phase13/collect_gate_inputs.py": {
       "ok": true,
-      "hash": "d8fe748c99eadf4a29a3eec08d98801d98241d88ceae256b56452d6988147956",
-      "status": "unchanged"
+      "hash": "567c017b682b246d7cd9387c413ad189e1a6940c8004307507d498d289a93213",
+      "status": "amended",
+      "reason": "CP1 ruling: pass entity_split_materialized into F1 gate inputs."
     },
     "tools/phase13/verify_freeze.py": {
       "ok": true,
@@ -33,8 +37,9 @@
     },
     "tests/unit/metrics/test_phase13_gate.py": {
       "ok": true,
-      "hash": "b8543a611815beccb674f7562688106bcc7bdd2903fb3bde6b7f33e82266d709",
-      "status": "unchanged"
+      "hash": "caf400e5c77f9f574cad85e5f176f0a6e6253ad0b785828eaad5a41db566da98",
+      "status": "amended",
+      "reason": "Updated P0 gate unit tests for CP1 split_materialized tightening (full-summary fixture + negative test)."
     },
     "tools/phase13/p0_freeze.py": {
       "ok": true,
@@ -48,5 +53,5 @@
     }
   },
   "n_files": 9,
-  "n_amended": 0
+  "n_amended": 5
 }
