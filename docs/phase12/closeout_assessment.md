@@ -46,7 +46,7 @@ F2① 清洁 Scene DINOv3 ≥ **0.65**。
 | 规划稳定性 Jaccard（管线 / 裸） | 1.0 / 0.552（0.333–0.667） | **1.0 / 裸 0.352（0.25–0.50）**，重复新增 0 | — | 管线 ≥0.9，重复新增 0；裸披露 |
 | range IoU（全部收窄对象） | 0.1987（7 对象 11 关节） | 0.1987（冻结沿用；layout08 range_oven 0.453 可信） | — | — |
 | PartNet 抽样 | 12（pilot-500，非官方 77） | **12/12（SINGAPO 77 清单确定性前缀）**；rest P-Pen 0%，any-state 0/12 | — | ≥10 对象 E.6 |
-| D1 回归 | baseline 643 passed；final 643 | baseline 654；final @@D1_COUNT@@ | — | compare ok |
+| D1 回归 | baseline 643 passed；final 643 | baseline 654；final 671 passed / 30 skipped / 0 failed（collected 701；benchmark 30/30、scenes 5/5、objects 20/20；compare ok） | — | compare ok |
 
 ## 3. 本阶段核心发现与机制（含负结果）
 

@@ -34,7 +34,7 @@
 | 收官评估 v2（档线判定 + 剩余差距 + Phase 13 建议） | `docs/phase12/closeout_assessment.md`：**未达论文基线档**（Obj 0.3333<0.42；DINOv3 0.6108<0.65） |
 | 验收报告 | 本文件 |
 | Phase 13 交接 | `docs/phase12/phase13_handoff.md` |
-| 最终 D1 双跑 + compare ok | @@FINAL_D1_ROW@@ |
+| 最终 D1 双跑 + compare ok | ok=true（commit `f4cd44c`；watchdog `p12-d1-final` rc=0、3271.3s；run1/run2 各 **671 passed / 30 skipped / 0 failed**（collected 701），benchmark 30/30、scenes 5/5、objects 20/20；compare **ok=true**、notes 空） |
 | 最终清洁双检 + 纹理三查 | P3 full 9/9：geometry_clean/texture_clean 全 true，三查全 true（`runs_p12/p3/parts_textures_summary.json`） |
 | 冻结校验 | `tools/phase12/verify_freeze.py` ok=true（9 文件，1 修订：checklist §5 D1 义务范围声明，经 `p0_freeze.json::amendments` 记录） |
 | 用户批准合并 | @@USER_APPROVAL_ROW@@ |
@@ -64,7 +64,7 @@
 | 规划稳定性 Jaccard（管线/裸） | 1.0 / 0.552（0.333–0.667） | **1.0 / 裸 0.352（0.25–0.50）**，重复新增 0 | — | 管线 ≥0.9、重复新增 0；裸披露 |
 | range IoU（全部收窄对象） | 0.1987（7 对象 11 关节） | 0.1987（冻结沿用；layout08 range_oven 0.453 可信） | — | — |
 | PartNet 抽样 | 12（pilot-500） | **12/12（SINGAPO 77 前缀）**；rest P-Pen 0%、any 0/12 | — | ≥10 对象 E.6 |
-| D1 回归 | baseline 643 / final 643 | baseline **654** / final @@D1_COUNT@@ | — | compare ok |
+| D1 回归 | baseline 643 / final 643 | baseline **654** / final 671 passed / 30 skipped / 0 failed（collected 701；benchmark 30/30、scenes 5/5、objects 20/20；compare ok） | — | compare ok |
 
 ### 2.1 匹配集合迁移矩阵（P11 P3 / P11 P1 → P12）
 
@@ -139,7 +139,7 @@ PartNet 77、range_oven、D1 机制化等均清偿/归档）；F1–F4 硬未达
 
 - 基线：`regression_p12/baseline`（commit `659bb64`）654 passed / 30 skipped / 0
   failed，benchmark 30/30、scenes 5/5、objects 20/20，compare ok（见 §3 P0）。
-- 终态：@@FINAL_D1_SECTION@@
+- 终态：`regression_p12/final`（commit `f4cd44c`，空闲机器，watchdog `p12-d1-final` rc=0、3271.3s）：run1/run2 均 ok=true，unit **671 passed / 30 skipped / 0 failed**（collected 701；654 基线 + P1/P2/P3/P4 新增 17 条单测），benchmark 30/30、scenes 5/5、objects 20/20（physics 10/20）；`comparison.json` **ok=true**（notes 空）。
 
 ## 7. 冻结校验与一致性
 
