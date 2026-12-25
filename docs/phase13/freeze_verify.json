@@ -1,0 +1,52 @@
+{
+  "ok": true,
+  "files": {
+    "configs/gate_p13.yaml": {
+      "ok": true,
+      "hash": "acd2302c8e422f86e1550213055565a9abaf76ba910343e76700c6ebd38b0ff4",
+      "status": "unchanged"
+    },
+    "docs/phase13/protocol.md": {
+      "ok": true,
+      "hash": "f623c325f30acfd3bb9fbc4caa5765e3cf12f989d75d4041d1b6952f9a7af71c",
+      "status": "unchanged"
+    },
+    "tools/phase13/final_gate.py": {
+      "ok": true,
+      "hash": "f4da4900b6bdefc02507750c833e0779fb68473c38c72552f9b76f2770695c3e",
+      "status": "unchanged"
+    },
+    "tools/phase13/collect_gate_inputs.py": {
+      "ok": true,
+      "hash": "d8fe748c99eadf4a29a3eec08d98801d98241d88ceae256b56452d6988147956",
+      "status": "unchanged"
+    },
+    "tools/phase13/verify_freeze.py": {
+      "ok": true,
+      "hash": "1e68ecf97dbf50cd4b7f420e5ceece2f5dd7b2a5588bdcc86e8c8a748008a7dd",
+      "status": "unchanged"
+    },
+    "tools/phase9/clean_render_audit.py": {
+      "ok": true,
+      "hash": "a7d99551a21758c579be926db7cfe7f9d150aa3a93f0aabcf6102873fcd624e4",
+      "status": "unchanged"
+    },
+    "tests/unit/metrics/test_phase13_gate.py": {
+      "ok": true,
+      "hash": "b8543a611815beccb674f7562688106bcc7bdd2903fb3bde6b7f33e82266d709",
+      "status": "unchanged"
+    },
+    "tools/phase13/p0_freeze.py": {
+      "ok": true,
+      "hash": "70d1677803aeaddfb7f0ea097a6a834131474492638fc81bc8af4efe7606677d",
+      "status": "unchanged"
+    },
+    "/mnt/E/pixel2sim/runs_p13/p0/instrument_hash.json": {
+      "ok": true,
+      "hash": "a81dd39f2a9fd2cf2917854c49cf97379c2a32a48c715b3e70ef48f14947fd4d",
+      "status": "unchanged"
+    }
+  },
+  "n_files": 9,
+  "n_amended": 0
+}
