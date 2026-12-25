@@ -187,38 +187,47 @@ def _measure_scene(scene: str, run_root: Path, calibrated_priors: dict[str, Any]
 
 
 def _stage_measure(run_root: Path, out_root: Path, adapted: Path,
-                   scenes: list[str]) -> dict[str, Any]:
+                   scenes: list[str], *, reuse_prior_calibration: bool = False
+                   ) -> dict[str, Any]:
     from p2s.agents.real_runner import score_scene_artifacts
     from p2s.measurement.fixture_priors import load_fixture_priors
     from p2s.measurement.prior_calibration import calibrate_priors
 
     base_priors = load_fixture_priors()
-    observations: list[dict[str, Any]] = []
-    for scene in scenes:
-        run_dir = run_root / scene
-        if not (run_dir / "objects").is_dir():
-            continue
-        for obj_dir in sorted(p for p in (run_dir / "objects").iterdir()
-                              if p.is_dir()):
-            facts = _read(obj_dir / "facts.json")
+    existing_cal = _read(out_root / "prior_calibration.json")
+    if reuse_prior_calibration and existing_cal.get("priors"):
+        # keep one calibration across rerun batches (same unsupervised
+        # first-pass observations; no GT) so already-measured scenes stay
+        # consistent and re-measuring them is idempotent
+        calibration = existing_cal
+    else:
+        observations: list[dict[str, Any]] = []
+        for scene in scenes:
+            run_dir = run_root / scene
+            if not (run_dir / "objects").is_dir():
+                continue
             plan = _read(run_dir / "scene" / "plan.json")
             plan_map = {str(e.get("object_id")): e
                         for e in plan.get("objects") or []}
-            cat = ((plan_map.get(obj_dir.name) or {}).get("category")
-                   or facts.get("category") or "")
-            if not cat:
-                obj = _read(obj_dir / "object.json")
-                cat = obj.get("category_name") or ""
-            ub = _evidence_union_box(obj_dir)
-            if not ub:
-                continue
-            observations.append({"scene": scene, "object_id": obj_dir.name,
-                                 "category": cat,
-                                 "size": (ub["box"] or {}).get("size")})
-    calibration = calibrate_priors(base_priors, observations,
-                                   min_observations=3, q_hi=90.0)
+            for obj_dir in sorted(p for p in (run_dir / "objects").iterdir()
+                                  if p.is_dir()):
+                facts = _read(obj_dir / "facts.json")
+                cat = ((plan_map.get(obj_dir.name) or {}).get("category")
+                       or facts.get("category") or "")
+                if not cat:
+                    obj = _read(obj_dir / "object.json")
+                    cat = obj.get("category_name") or ""
+                ub = _evidence_union_box(obj_dir)
+                if not ub:
+                    continue
+                observations.append({"scene": scene,
+                                     "object_id": obj_dir.name,
+                                     "category": cat,
+                                     "size": (ub["box"] or {}).get("size")})
+        calibration = calibrate_priors(base_priors, observations,
+                                       min_observations=3, q_hi=90.0)
+        _write(out_root / "prior_calibration.json", calibration)
     calibrated_priors = calibration["priors"]
-    _write(out_root / "prior_calibration.json", calibration)
     report: dict[str, Any] = {
         "stage": "phase12_p5_measure_migration",
         "generated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -236,6 +245,11 @@ def _stage_measure(run_root: Path, out_root: Path, adapted: Path,
         scene_rep = _measure_scene(scene, run_root, calibrated_priors)
         scene_input = adapted / scene
         truth_path = scene_input.parent / f"{scene}_gt" / "truth.json"
+        # archive the pre-measure scene scan so the scorer re-scans the moved
+        # scene.xml instead of reusing a stale scene_report.json
+        scene_report = run_dir / "scene" / "scene_report.json"
+        if scene_report.exists():
+            scene_report.replace(run_dir / "scene" / "scene_report.pre_measure.json")
         try:
             after = score_scene_artifacts(scene, run_dir, scene_input, truth_path)
         except Exception as exc:
@@ -268,6 +282,62 @@ def _stage_measure(run_root: Path, out_root: Path, adapted: Path,
                 payload["scenes"][idx] = new
         _write(summary_path, payload)
     _write(out_root / "measure_migration.json", report)
+    return report
+
+
+def _stage_rescore(run_root: Path, adapted: Path, out_root: Path,
+                   scenes: list[str]) -> dict[str, Any]:
+    """Re-score scenes from the current scene.xml (fresh scan, zero calls)."""
+    from p2s.agents.real_runner import score_scene_artifacts
+
+    report: dict[str, Any] = {
+        "stage": "phase12_p5_rescore",
+        "generated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "scenes": {},
+    }
+    for scene in scenes:
+        run_dir = run_root / scene
+        if not (run_dir / "scene" / "scene.xml").exists():
+            report["scenes"][scene] = {"error": "missing scene.xml"}
+            continue
+        before = _read(run_dir / "real_summary.json")
+        sr = run_dir / "scene" / "scene_report.json"
+        if sr.exists():
+            sr.replace(run_dir / "scene" / "scene_report.pre_rescore.json")
+        scene_input = adapted / scene
+        truth_path = scene_input.parent / f"{scene}_gt" / "truth.json"
+        try:
+            after = score_scene_artifacts(scene, run_dir, scene_input, truth_path)
+        except Exception as exc:
+            after = dict(before)
+            after["rescore_error"] = f"{type(exc).__name__}: {exc}"
+        calls = after.get("total_calls")
+        if calls is None:
+            calls = before.get("total_calls")
+        after["total_calls"] = calls
+        _write(run_dir / "real_summary.json", after)
+        report["scenes"][scene] = {
+            "before": {k: before.get(k) for k in (
+                "ppen_percent", "max_penetration_m", "checked_pairs",
+                "c5_ok", "interaction_ok")},
+            "after": {k: after.get(k) for k in (
+                "ppen_percent", "max_penetration_m", "checked_pairs",
+                "c5_ok", "interaction_ok")},
+        }
+        print(f"[p5-rescore] {scene}: ppen {before.get('ppen_percent')}->"
+              f"{after.get('ppen_percent')} c5 {before.get('c5_ok')}->"
+              f"{after.get('c5_ok')} inter {after.get('interaction_ok')}",
+              flush=True)
+    mm = _read(out_root / "measure_migration.json")
+    if mm.get("scenes"):
+        for scene, row in mm["scenes"].items():
+            if isinstance(row, dict) and (run_root / scene / "real_summary.json").exists():
+                new = _read(run_root / scene / "real_summary.json")
+                row["after"] = {k: new.get(k) for k in (
+                    "ppen_percent", "max_penetration_m", "c5_ok",
+                    "interaction_ok")}
+        _write(out_root / "measure_migration.json", mm)
+    _write(out_root / "rescore_report.json", report)
     return report
 
 
@@ -309,19 +379,40 @@ def _boundary(appearance_root: Path, out_path: Path, scenes: list[str]) -> dict:
 
 
 def _stability(out_root: Path, scenes: list[str], plan_cache: Path) -> None:
+    import time as _time
+
     import tools.phase11.plan_stability as ps
 
-    ps.main(["--scenes", ",".join(scenes),
-             "--cache-dir", str(plan_cache),
-             "--out", str(out_root / "plan_stability.json")])
-    ps.main(["--scenes", ",".join(scenes),
-             "--no-cache",
-             "--out", str(out_root / "plan_stability_raw.json")])
+    def _run_with_retry(name: str, extra: list[str], attempts: int = 4) -> None:
+        out_path = out_root / name
+        out_name = out_path.name
+        for attempt in range(1, attempts + 1):
+            ps.main(["--scenes", ",".join(scenes), "--out-name", out_name,
+                     "--out", str(out_path)] + extra)
+            payload = _read(out_path)
+            rows = payload.get("scenes") or {}
+            bad = [k for k, v in rows.items()
+                   if not isinstance(v, dict) or v.get("status") != "ok"]
+            if not bad:
+                return
+            print(f"[p5-stability] {name} attempt {attempt}/{attempts} "
+                  f"failed scenes={bad}; retry after backoff", flush=True)
+            _time.sleep(45 * attempt)
+        print(f"[p5-stability] {name}: exhausted retries", flush=True)
+
+    _run_with_retry("plan_stability.json",
+                    ["--cache-dir", str(plan_cache)])
+    _run_with_retry("plan_stability_raw.json", ["--no-cache"])
 
 
 def _c5_summary(run_root: Path) -> dict[str, Any]:
     payload = _read(run_root / "real_photos_summary.json")
     records = payload.get("scenes") or []
+    # Prefer per-scene real_summary.json (complete across rerun batches).
+    per_scene = [_read(run_root / scene / "real_summary.json")
+                 for scene in YCB_SCENES]
+    if all(bool(r) for r in per_scene):
+        records = per_scene
     planned = sum(int(r.get("planned_count") or 0) for r in records
                   if not r.get("error"))
     exported = sum(len(r.get("exported_objects") or []) for r in records
@@ -348,14 +439,16 @@ def _c5_summary(run_root: Path) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stage", default="all",
-                        choices=["run", "measure", "appearance", "boundary",
-                                 "stability", "summary", "all"])
+                        choices=["run", "measure", "rescore", "appearance",
+                                 "boundary", "stability", "summary", "all"])
     parser.add_argument("--work-root", default="/mnt/E/pixel2sim/runs_p12/p5_work")
     parser.add_argument("--out-root", default="/mnt/E/pixel2sim/runs_p12/p5")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--run-id", default="ycb_v8")
     parser.add_argument("--plan-cache", default="/mnt/E/pixel2sim/runs_p12/p5/plan_cache")
     parser.add_argument("--scenes", default=",".join(YCB_SCENES))
+    parser.add_argument("--reuse-prior-calibration", action="store_true",
+                        help="reuse existing prior_calibration.json priors")
     args = parser.parse_args(argv)
     work_root, out_root = Path(args.work_root), Path(args.out_root)
     scenes = [s.strip() for s in args.scenes.split(",") if s.strip()]
@@ -367,7 +460,10 @@ def main(argv: list[str] | None = None) -> int:
         _run_phase5(work_root, args.run_id, scenes, args.workers,
                     Path(args.plan_cache))
     if args.stage in ("measure", "all"):
-        _stage_measure(run_root, out_root, adapted, scenes)
+        _stage_measure(run_root, out_root, adapted, scenes,
+                       reuse_prior_calibration=args.reuse_prior_calibration)
+    if args.stage == "rescore":
+        _stage_rescore(run_root, adapted, out_root, scenes)
     if args.stage in ("appearance", "all"):
         _appearance(run_root, adapted, scenes, appearance_root)
     if args.stage in ("boundary", "all"):
