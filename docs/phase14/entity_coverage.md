@@ -9,7 +9,7 @@
   `src/p2s/agents/plan_completeness.py`（图像证据+类别先验的规划完备性审计）+
   `scene_coordinator.PLAN_PROMPT` 通用完备性清单；
   `tools/phase14/gt_unmatched_audit.py`、`tools/phase14/entity_eval.py`；
-  单测 `tests/unit/scene/test_phase14_split_adjacency.py`（6 passed）+
+  单测 `tests/unit/scene/test_phase14_split_adjacency.py`（4 passed）+
   `test_phase13_entity.py`（7 passed）+ gate 单测 11 passed。
 - 零模型调用、确定性、GT-free 运行期（GT 只在评估侧读取；未把 GT 实体清单喂给
   规划器）；冻结仪器 `semantic_v2` + Umeyama；同集冻结列 57/58 + 全量列 90/134
@@ -101,9 +101,9 @@
 | ② 固定分母覆盖 | 硬 ≥60% | 47.83% | **47.83%**（不含部件 46.84%） | **未达** |
 | ③ 测量残差份额 | 硬 ≤0.65 | 0.8269 | **0.8263** | **未达** |
 | ④ GT 未匹配分解闭环（90 对象+迁移矩阵） | 硬 | — | 90/90 逐对象可追溯（四类齐备）+ 迁移矩阵 | **过** |
-| ⑤ 实体分裂物化 ≥3/5（单测+日志+场景集成） | 硬 | 0/5（提案） | **已物化 5/5**（12 闭合子网格，场景集成、单测 6 passed、逐场景日志）；**已采纳 0**（交付臂护栏拒 split 臂：Pair 0.0576→0.0475） | **过**（CP1 判读：物化与采纳分列，5/5 物化计过、采纳回退如实） |
+| ⑤ 实体分裂物化 ≥3/5（单测+日志+场景集成） | 硬 | 0/5（提案） | **已物化 5/5**（12 闭合子网格，场景集成、单测 4 passed、逐场景日志）；**已采纳 0**（交付臂护栏拒 split 臂：Pair 0.0576→0.0475） | **过**（CP1 判读：物化与采纳分列，5/5 物化计过、采纳回退如实） |
 | ⑥ Pair ≥0.12 且邻接 ≤8cm 且降 ≥50% | 硬双条件 | 0.0576 / 1.290 | **0.0576 / 1.290** | **未达** |
-| 实体层上线（单测/迁移/日志/归因/物化） | 硬 | 否（split 未物化） | 单测 20 passed、迁移/日志/归因/物化齐备 | **过** |
+| 实体层上线（单测/迁移/日志/归因/物化） | 硬 | 否（split 未物化） | 单测 4+7 passed、迁移/日志/归因/物化齐备 | **过** |
 
 **F1 整体（硬）判定：未达**（①②③⑥ 未达；④⑤ 与上线项过）。
 
@@ -124,7 +124,7 @@
 
 - §6 文件：`tools/phase14/gt_unmatched_audit.py`、`src/p2s/scene/entity_split.py`、
   `src/p2s/scene/entity_merge.py`（扩展）、`src/p2s/scene/entity_adjacency.py` 存在且
-  为入口；`tools/phase14/entity_eval.py` 为评估入口；单测 17 passed + gate 11 passed。
+  为入口；`tools/phase14/entity_eval.py` 为评估入口；单测 4 passed + phase13 entity 7 passed + gate 11 passed。
 - GT-free 运行期：所有机制只读运行期测量/实体/竖直基准/类别先验；GT 只在
   `gt_unmatched_audit.py` 与 `entity_eval.py` 评估侧读取；未把 GT 实体清单喂给规划器。
 - 偏差披露：split 臂物化 5/5 但交付臂因护栏回退（Pair 降）；规划补全调用 0（候选

@@ -103,7 +103,7 @@
   （精确平面裁剪+封盖、per-shell 闭合、5/5 物化 12 子网格）、`entity_merge.py`
   （护栏 max_shift 0.25m）、`entity_adjacency.py`（4 规则+消融）、
   `plan_completeness.py` + `PLAN_PROMPT` 通用清单、`tools/phase14/entity_eval.py`、
-  `gt_unmatched_audit.py`；单测 6 passed（+gate 11）。交付臂 combination（仅
+  `gt_unmatched_audit.py`；单测 4 passed（+ phase13 entity 7 + gate 11）。交付臂 combination（仅
   merge_refine）：0.3333/0.5263/0.0576/79.95/47.83%/0.8263/1.290；F1 硬未达
   （①②③⑥ 未达；④⑤ 与上线项过）。
 - **P2**（`docs/phase14/photometric.md`）：+62 CC0 样本（≤72）、texture_prior v2
