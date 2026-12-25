@@ -50,6 +50,26 @@ BACKDROP_RE = re.compile(r"backdrop", re.IGNORECASE)
 HEX64_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
 OBSERVATION_KEYS = ("observed_pixels", "bake_observed", "samples_per_vertex",
                     "atlas_px", "obs_hash", "observation_hash", "obs_sha256")
+# Phase 13 P0: declared parameter-hash keys are allowed 64-hex provenance
+# digests (they hash fitted procedural parameters, not observation data).
+ALLOWED_HASH_KEYS = ("param_hash",)
+GENERATION_INPUT_WHITELIST = ("category", "fit_params", "color_params",
+                              "fitted_color_params", "seed")
+ALLOWED_TEXTURE_RECORD_KEYS = {
+    "name", "geom", "path", "provenance", "source", "family", "builtin",
+    "params", "texrepeat", "texuniform", "image_file", "seed", "strength",
+    "param_hash", "prior_id", "category", "category_source",
+    "target_observation_used", "generation_inputs", "inputs", "patterns",
+    "texture_prior_id", "source_category",
+}
+
+
+def param_hash_for(params: Any) -> str:
+    """Canonical sha256 of a procedural texture parameter dict."""
+    import hashlib
+    blob = json.dumps(params if params is not None else {}, sort_keys=True,
+                      separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
 
 
 def _declared_procedural(params: Any) -> dict[str, dict[str, Any]]:
@@ -81,20 +101,28 @@ def _record_is_procedural(record: dict[str, Any]) -> bool:
 
 
 def _has_observation_hash(blob: str, data: Any) -> bool:
-    if HEX64_RE.search(blob or ""):
-        return True
-    if isinstance(data, dict):
+    """Detect observation digests/sampling keys, exempting declared param_hash."""
+    if isinstance(data, (dict, list)):
         stack = [data]
         while stack:
             cur = stack.pop()
             if isinstance(cur, dict):
                 for key, value in cur.items():
-                    if str(key) in OBSERVATION_KEYS:
+                    skey = str(key)
+                    if skey in OBSERVATION_KEYS:
+                        return True
+                    if isinstance(value, str) and HEX64_RE.search(value) \
+                            and skey not in ALLOWED_HASH_KEYS:
                         return True
                     stack.append(value)
             elif isinstance(cur, list):
                 stack.extend(cur)
-    return False
+            elif isinstance(cur, str) and HEX64_RE.search(cur) \
+                    and not HEX64_RE.fullmatch(cur.strip()):
+                # a 64-hex substring inside free text is suspicious
+                return True
+        return False
+    return bool(HEX64_RE.search(blob or ""))
 
 
 def audit_run(run_dir: Path) -> dict[str, Any]:
@@ -106,7 +134,10 @@ def audit_run(run_dir: Path) -> dict[str, Any]:
                 "texture_source_assertions": {
                     "no_image_file_assets": False,
                     "no_observation_hashes": False,
-                    "procedural_param_source_recorded": False}}
+                    "procedural_param_source_recorded": False,
+                    "generation_input_whitelist": False,
+                    "param_hash_provenance": False,
+                    "four_check_passed": False}}
     reasons: list[str] = []
     geometry_clean = True
     texture_clean = True
@@ -128,7 +159,10 @@ def audit_run(run_dir: Path) -> dict[str, Any]:
                 "texture_source_assertions": {
                     "no_image_file_assets": False,
                     "no_observation_hashes": False,
-                    "procedural_param_source_recorded": False}}
+                    "procedural_param_source_recorded": False,
+                    "generation_input_whitelist": False,
+                    "param_hash_provenance": False,
+                    "four_check_passed": False}}
 
     no_image_assets = True
     image_reasons: list[str] = []
@@ -237,11 +271,64 @@ def audit_run(run_dir: Path) -> dict[str, Any]:
     if not procedural_source_recorded:
         texture_clean = False
         reasons.extend(source_reasons)
+    # ---- Phase 13 P0 four-check upgrade ---------------------------------
+    generation_reasons: list[str] = []
+    generation_input_whitelist = True
+    param_hash_provenance = True
+    hash_prov_reasons: list[str] = []
+    records = (para or {}).get("procedural_textures") or [] if isinstance(para, dict) else []
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        name = str(rec.get("name") or rec.get("geom") or "?")
+        extra_keys = set(rec) - ALLOWED_TEXTURE_RECORD_KEYS
+        if extra_keys:
+            generation_input_whitelist = False
+            generation_reasons.append(
+                f"texture {name} has non-whitelisted input keys: {sorted(extra_keys)}")
+        if rec.get("path") not in (None, ""):
+            generation_input_whitelist = False
+            generation_reasons.append(f"texture {name} references a path: {rec.get('path')}")
+        if rec.get("target_observation_used") is True:
+            generation_input_whitelist = False
+            generation_reasons.append(f"texture {name} records target_observation_used=true")
+        for input_key in ("inputs", "generation_inputs"):
+            inputs = rec.get(input_key)
+            if isinstance(inputs, dict):
+                bad = set(inputs) - set(GENERATION_INPUT_WHITELIST)
+                if bad:
+                    generation_input_whitelist = False
+                    generation_reasons.append(
+                        f"texture {name} {input_key} keys outside whitelist: {sorted(bad)}")
+            elif inputs is not None and not isinstance(inputs, dict):
+                generation_input_whitelist = False
+                generation_reasons.append(f"texture {name} {input_key} is not a dict")
+        # Param hash provenance: declared param_hash must match the params and
+        # prior_id must identify the fitted prior entry or procedural_builtin.
+        ph = rec.get("param_hash")
+        prior_id = rec.get("prior_id")
+        if not ph or not prior_id:
+            param_hash_provenance = False
+            hash_prov_reasons.append(
+                f"texture {name} missing param_hash/prior_id provenance")
+        elif isinstance(rec.get("params"), dict) and ph != param_hash_for(rec.get("params")):
+            param_hash_provenance = False
+            hash_prov_reasons.append(f"texture {name} param_hash does not match params")
+    if not generation_input_whitelist:
+        texture_clean = False
+        reasons.extend(generation_reasons)
+    if not param_hash_provenance:
+        texture_clean = False
+        reasons.extend(hash_prov_reasons)
     assertions = {
         "no_image_file_assets": bool(no_image_assets),
         "no_observation_hashes": bool(no_observation_hashes),
         "procedural_param_source_recorded": bool(procedural_source_recorded),
+        "generation_input_whitelist": bool(generation_input_whitelist),
+        "param_hash_provenance": bool(param_hash_provenance),
     }
+    assertions["four_check_passed"] = bool(
+        geometry_clean and texture_clean and all(assertions.values()))
     return {
         "run_dir": str(run_dir),
         "geometry_clean": geometry_clean,
@@ -262,7 +349,8 @@ def audit_root(root: Path, scenes: list[str] | None = None) -> dict[str, Any]:
     for scene in scenes:
         entries.append(audit_run(root / scene))
     keys = ("no_image_file_assets", "no_observation_hashes",
-            "procedural_param_source_recorded")
+            "procedural_param_source_recorded", "generation_input_whitelist",
+            "param_hash_provenance", "four_check_passed")
     assertion_all = {
         key: bool(entries) and all(
             (e.get("texture_source_assertions") or {}).get(key) is True

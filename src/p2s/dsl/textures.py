@@ -41,6 +41,12 @@ def _seed_u32(name: str) -> int:
                           "big")
 
 
+def _param_hash(params: dict[str, Any]) -> str:
+    blob = json.dumps(params, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
 def _clamp01(values: list[float]) -> list[float]:
     return [max(0.0, min(1.0, float(v))) for v in values]
 
@@ -261,6 +267,12 @@ def apply_procedural_textures(scene_xml: str | Path,
             "image_file": False,
             "seed": spec["seed"],
             "strength": spec["strength"],
+            "param_hash": _param_hash(spec["params"]),
+            "prior_id": "procedural_builtin",
+            "generation_inputs": {"category": spec["family"],
+                                  "fit_params": {"rgb": spec["params"]["rgb1"]},
+                                  "seed": spec["seed"]},
+            "target_observation_used": False,
         })
         applied += 1
     tree.write(scene_xml, encoding="utf-8", xml_declaration=False)

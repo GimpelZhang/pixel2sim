@@ -66,7 +66,9 @@ def test_apply_textures_clean_audit_assertions(tmp_path):
     assert audit["passed"] is True
     assert audit["texture_source_assertions"] == {
         "no_image_file_assets": True, "no_observation_hashes": True,
-        "procedural_param_source_recorded": True}
+        "procedural_param_source_recorded": True,
+        "generation_input_whitelist": True, "param_hash_provenance": True,
+        "four_check_passed": True}
 
 
 def test_clean_audit_rejects_image_assets_and_observation_hashes(tmp_path):
