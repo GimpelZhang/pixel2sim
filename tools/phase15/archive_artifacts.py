@@ -130,12 +130,23 @@ def main(argv: list[str] | None = None) -> int:
          "anchor": "runs_p15/p4/joint_probe_summary.json",
          "correction_link": dev_link},
         {"id": "p15_f3_final",
-         "finding": (f"F3 v11: YCB C5 {f3.get('ycb_c5_passed')}/5, lighting "
+         "finding": (f"F3 v11: YCB C5 {f3.get('ycb_c5_passed')}/5 (pre-fix "
+                     f"3/5 -> 4/5 after aggregation-bug fix re-solve; 000051 "
+                     f"residual), lighting "
                      f"{f3.get('lighting_boundary_all_scenes_passed')}, "
                      f"material ΔE {f3.get('material_delta_e_real')} vs <=28, "
                      f"receipts {f3.get('total_receipts')}"),
          "anchor": "runs_p15/p5/real_v11_summary.json",
          "correction_link": dev_link},
+        {"id": "p15_solver_object_pair_aggregation_defect",
+         "finding": ("solve_scene_distance object-pair last-write overwrite "
+                     "defect (multi-body objects): 000057 true min -0.0362 "
+                     "masked by +0.0020; fixed via _merge_object_pair_distance "
+                     "min aggregation (unit test 2 passed); re-solve 000057 "
+                     "recovered, 000051 stalled at 4 pairs/-0.1132 m within "
+                     "trust intervals; P14 verdict not re-judged"),
+         "anchor": "runs_p15/p5/collision_fix_resolve_report.json",
+         "correction_link": "docs/phase15/real_photos_v11.md"},
     ]
     _write(out / "negative_results_index.json", {
         "stage": "phase15_p6_negative_results_index",
@@ -187,7 +198,9 @@ def main(argv: list[str] | None = None) -> int:
          "actual": (f"fresh Phase 5 runner + fresh plan cache; receipts "
                     f"{f3.get('total_receipts')}; per-scene chroma/exposure "
                     f"calibration swept on all 5 scenes, adopted "
-                    f"{f3.get('calibrated_scenes')}"),
+                    f"{f3.get('calibrated_scenes')}; solver aggregation fix "
+                    f"re-solve recovered 000057 -> C5 4/5, 000051 residual "
+                    f"honest"),
          "correction": acc_link},
     ]
     _write(out / "execution_deviations.json", {
@@ -267,6 +280,12 @@ def main(argv: list[str] | None = None) -> int:
          "source": "Phase 14 delivered F2 arm",
          "p15_disposition": ("inherited reference + P4 bounded joint probe"),
          "evidence": "docs/phase15/delta_e_probe.md"},
+        {"mechanism": "solve_scene_distance object-pair aggregation (P15 fix)",
+         "source": "Phase 14 collision solver (shared module)",
+         "p15_disposition": ("defect fixed (min over body pairs) + unit test; "
+                             "re-solve v11: 000057 recovered, 000051 residual; "
+                             "P14 verdict not re-judged"),
+         "evidence": "docs/phase15/real_photos_v11.md"},
         {"mechanism": "HB contrast reference",
          "source": "Phase 10 HB v1",
          "p15_disposition": "carried reference only (historical disclosure)",
@@ -299,7 +318,8 @@ def main(argv: list[str] | None = None) -> int:
                 "model_calls_typical": 500,
                 "model_calls_worst_case_max": 1000,
                 "note": ("对象级重作者/测量底座重做或新范式；含全量重跑与"
-                         "对象级 authoring 预算")},
+                         "对象级 authoring 预算；遗留：collision_solve 聚合"
+                         "缺陷已修，000051 trust 区间残留需新约束或授权")},
         },
         "archive": {
             "recommendation": "封存：档线差距与五天花板谱系完备时以 Phase 15 终态入档",

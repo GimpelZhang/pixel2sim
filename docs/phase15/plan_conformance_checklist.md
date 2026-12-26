@@ -21,6 +21,10 @@
 - [x] CP1（p2s_design 2026-12-26/27）：P0 细分/桥表通过；P1 严格 3 视图共识采纳、
       2 视图变体拒绝（「可分辨≠可物化」入档）；P2/P3 回退确认；组合交付臂
       `p15_combination` 确认；结构性结论固化（档线缺口现范式不可闭合）。
+- [x] CP2（p2s_design 2026-12-26/27）：P4 判定树 floor_established 确认；v11 全管线
+      参数与 F3 两态确认（C5 3/5 时点）；并发裁定修复 `solve_scene_distance` 对象对
+      聚合缺陷并零模型调用重解/重评分既有 v11 场景（已执行：C5 3/5→4/5；000057
+      恢复、000051 残留，缺陷入 Phase 16；P14 封存不改判）。
 
 ## 2. §1 验收项 → 门禁字段映射
 
@@ -54,13 +58,15 @@
 | `src/p2s/scene/placement_refine_v2.py` | P2 | 已完成（三变体 OCD 劣化→护栏拒绝，已实现未采纳；中心桶 26 残留） |
 | `src/p2s/scene/coverage_adjacency_v2.py` | P3 | 已完成（覆盖记账 v2 等值修正；邻接重试拒绝；Pair/邻接/覆盖未达如实） |
 | `src/p2s/appearance/joint_semantic_photo.py` | P4 | 已完成（12 点有界探针；floor_established；交付臂 DINO 0.6587/ΔE 24.30/lighting 9/9；F2 未达如实） |
+| `tools/phase15/real_v11_run.py`、`real_v11_eval.py`、`resolve_v11_after_solver_fix.py` | P5 | 已完成（fresh 全管线 340+10 receipts；P2 迁入 13 对象；OBB 门控 12/13；聚合缺陷修复+重解：C5 4/5、ΔE 37.63 未达、lighting 5/5） |
+| `src/p2s/scene/collision_solve.py`（P15 聚合修复） | P5 | 已完成（`_merge_object_pair_distance` 取同对象对全部 body 对最小；单测 2 passed 复现 000057 −0.0362） |
 | `configs/gate_p15.yaml`、`docs/phase15/protocol.md`、`docs/phase15/p0_freeze.json` 等 9 文件冻结 | P0 | 冻结（verify ok，9 文件 0 amended） |
 
 ## 4. 交付前（P6）
 
-- [ ] `tools/phase15/verify_freeze.py` ok（9 文件）
-- [ ] 重跑 `collect_gate_inputs.py` + `final_gate.py`，逐条核对 FAIL/PASS 理由
-- [ ] archive_checklist 全过
-- [ ] 偏差审计附录（验收报告 §7：CP1/CP2 判读、桥表预警、护栏回退披露、P4 探针、
-      P5 全管线重跑/标定采纳、P6 合并）
+- [x] `tools/phase15/verify_freeze.py` ok（9 文件，0 amended）
+- [ ] 重跑 `collect_gate_inputs.py` + `final_gate.py`（F1/F2/F3 硬未达如实、F4 待最终 D1/合并）
+- [ ] archive_checklist 全过（待最终 D1/合并完成）
+- [x] 偏差审计附录（验收报告 §7：CP1/CP2 判读、桥表预警、护栏回退披露、P4 探针、
+      P5 全管线重跑/标定采纳/聚合修复重解、P6 合并）
 - [ ] 用户批准后合并并推送；台账机读项全勾选；watchdog `state=done`
