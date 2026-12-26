@@ -102,6 +102,7 @@ def build_p3_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
         "scenes": {}, "total_critic_calls": 0, "model_calls": 0,
     }
     backend = RealBackend()
+    new_objects_total = 0
     for scene in scenes:
         print(f"[p3-build] {scene}: start", flush=True)
         arm_scene = dst_root / scene
@@ -148,6 +149,11 @@ def build_p3_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
         admitted = []
         authored_calls = 0
         for candidate in report.get("new_objects") or []:
+            if new_objects_total >= int(idm.NEW_OBJECTS_MAX):
+                admitted.append({"object_id": candidate.get("object_id"),
+                                 "admitted": False,
+                                 "reason": "new_object_cap_reached"})
+                continue
             measured = idm.measure_new_object_from_regions(
                 arm_scene, scene_in, candidate,
                 report.get("regions") or [])
@@ -207,6 +213,7 @@ def build_p3_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
                 _write(facts_path, facts)
             except Exception:
                 pass
+            new_objects_total += 1
             admitted.append({
                 "object_id": str(measured["object_id"]), "admitted": True,
                 "provenance": ad["plan_entry"]["new_object_provenance"],

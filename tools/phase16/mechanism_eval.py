@@ -287,6 +287,7 @@ def measure_arm_dinov3(arm_root: Path, arm_tag: str,
     errors: list[str] = []
     for scene in SCENES:
         cameras = arm_cameras_path(arm_root, scene, mechanism)
+        print(f"[dinov3] {arm_tag} {scene}: measuring", flush=True)
         try:
             res = evaluate_scene_dinov3(
                 SCENE_ROOT / scene, arm_root / scene,
@@ -304,6 +305,7 @@ def measure_arm_dinov3(arm_root: Path, arm_tag: str,
         vals.append(float(val))
         rows[scene] = {"scene_dinov3": float(val),
                        "cameras": str(cameras)}
+        print(f"[dinov3] {arm_tag} {scene}: {float(val):.6f}", flush=True)
     mean = (sum(vals) / len(vals)) if len(vals) == len(SCENES) else None
     payload = {
         "stage": "phase16_delivered_arm_dinov3",
@@ -350,6 +352,7 @@ def eval_arm_root(arm_root: Path, arm_tag: str, *,
     rows = []
     alignments = {}
     for scene in scenes:
+        print(f"[eval] {arm_tag} {scene}: metrics", flush=True)
         alignment = alignment_for_arm(scene, Path(arm_root), arm_tag,
                                       mechanism)
         alignments[scene] = alignment.get("_cameras_source")
