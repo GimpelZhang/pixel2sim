@@ -1,0 +1,45 @@
+{
+  "stage": "phase16_p0_freeze",
+  "frozen_at": "2026-12-26T20:26:31+08:00",
+  "plan": "phase16_plan_v1",
+  "plan_path": "/home/junchuan/robot/pixel2sim_phase16_plan.md",
+  "plan_sha256": "6bf5583e9bd9338927fde9b9b3c0cc1269f8bf853dc40e421e7ae4e3fabfb5a1",
+  "plan_mtime_ns": 1798286935186829994,
+  "plan_mtime_iso": "2026-12-26T20:08:55.186830+08:00",
+  "plan_size_bytes": 20165,
+  "worker_started_at": "2026-12-26T20:14:25+08:00",
+  "baseline_source_commit": "0f17c34",
+  "matched_set_file": "/mnt/E/pixel2sim/runs_p16/p0/matched_set_frozen.json",
+  "matched_set_file_sha256": "1db3d2a70c0d74e355d9252657db8a2079a3e9e2c9f702ac45160d1b39df5c41",
+  "gt_composites_file": "/mnt/E/pixel2sim/runs_p16/p0/gt_composites_frozen.json",
+  "gt_composites_file_sha256": "c1fa758805ceebc72d4b41c1580731b0f5380278eca5c221343e9d9069c5a4ee",
+  "files": {
+    "configs/gate_p16.yaml": "a29588aa03015720519c4a6c707417908023e584f56bcfe5202aee3b012ad1b3",
+    "docs/phase16/protocol.md": "5b4fe06e5e771f4ec60dd9fd3146ed2fe5b92611fc42675f1455f5a6edac8bcc",
+    "tools/phase16/final_gate.py": "4a3e0179f5ec2867c46321c438be2158c3bc232330ec573e3b3647be727de736",
+    "tools/phase16/collect_gate_inputs.py": "dae192f2fb960a1dea0ab40c25072a72d25cdf83f0b4c4e82581b36fa0bcd66e",
+    "tools/phase16/verify_freeze.py": "f226e0d339c1c48efb1334143b309c2848d500994c567ef5461559012b390c66",
+    "tools/phase16/clean_render_audit.py": "a18738ecc30f5b37c725e2f47e7965fb906e32445bd6d1420b4f31dec939aa37",
+    "tests/unit/metrics/test_phase16_gate.py": "b7442039eff8be3350828b2a80b153cb25e863e58abddd91bcef99e0778bc646",
+    "tools/phase16/p0_freeze.py": "50a4d9c00c8a9802ad0fad4abc9983da3f10bfecd013db361b743cda37cc9e2e",
+    "/mnt/E/pixel2sim/runs_p16/p0/instrument_hash.json": "04f40e5f6e31827ccf3e492be30eb4088179c400a79828778aa4be550997b6ee"
+  },
+  "attached_files": {
+    "docs/phase16/bridge_table.md": "03d639257936dae9fe21617de4a7ee5efd5e2f7f49d9903e7e7634372e7895c7",
+    "/mnt/E/pixel2sim/runs_p16/p0/bridge_table.json": "4ed75adcd9c2ffd58bdf36d40b60389524ebc9efa71e8576e6bb02dcae6f3ee7",
+    "docs/phase16/specs.md": "b4d37e621b8c2104b47ce60682e9d4863581a8019477a8628cf291adc2d45979",
+    "/mnt/E/pixel2sim/runs_p16/p0/specs.json": "ed78711e0b23e041c62c99d50d56dc3140023998fc5f11122fb1dbee321a803e"
+  },
+  "frozen_categories": {
+    "configs/gate_p16.yaml": "gate",
+    "docs/phase16/protocol.md": "protocol",
+    "tools/phase16/final_gate.py": "final_gate",
+    "tools/phase16/collect_gate_inputs.py": "collect_gate_inputs",
+    "tools/phase16/verify_freeze.py": "verify_freeze",
+    "tools/phase16/clean_render_audit.py": "audit",
+    "tests/unit/metrics/test_phase16_gate.py": "unit_test",
+    "tools/phase16/p0_freeze.py": "plan_snapshot",
+    "/mnt/E/pixel2sim/runs_p16/p0/instrument_hash.json": "instrument_hash"
+  },
+  "amendments": {}
+}
