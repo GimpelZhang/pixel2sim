@@ -18,6 +18,8 @@
 - [x] CP0 预算/交付物与 `gate_p16.yaml::budget` 一致（典型 ~485 / 最坏 ≤1,000；
       receipts 口径；P1/P2/P4 零模型调用；P3 critic ≤45 calls + author 10–20；
       P5 真实域条件重跑 340/700；off 臂复现校验入协议）。
+- [x] P0 冻结与设计复审：`93e313a` 通过（bridge_table/specs 逐字、20 条 archive_checklist、
+      attached_files 哈希、freeze_verify ok、n_amended=0；设计会话 P0 冻结完毕确认）。
 - [ ] CP1（P1+P2 后，送 `p2s_design` 确认）
 - [ ] CP2（P5 前，送 `p2s_design` 确认）
 
@@ -43,12 +45,12 @@
 
 | 路径 | 任务 | 状态 |
 | :--- | :--- | :--- |
-| `src/p2s/optimizer/params.py`、`fit.py` | P1/P2 | 待实现 |
-| `src/p2s/agents/scene_coordinator.py` | P2 | 待实现 |
-| `src/p2s/scene_loop/static_audit.py`、`monitor.py` | P3 | 待实现 |
-| `src/p2s/measurement/` | P4 | 待实现 |
-| `configs/gate_p16.yaml`、`docs/phase16/protocol.md`、`p0_freeze.json` | P0 | 冻结 |
-| `tools/phase16/` | 评估/收官工具 | P0 已建 |
+| `src/p2s/optimizer/{camera_correction,params,fit}.py` | P1 | 已实现（默认关；单测 7 passed；两态待评） |
+| `src/p2s/optimizer/{hinge,widening}.py`、`src/p2s/scene/fitted_facts.py`、`src/p2s/agents/fit_chain.py`、`scene_coordinator.py` | P2 | 已实现（默认关；单测通过；两态待评） |
+| `src/p2s/scene_loop/issue_discovery.py`、`monitor.py`、`copy_pose.py`、`scene_fixtures.py` | P3 | 已实现（接线：untrusted 视图排除 copy fit/frame check；escapes owner=room 入修复轮分派；critic ≤5 calls/scene；两态待评） |
+| `src/p2s/measurement/measure_modes.py`、`backend.py` | P4 | 已实现（horizontal_top mask 扫掠；repeated_kind 全视图清点；measure_mode 三值+降级；两态待评） |
+| `configs/gate_p16.yaml`、`docs/phase16/protocol.md`、`p0_freeze.json` | P0 | 冻结（93e313a；verify ok，n_amended=0） |
+| `tools/phase16/` | 评估/收官工具 | P0/P1–P4 评估/臂构建/汇总工具已建 |
 
 ## 4. 交付前（P6）
 

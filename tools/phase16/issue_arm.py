@@ -103,6 +103,7 @@ def build_p3_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
     }
     backend = RealBackend()
     for scene in scenes:
+        print(f"[p3-build] {scene}: start", flush=True)
         arm_scene = dst_root / scene
         copy_run_hardlink(src_root / scene, arm_scene)
         scene_in = _scene_input(scene)
@@ -218,6 +219,9 @@ def build_p3_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
         _write(arm_scene / "scene" / "shape_discovery_report.json", report)
         if apply:
             integrate(arm_scene)
+        print(f"[p3-build] {scene}: done critic_calls={calls} "
+              f"admitted={len([a for a in admitted if a.get('admitted')])}",
+              flush=True)
         summary["scenes"][scene] = {
             "camera_check_untrusted": untrusted,
             "camera_check_floor_wall_untrusted":

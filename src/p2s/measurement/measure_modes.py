@@ -164,7 +164,24 @@ def measure_horizontal_top(object_dir: str | Path, *,
         })
     if not per_view_footprints:
         return None
-    # Sweep: robust median over views of the footprint extents and top height.
+    # Mask-sweep consistency: keep views whose top surface height agrees with
+    # the scene-wide top (within 0.15 m) and whose footprint area is within
+    # 0.3-3x the median footprint area of the remaining views.
+    top_med = float(np.median([f["top_h"] for f in per_view_footprints]))
+    consistent = [f for f in per_view_footprints
+                  if abs(f["top_h"] - top_med) <= 0.15]
+    if consistent:
+        per_view_footprints = consistent
+    areas = [(f["u_hi"] - f["u_lo"]) * (f["v_hi"] - f["v_lo"])
+             for f in per_view_footprints]
+    area_med = float(np.median(areas)) if areas else 0.0
+    if area_med > 1e-9:
+        kept = [f for f, area in zip(per_view_footprints, areas)
+                if 0.3 * area_med <= area <= 3.0 * area_med]
+        if kept:
+            per_view_footprints = kept
+    # Sweep: robust median over the consistent views of the footprint extents
+    # and top height.
     u_lo = float(np.median([f["u_lo"] for f in per_view_footprints]))
     u_hi = float(np.median([f["u_hi"] for f in per_view_footprints]))
     v_lo = float(np.median([f["v_lo"] for f in per_view_footprints]))

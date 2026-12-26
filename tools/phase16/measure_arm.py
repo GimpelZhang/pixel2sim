@@ -55,6 +55,7 @@ def build_p4_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
         "generated_at": _now(), "scenes": {}, "model_calls": 0,
     }
     for scene in scenes:
+        print(f"[p4-build] {scene}: start", flush=True)
         arm_scene = dst_root / scene
         copy_run_hardlink(src_root / scene, arm_scene)
         plan_path = arm_scene / "scene" / "plan.json"
@@ -176,6 +177,8 @@ def build_p4_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
         if apply:
             _write(plan_path, plan)
             integrate(arm_scene)
+        print(f"[p4-build] {scene}: horizontal_top={len(applied_top)} "
+              f"repeated_yaw={len(applied_repeated)}", flush=True)
         summary["scenes"][scene] = {
             "mode_normalization": mode_report,
             "repeated_kind_rows": inventory.get("rows") or [],

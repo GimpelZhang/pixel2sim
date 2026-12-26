@@ -547,6 +547,9 @@ def build_p1_camera_correction_arm(src_root: Path = BASE_ARM,
             result = _fit_one_object(object_dir,
                                      camera_correction=True,
                                      max_seconds=max_seconds)
+            print(f"[p1-build] {scene}/{oid}: admitted="
+                  f"{result.get('admitted')} failed={result.get('failed')} "
+                  f"dur={result.get('duration_s')}", flush=True)
             object_ledger[oid] = result
             cam = result.get("camera_correction") or {}
             if (cam.get("enabled") and result.get("admitted") is not True

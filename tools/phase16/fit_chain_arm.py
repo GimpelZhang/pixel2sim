@@ -52,11 +52,15 @@ def build_p2_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
         before_sha = {
             oid: program_sha256(arm_scene / "objects" / oid)
             for oid in object_ids}
+        print(f"[p2-build] {scene}: refit {len(object_ids)} objects",
+              flush=True)
         ledger = harness_repair_round_refit(
             arm_scene, plan, 1, backend=backend,
             max_seconds=max_seconds, objects=object_ids,
             enable_fitted_facts=True, enable_widening=True,
             enable_hinge=True, enable_camera=False, apply=apply)
+        print(f"[p2-build] {scene}: refit done "
+              f"{ledger.get('n_objects')} objects", flush=True)
         after_sha = {
             oid: program_sha256(arm_scene / "objects" / oid)
             for oid in object_ids}
