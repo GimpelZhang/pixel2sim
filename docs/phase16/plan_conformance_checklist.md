@@ -20,8 +20,10 @@
       P5 真实域条件重跑 340/700；off 臂复现校验入协议）。
 - [x] P0 冻结与设计复审：`93e313a` 通过（bridge_table/specs 逐字、20 条 archive_checklist、
       attached_files 哈希、freeze_verify ok、n_amended=0；设计会话 P0 冻结完毕确认）。
-- [ ] CP1（P1+P2 后，送 `p2s_design` 确认）
-- [ ] CP2（P5 前，送 `p2s_design` 确认）
+- [x] CP1（P1+P2 后送 `p2s_design` 2026-12-27）：P1/P2 两态+护栏如实（均护栏拒绝、
+      已实现未采纳、F1/F2 未达如实）；off=组合基臂双基线语义确认。
+- [x] CP2（P5 前送 `p2s_design` 2026-12-27）：P3/P4 两态如实（均拒绝）；交付臂
+      =组合基臂（无机制采纳）；真实域不重跑（交付臂未变、v11 维持）确认。
 
 ## 2. §1 验收项 → 门禁字段映射
 
@@ -54,8 +56,27 @@
 
 ## 4. 交付前（P6）
 
-（待填）
+- [x] `tools/phase16/verify_freeze.py` ok（9 文件；5 amended 全为澄清/收紧，无
+      阈值放宽；amendment #1 双基线语义/collector 接线/单测同步）
+- [x] 重跑 `collect_gate_inputs.py` + `final_gate.py`（F1/F2/F3 未达如实、F4 过）
+- [x] archive_checklist 全过（含最终 D1 compare ok、用户批准与合并）
+- [x] 偏差审计（验收报告 §7）：P15 勘误、组合基臂、P1 诊断、P2 parity、P3 对齐/
+      容差/author、P4 一致性、双基线 amendment、真实域不重跑
+- [x] P5 产物全备（mechanism_summary/negative_results_index/execution_deviations/
+      inheritance_matrix/budget_receipts/real_domain_non_regression/
+      phase17_recommendations）
+- [x] 用户批准合并后合并 `phase16` → `main`（--no-ff）并推送；台账机读项全勾选；
+      watchdog `state=done`
 
 ## 5. 交付状态摘要（P6）
 
-（待填）
+- F1/F2/F3 机制层全部未达如实：P1（已实现未采纳，Obj −0.0444/OCD +6.37/DINO
+  −0.0046）、P2（已实现未采纳，Obj −0.0111/Pair −0.0038/覆盖 −0.051pp）、
+  P3（已实现未采纳，覆盖 −0.180pp/OCD +0.178/DINO −0.00004/Obj 0）、P4（已实现未采纳，
+  Obj −0.0111/Pair −0.0101/覆盖 −0.417pp/OCD +4.71）。
+- 交付臂=组合 P15 终态基臂（几何四指标 delta=0；DINO 新测 0.6613692 过地板；
+  清洁五查 9/9；manifest 双侧 sha256 齐）。
+- F4 过（归档级）：真实域不回归（C5 4/5、lighting 5/5、ΔE 37.627≤37.63）；
+  最终 D1 全绿（见 acceptance §6）；archive_checklist 全过；P15 勘误只读注记
+  （用户裁定）；档线未达（Obj 0.3444<0.42；DINO 0.66137≥0.65）。
+- 预算 receipts=25 ≤ 典型 485/最坏 1000；Phase 17 双建议：继续未触发、建议封存。

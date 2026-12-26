@@ -53,10 +53,10 @@
 | 全量 OCD (cm) | 79.292509 | 79.470399 | **+0.177889** | ✗ |
 | 测量残差份额 | 0.819270 | 0.818996 | −0.000274 | — |
 | 邻接对偏移中位 (m) | 1.289822 | 1.289822 | 0.000000 | — |
-| Scene DINOv3 | 0.6613692 | 0.6613270 | −0.000042 | ✓ |
+| Scene DINOv3 | 0.6613692 | 0.6613270 | −0.000042 | ✗ |
 
-- 护栏判定：失败指标 `closed_coverage_fixed_denominator_percent / ocd_cm_full`
-  → 回退，记「已实现未采纳」；F3 问题发现子机制**未达如实**（新对象入场景带来
+- 护栏判定：失败指标 `closed_coverage_fixed_denominator_percent / ocd_cm_full /
+  delivered_arm_dinov3` → 回退，记「已实现未采纳」；F3 问题发现子机制**未达如实**（新对象入场景带来
   覆盖/OCD 轻微劣化；unplanned coffee_machine 未修复，Obj 0 增量）。
 - 门禁输入：`runs_p16/p3/issue_discovery_summary.json`（含 `mechanisms` 两子机制、
   `critic_gt_free_verified`、`new_object_provenance`、`untrusted_view_wiring`）。
