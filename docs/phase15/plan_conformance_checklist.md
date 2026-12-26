@@ -53,7 +53,7 @@
 | `src/p2s/measurement/instance_fingerprint.py` | P1 | 已完成（采纳：+1 Obj、OCD −0.65cm、覆盖 47.9124%；五查 9/9；2 视图变体拒绝） |
 | `src/p2s/scene/placement_refine_v2.py` | P2 | 已完成（三变体 OCD 劣化→护栏拒绝，已实现未采纳；中心桶 26 残留） |
 | `src/p2s/scene/coverage_adjacency_v2.py` | P3 | 已完成（覆盖记账 v2 等值修正；邻接重试拒绝；Pair/邻接/覆盖未达如实） |
-| `src/p2s/appearance/joint_semantic_photo.py` | P4 | 已实现（待运行：12 点有界联合探针） |
+| `src/p2s/appearance/joint_semantic_photo.py` | P4 | 已完成（12 点有界探针；floor_established；交付臂 DINO 0.6587/ΔE 24.30/lighting 9/9；F2 未达如实） |
 | `configs/gate_p15.yaml`、`docs/phase15/protocol.md`、`docs/phase15/p0_freeze.json` 等 9 文件冻结 | P0 | 冻结（verify ok，9 文件 0 amended） |
 
 ## 4. 交付前（P6）
