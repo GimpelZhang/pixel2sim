@@ -75,3 +75,41 @@ def test_math_and_torch_are_allowed():
 def test_numpy_is_not_allowed():
     result = inspect_source("import numpy as np\n")
     assert result["ok"] is False
+
+
+@pytest.mark.parametrize("snippet", [
+    "import torch\ntorch.os.system('true')\n",
+    "import torch as t\nt.os.system('true')\n",
+    "import torch\nx = torch\nx.os.system('true')\n",
+    "from torch import os\n",
+    "from torch import hub\n",
+    "from torch import subprocess\n",
+    "import math\nmath.os\n",
+    "import math\nmath.__loader__\n",
+    "from p2s.dsl import os\n",
+    "from p2s.dsl import *\n",
+    "import p2s.dsl\np2s.dsl.spec.math.os\n",
+    "import torch\ntorch.tensor([1]).__class__.__bases__\n",
+])
+def test_module_attribute_chains_cannot_escape_whitelist(snippet):
+    result = inspect_source(snippet)
+    assert result["ok"] is False, result
+    assert result["errors"]
+
+
+def test_allowed_math_torch_and_dsl_surface_still_passes():
+    source = (
+        "from p2s.dsl import Program\n"
+        "import math\n"
+        "import torch\n"
+        "def profile(n):\n"
+        "    t = torch.linspace(0, 6.283, n)\n"
+        "    return torch.stack([torch.cos(t), torch.sin(t)])\n"
+        "p = Program('demo')\n"
+        "a = math.radians(90)\n"
+        "body = p.link('body')\n"
+        "body.box(size=(0.1, 0.1, 0.1), center=(0, 0, 0.05))\n"
+        "p.build()\n"
+    )
+    result = inspect_source(source)
+    assert result["ok"] is True, result["errors"]

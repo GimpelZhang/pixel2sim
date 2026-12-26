@@ -12,6 +12,7 @@ Writes ``docs/phase15/p0_freeze.json`` with:
 
 from __future__ import annotations
 
+import argparse
 import datetime as _dt
 import hashlib
 import json
@@ -42,7 +43,16 @@ def _resolve(key: str) -> Path:
     return p if p.is_absolute() else ROOT / key
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--force", action="store_true",
+                        help="overwrite an existing frozen manifest")
+    args = parser.parse_args(argv)
+    out = ROOT / "docs" / "phase15" / "p0_freeze.json"
+    if out.exists() and not args.force:
+        raise SystemExit(
+            f"refusing to overwrite frozen manifest {out}; pass --force "
+            "(and record an amendment reason) if re-freezing is intentional")
     plan_stat = PLAN.stat()
     payload = {
         "stage": "phase15_p0_freeze",
@@ -76,7 +86,6 @@ def main() -> int:
         },
         "amendments": {},
     }
-    out = ROOT / "docs" / "phase15" / "p0_freeze.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
                    encoding="utf-8")

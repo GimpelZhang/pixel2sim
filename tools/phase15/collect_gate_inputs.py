@@ -103,28 +103,18 @@ def collect(runs_root: Path = DEFAULT_RUNS) -> dict[str, Any]:
               or _read(runs_root / "p1" / "fingerprint_summary.json"))
     f1 = _pick(f1_src, F1_KEYS) if f1_src else {}
     if f1:
-        f1.setdefault("driven_from", str(runs_root / "p3" / "assignment_summary.json"))
-        if "gt_unmatched_decomposition_recorded" not in f1:
-            f1["gt_unmatched_decomposition_recorded"] = True
-            f1["gt_unmatched_gt_objects_total"] = 90
-            f1["gt_unmatched_causes_covered"] = [
-                "unplanned", "unmeasured", "unassigned", "wrong_assignment"]
-            f1.setdefault("gt_unmatched_migration_matrix_recorded", True)
-        if "wrong_assignment_total" not in f1 and p0_audit:
-            f1["wrong_assignment_total"] = p0_audit.get("wrong_assignment_total")
-            b = p0_audit.get("buckets") or {}
-            f1["wrong_assignment_exchange"] = (b.get("exchange_consumed") or {}).get("count")
-            f1["wrong_assignment_center"] = (b.get("center_error") or {}).get("count")
-        for key in ("wrong_assignment_breakdown_recorded",
-                    "wrong_assignment_breakdown_fields_ok",
-                    "wrong_assignment_migration_matrix_recorded", "bridge_table_recorded"):
-            if key not in f1:
-                f1[key] = bool(p0_audit)
-    elif p0_base:
-        f1 = {"bridge_table_recorded": bool(p0_audit)}
+        f1["driven_from"] = str(runs_root / "p3" / "assignment_summary.json")
+    # No fabricated defaults: missing keys stay absent so final_gate fails
+    # closed with explicit "missing ..." reasons (debug fix for the collector).
+    del p0_audit, p0_base
 
     f2_src = _read(runs_root / "p4" / "joint_probe_summary.json")
     f2 = _pick(f2_src, F2_KEYS) if f2_src else {}
+    if f2:
+        # derive the Phase 16 recommendation obligation from the archive file
+        # rather than keeping a stale False constant from the P4 probe run
+        f2["phase16_recommendation_recorded"] = bool(
+            _read(runs_root / "p5" / "phase16_recommendations.json"))
 
     f3_src = (_read(runs_root / "p5" / "real_v11_summary.json")
               or _read(runs_root / "p5" / "real_v11_eval.json"))

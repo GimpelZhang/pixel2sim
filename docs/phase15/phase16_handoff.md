@@ -1,6 +1,6 @@
 # Phase 15 → Phase 16 交接
 
-- 阶段：Phase 15（分支 `phase15`，自 `main@ec265c0`；计划 sha256
+- 阶段：Phase 15（分支 `phase15`，自 `main@ec265c0`（合并结项后已按用户指示删除本地/远端分支）；计划 sha256
   `18043265a232c8c95837812b928d3f2b668cad56812ddede9a589d78c3f54a2b`）；
   收官日期 2026-12-26/27。
 - 文档：`docs/phase15/{protocol,bridge_table,plan_conformance_checklist,

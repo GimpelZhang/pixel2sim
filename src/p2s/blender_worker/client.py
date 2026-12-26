@@ -100,8 +100,7 @@ def build(program_path: str | Path, out_dir: str | Path,
         cmd = [blender_bin, "--background", "--python", str(entry_py), "--",
                "--request", str(request_path)]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True,
-                                  timeout=timeout, start_new_session=True)
+            proc = _run_process_group(cmd, timeout=timeout)
         except subprocess.TimeoutExpired as exc:
             raise BlenderError(f"Blender timed out after {timeout:g}s",
                                _tail(str(exc))) from exc
@@ -141,8 +140,13 @@ def build(program_path: str | Path, out_dir: str | Path,
         except FileNotFoundError as exc:
             raise BlenderError(f"docker not found: {exc}") from exc
         finally:
-            subprocess.run([docker, "rm", "-f", container_name],
-                           capture_output=True, text=True)
+            # Cleanup must never mask the original BlenderError (e.g. when
+            # docker itself is missing).
+            try:
+                subprocess.run([docker, "rm", "-f", container_name],
+                               capture_output=True, text=True, timeout=30)
+            except Exception:
+                pass
 
     log = (proc.stdout or "") + (proc.stderr or "")
     result_path = out_dir / "result.json"

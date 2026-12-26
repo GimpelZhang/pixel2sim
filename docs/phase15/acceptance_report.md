@@ -55,7 +55,7 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
 | Scene DINOv3 | 0.6585 | **0.6587**（joint_light_tight_it3） | — | 0.761 / 0.863 |
 | 合成 ΔE / lighting | 24.3037 / 9/9 | **24.3037 / 9/9** | — | ≤20 / 全过 |
 | 真实域 YCB C5 | 5/5 | **4/5**（修复前 3/5→聚合缺陷修复后 4/5） | — | ≥3/5 |
-| 真实域 lighting | 5/5 | **5/5 all-pass（0.0825）** | — | all-pass |
+| 真实域 lighting | 5/5 | **5/5 all-pass（0.0760）** | — | all-pass |
 | 真实域材质 ΔE | 34.8504 | **37.6273** | — | ≤28 |
 | 规划三列（管线/冷启动/裸） | 1.0 / 0.4833 / 0.352 | **1.0 / 0.5417 / 0.352 披露** | — | 管线 ≥0.9；裸披露 |
 | wrong_assignment（主桶） | 56/90（30+26） | **55/90（29+26）** | — | ≤20 |
@@ -165,7 +165,8 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
   （0.3444<0.42，差 0.0756）；结构性不可达证明成立，五天花板谱系完备，建议
   封存**（详见 `docs/phase15/closeout_assessment.md`）。
 - 推送成功：`git push origin main`（`ec265c0..c20d8bd main -> main`）与
-  `git push origin phase15`（new branch `phase15`）；凭证取自项目内
+  `git push origin phase15`（new branch `phase15`；合并结项后已按用户指示删除该
+  本地/远端分支，历史经 merge parent 可追溯）；凭证取自项目内
   `user_access_methods.txt`，未落盘打印。最终结项文档 commit 见 `git log main`
   （本阶段 P6 closeout commit）。
 - 封存：Phase 15 终态 = F1/F2/F3 硬未达（如实）、F4 过、未达论文基线档；P1 实例

@@ -55,3 +55,30 @@ def test_write_program_rejects_unsafe_source_with_typed_error(tmp_path):
                                {"source": "import os\nos.system('true')\n"})
     assert payload["error"]["kind"] == "ast_violation"
     assert not (tmp_path / "run" / "objects" / "obj" / "program.py").exists()
+
+
+def test_write_program_invalidates_stale_artifacts(tmp_path, monkeypatch):
+    import p2s.mcp_server.tools_program as tp
+
+    class _Admission:
+        inspection = {"ok": True, "imports": [], "errors": []}
+        stages = [{"stage": "receipt", "ok": True}]
+
+    monkeypatch.setattr(tp, "admit_source",
+                        lambda source, execute=True: _Admission())
+    registry = build_registry()
+    ctx = _ctx(tmp_path)
+    obj_dir = tmp_path / "run" / "objects" / "obj"
+    obj_dir.mkdir(parents=True)
+    for name in ("spec.json", "build_status.json", "object.xml",
+                 "object.urdf", "physics.json", "report.json",
+                 "export_findings.json"):
+        (obj_dir / name).write_text("{}", encoding="utf-8")
+    payload, _ = registry.call(ctx, "write_program", {"source": "x = 1"})
+    assert payload["ok"] is True, payload
+    assert payload["data"]["invalidated"]
+    for name in ("spec.json", "build_status.json", "object.xml",
+                 "object.urdf", "physics.json", "report.json",
+                 "export_findings.json"):
+        assert not (obj_dir / name).exists(), name
+    assert (obj_dir / "program.py").exists()

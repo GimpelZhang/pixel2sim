@@ -124,3 +124,96 @@ def test_refine_scene_support_contact_applies_bounded_shift(tmp_path,
     dec = [d for d in report2["objects"]["item"]
            if d["mechanism"] == "support_contact"][0]
     assert dec["adopted"] is False and dec["reason"] == "gap_exceeds_bound"
+
+
+def test_support_gap_uses_all_eight_corners_under_tilted_upright():
+    from p2s.scene.placement_refine_v2 import support_gap_m
+    up = np.asarray([-0.087, 0.02, 0.996], dtype=float)
+    up = up / np.linalg.norm(up)
+    right = np.asarray([1.0, 0.0, 0.087], dtype=float)
+    right = right - (right @ up) * up
+    right = right / np.linalg.norm(right)
+    forward = np.cross(up, right)
+    basis = np.stack([right, forward, up])
+    obj = _facts([0.0, 0.0, 0.0], [1.0, 0.5, 0.5])
+    sup = _facts([-1.0, -1.0, -0.5], [2.0, 1.0, 0.0])
+    # brute force: min over obj corners minus max over support corners
+    def corners(lo, hi):
+        return np.asarray([[x, y, z] for x in (lo[0], hi[0])
+                           for y in (lo[1], hi[1]) for z in (lo[2], hi[2])],
+                          dtype=float)
+    obj_lo = np.min(corners(obj["bbox"]["min"], obj["bbox"]["max"]) @ up)
+    sup_hi = np.max(corners(sup["bbox"]["min"], sup["bbox"]["max"]) @ up)
+    expected = float(obj_lo - sup_hi)
+    got = support_gap_m(obj, sup, basis)
+    assert got == pytest.approx(expected, abs=1e-9)
+    # the old 2-corner formula would have produced a different (wrong) value
+    old = float(np.min(np.stack([np.asarray(obj["bbox"]["min"]),
+                                 np.asarray(obj["bbox"]["max"])]) @ up)
+                - np.max(np.stack([np.asarray(sup["bbox"]["min"]),
+                                   np.asarray(sup["bbox"]["max"])]) @ up))
+    assert abs(got - old) > 1e-3
+
+
+def test_refine_scene_orders_rechecks_before_topological_support(tmp_path,
+                                                                 monkeypatch):
+    from p2s.scene.placement_refine_v2 import refine_scene
+    run = tmp_path / "run"
+    (run / "scene").mkdir(parents=True)
+    # 'a_item' sorts before 'z_support': the old single pass aligned a_item
+    # against z_support's pre-recheck top and left a gap after support moved.
+    plan = {"objects": [
+        {"object_id": "a_item", "category": "box",
+         "dependencies": ["z_support"]},
+        {"object_id": "z_support", "category": "cabinet", "dependencies": []},
+    ]}
+    (run / "scene" / "plan.json").write_text(json.dumps(plan))
+    _write_object(run, "z_support",
+                  _facts([-1, -1, 0.0], [1, 1, 0.40], "z_support"))
+    _write_object(run, "a_item",
+                  _facts([-0.05, -0.05, 0.45], [0.05, 0.05, 0.55], "a_item"))
+    cameras = {"resolution": [16, 16], "views": [{
+        "name": "v0", "K": [[10, 0, 8], [0, 10, 8], [0, 0, 1]],
+        "T_world_to_cam": [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0],
+                           [0, 0, 0, 1]]}]}
+    (run / "cameras.json").write_text(json.dumps(cameras))
+
+    def fake_recheck(object_dir, *, cameras_path=None, **kwargs):
+        if object_dir.name == "z_support":
+            return {"adopted": True, "reason": "adopted_bounded_consensus",
+                    "delta": [0.0, 0.0, 0.08],
+                    "shift_m": 0.08, "n_views": 4, "score": 100.0,
+                    "selected_mode": "median",
+                    "new_bbox": {"min": [-1, -1, 0.08],
+                                 "max": [1, 1, 0.48],
+                                 "center": [0, 0, 0.28],
+                                 "size": [2, 2, 0.40]}}
+        return {"adopted": False, "reason": "zero_shift", "shift_m": 0.0,
+                "n_views": 4, "score": 100.0, "delta": [0.0, 0.0, 0.0]}
+
+    import p2s.scene.placement_refine_v2 as v2
+    monkeypatch.setattr(v2, "recheck_object", fake_recheck)
+    report = refine_scene(run, None, enable_recheck=True, enable_support=True,
+                          max_gap_m=0.10, apply=True)
+    assert report["objects"]["z_support"][0]["adopted"] is True
+    item_dec = [d for d in report["objects"]["a_item"]
+                if d["mechanism"] == "support_contact"][0]
+    assert item_dec["adopted"] is True
+    sup = json.loads((run / "objects" / "z_support" / "facts.json").read_text())
+    item = json.loads((run / "objects" / "a_item" / "facts.json").read_text())
+    assert item["bbox"]["min"][2] == pytest.approx(sup["bbox"]["max"][2],
+                                                    abs=1e-6)
+
+
+def test_three_view_consensus_can_pass_min_score(tmp_path, monkeypatch):
+    from p2s.scene.placement_refine_v2 import recheck_object
+    od = tmp_path / "objects" / "o1"
+    od.mkdir(parents=True)
+    (od / "facts.json").write_text(json.dumps(_facts([0, 0, 0], [0.2, 0.2, 0.2])))
+    _patch_refit(monkeypatch, {
+        "n_views": 3, "score": 30.0, "selected_mode": "median",
+        "bbox": {"min": [0.01, 0, 0], "max": [0.21, 0.2, 0.2],
+                 "center": [0.11, 0.10, 0.10], "size": [0.2, 0.2, 0.2]}})
+    out = recheck_object(od)
+    assert out["adopted"] is True
+    assert out["n_views"] == 3 and out["score"] == 30.0

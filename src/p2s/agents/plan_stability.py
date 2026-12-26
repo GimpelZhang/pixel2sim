@@ -4,9 +4,10 @@ GT-free, deterministic post-processing for planner output:
 
 * ``canonical_category`` - normalise category strings for set comparison;
 * ``dedup_plan_objects`` - collapse duplicate / stacked planned instances
-  (same normalised category and near-identical segmentation prompt, or same
-  category in the same coarse quadrant with overlapping prompt tokens) into a
-  single instance; returns the merged list for audit;
+  (same normalised category, same coarse quadrant AND overlapping
+  segmentation prompt tokens) into a single instance; returns the merged list
+  for audit.  Distinct same-category objects in one quadrant with disjoint
+  prompts are never merged;
 * ``plan_jaccard`` - Jaccard similarity of two plans' object sets (object ids
   and canonical categories);
 * ``run_plan_twice`` - calls the tabletop planner twice on the same input with
@@ -57,7 +58,7 @@ def dedup_plan_objects(objects: Sequence[Mapping[str, Any]], *,
                 continue
             same_region = str(entry.get("region") or "") == str(
                 existing.get("region") or "")
-            if same_region or prompt_similarity(entry, existing) >= prompt_jaccard_threshold:
+            if same_region and prompt_similarity(entry, existing) >= prompt_jaccard_threshold:
                 duplicate_of = existing
                 break
         if duplicate_of is None:
@@ -68,7 +69,9 @@ def dedup_plan_objects(objects: Sequence[Mapping[str, Any]], *,
                 "merged_into": duplicate_of.get("object_id"),
                 "category": category,
                 "reason": "duplicate_or_stacked_plan_instance",
+                "same_region": True,
                 "prompt_jaccard": prompt_similarity(entry, duplicate_of),
+                "decision": "merged_same_category_same_region_prompt_overlap",
             })
     return kept, merged
 

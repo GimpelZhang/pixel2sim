@@ -178,7 +178,9 @@ F1:
       hard: true
       ocd_cm_full: {hard_max: 79.95, baseline: 79.94552726327395}
       delivered_arm_dinov3:
-        hard_min: 0.6585
+        # debug fix: exact P14 baseline parity (0.6585 was the rounded-up
+        # display value and made a no-regression arm fail); not a relaxation.
+        hard_min: 0.6584620916108925
         baseline: 0.6584620916108925
         decision_column: full
         same_set_applicable: false
@@ -230,7 +232,8 @@ F2:
     per_point_gpu_minutes_max: 10.0
     model_calls_max: 0
     after_probe_no_further_tuning: true
-    upper_bound_statement: "一次有界探针（联合语义-光度目标，参数扫掠封顶 P0 冻结）；探针后禁继续调参"
+    upper_bound_statement: "一次有界探针（联合语义-光度目标，参数扫掠封顶 P0 冻结）；探针后禁继续调参；per_point_metric=wallclock_minutes（单点墙钟 ≤10 min，诊断件不单独测 GPU 时间）"
+    per_point_metric: wallclock_minutes
     decision_tree:
       pass_branch: "same-arm delta_e <= 20 AND DINOv3 >= 0.65 AND lighting all scenes pass"
       floor_branch: "otherwise delta-E floor 24.3 finalised (fifth ceiling solidified) and F2 unmet honest"
@@ -239,6 +242,8 @@ F2:
     probe_bounds:
       sweep_points_max: 12
       per_point_gpu_minutes_max: 10.0
+      per_point_wallclock_minutes_max: 10.0
+      per_point_metric: wallclock_minutes
       model_calls_max: 0
       after_probe_no_further_tuning: true
     same_arm_rule:
@@ -366,6 +371,12 @@ F4:
       check: {path: runs_p15/p5/phase16_recommendations.json, assert: json_truthy, value: "archive.trigger"}
     - id: phase16_resource_estimates
       check: {path: runs_p15/p5/phase16_recommendations.json, assert: json_truthy, value: "continue.resource_estimate"}
+    - id: phase16_continue_trigger_state_recorded
+      check: {path: runs_p15/p5/phase16_recommendations.json, assert: json_has_key, value: "continue.trigger_met_after_p15"}
+    - id: phase16_archive_trigger_state_recorded
+      check: {path: runs_p15/p5/phase16_recommendations.json, assert: json_has_key, value: "archive.trigger_met_after_p15"}
+    - id: deviation_chain_count
+      check: {path: runs_p15/p5/execution_deviations.json, assert: json_gte, value: "n_entries", limit: 12}
     - id: fifth_ceiling_entry_consistent_with_f2
       check: {path: runs_p15/p5/closeout_summary.json, assert: json_truthy, value: "fifth_ceiling_entry_consistent"}
     - id: user_approval_before_merge

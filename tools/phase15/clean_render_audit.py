@@ -118,6 +118,10 @@ def fingerprint_boundary_audit(run_dir: Path, xml_text: str,
         if hits:
             params_ok = False
             reasons.extend(f"appearance_params: {hit}" for hit in hits[:10])
+    else:
+        params_ok = False
+        reasons.append("appearance_params.json missing or unparseable; "
+                       "cannot assert fingerprint boundary")
     for mname, data in manifests.items():
         if mname == "appearance_params.json":
             continue

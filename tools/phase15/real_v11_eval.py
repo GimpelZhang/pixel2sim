@@ -77,6 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     executability = (100.0 * exported / planned) if planned else None
 
     repair = _read(OUT / "repair_report.json")
+    resolve = _read(OUT / "collision_fix_resolve_report.json")
     p14 = _read(P14_SUMMARY)
     p14_c5 = int(p14.get("ycb_c5_passed") or 0)
     boundary = _read(OUT / "sim2real_boundary_v11.json")
@@ -94,11 +95,6 @@ def main(argv: list[str] | None = None) -> int:
     n_acc = int(obb_sum.get("n_accepted") or 0)
     n_rej = int(obb_sum.get("n_rejected") or 0)
 
-    # Receipts: full-pipeline phase5 calls (fresh run) + cold-start probe.
-    phase5_calls = sum(int(r.get("total_calls") or 0) for r in final_rows
-                       if r and r.get("total_calls") is not None)
-    cold_calls = int(stability.get("cold_start_calls") or 0)
-    total_receipts = phase5_calls + cold_calls
 
     scenes_rows = []
     for s, r in zip(SCENES, final_rows):
@@ -114,6 +110,59 @@ def main(argv: list[str] | None = None) -> int:
         })
     calibrated_scenes = [s for s, v in (appearance.get("scenes") or {}).items()
                          if isinstance(v, dict) and v.get("adopted")]
+    # ---- derived evidence flags (no unconditional True constants) --------
+    repair_stage_ok = repair.get("stage") == "phase15_p5_collision_solver_repair_chain"
+    solver_fixed_marker = (repair.get("solver_impl")
+                           == "phase15_object_pair_min_aggregation")
+    resolve_stage_ok = (resolve.get("stage")
+                        == "phase15_p5_solver_aggregation_fix_resolve")
+    chain_recorded = bool(repair_stage_ok and (solver_fixed_marker
+                                               or resolve_stage_ok))
+    phase5_calls = sum(int(r.get("total_calls") or 0) for r in final_rows
+                       if r and r.get("total_calls") is not None)
+    cold_calls = int(stability.get("cold_start_calls") or 0)
+    total_receipts = phase5_calls + cold_calls
+    all_scene_runs = all(bool(r) for r in final_rows)
+    objects_present = all(
+        (RUN_ROOT / s / "objects").is_dir()
+        and any((RUN_ROOT / s / "objects").glob("*/facts.json"))
+        for s in SCENES)
+    full_pipeline_ok = bool(all_scene_runs and phase5_calls > 0
+                            and objects_present)
+    cache_only_used = bool(all_scene_runs and phase5_calls == 0)
+    appearance_scenes = appearance.get("scenes") or {}
+    swept_ok = sum(
+        1 for v in appearance_scenes.values()
+        if isinstance(v, dict) and v.get("error") is None
+        and "delta_e_before" in v)
+    appearance_swept_all = bool(len(appearance_scenes) == len(SCENES)
+                                and swept_ok == len(SCENES))
+    guardrail_recorded = bool(
+        appearance.get("guardrail")
+        and len(appearance_scenes) == len(SCENES)
+        and all(isinstance(v, dict) and v.get("reason")
+                for v in appearance_scenes.values()))
+    migrated_scenes = migrated.get("scenes") or {}
+    migration_recorded = bool(len(migrated_scenes) == len(SCENES)
+                              and all(isinstance(v, dict)
+                                      for v in migrated_scenes.values()))
+    obb_recorded = bool(
+        obb_sum.get("n_candidates") is not None
+        and obb_sum.get("n_candidates") == int(obb_sum.get("n_accepted") or 0)
+        + int(obb_sum.get("n_rejected") or 0)
+        and obb_sum.get("log_coverage_fraction") == 1.0)
+    docs_dir = ROOT / "docs" / "phase15"
+    def _doc_contains(name: str, *needles: str) -> bool:
+        path = docs_dir / name
+        if not path.exists():
+            return False
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        return all(n in text for n in needles)
+    bare_disclosed = _doc_contains("real_photos_v11.md", "0.352", "裸")
+    hb_disclosed = bool(hb)
+    stability_two_runs = bool(
+        stability.get("pipeline_jaccard_mean") is not None
+        and stability.get("cold_start_jaccard_mean") is not None)
     summary = {
         "stage": "phase15_p5_real_domain_v11",
         "generated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -123,9 +172,10 @@ def main(argv: list[str] | None = None) -> int:
         "ycb_c5_passed": c5_passed,
         "ycb_c5_total": len(SCENES),
         "c5_flags": c5_flags,
-        "c5_collision_solver_repair_chain_rerun_recorded": bool(
-            repair.get("stage") == "phase15_p5_collision_solver_repair_chain"),
-        "c5_attribution_to_frozen_baseline_recorded": True,
+        "c5_collision_solver_repair_chain_rerun_recorded": chain_recorded,
+        "c5_post_fix_resolve_recorded": resolve_stage_ok,
+        "c5_attribution_to_frozen_baseline_recorded": bool(
+            p14.get("ycb_c5_passed") is not None and repair_stage_ok),
         "c5_attribution": {
             "frozen_p14_baseline_passed": p14_c5,
             "v11_passed": c5_passed,
@@ -142,12 +192,9 @@ def main(argv: list[str] | None = None) -> int:
         "lighting_hist_intersection": lighting.get("hist_intersection"),
         "material_delta_e_real": material.get("value"),
         "material_boundary_passed": bool(material.get("passed")),
-        "per_scene_chroma_exposure_calibration_recorded": bool(
-            appearance.get("scenes_swept") == len(SCENES)),
-        "material_calibration_scenes_swept": int(
-            appearance.get("scenes_swept") or 0),
-        "material_calibration_adoption_guardrail_recorded": bool(
-            appearance.get("guardrail")),
+        "per_scene_chroma_exposure_calibration_recorded": appearance_swept_all,
+        "material_calibration_scenes_swept": int(swept_ok),
+        "material_calibration_adoption_guardrail_recorded": guardrail_recorded,
         "calibrated_scenes": calibrated_scenes,
         "appearance_v11": {
             "report": str(OUT / "appearance_v11_report.json"),
@@ -155,9 +202,9 @@ def main(argv: list[str] | None = None) -> int:
             "guardrail": appearance.get("guardrail"),
             "per_scene": appearance.get("scenes"),
         },
-        "full_pipeline_rerun_recorded": True,
-        "cache_only_rerun_used": False,
-        "measurement_rerun_recorded": True,
+        "full_pipeline_rerun_recorded": full_pipeline_ok,
+        "cache_only_rerun_used": cache_only_used,
+        "measurement_rerun_recorded": bool(full_pipeline_ok and objects_present),
         "full_pipeline_rerun": {
             "mode": "phase5_full_runner_fresh_plan_cache",
             "plan_cache": str(DATA_ROOT / "runs_p15" / "p5_work" /
@@ -168,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
         "boundary": {"path": str(OUT / "sim2real_boundary_v11.json"),
                      "dimensions": dims},
         "plan_stability_jaccard": stability.get("pipeline_jaccard_mean"),
-        "plan_stability_two_runs_recorded": bool(stability),
+        "plan_stability_two_runs_recorded": stability_two_runs,
         "planning_duplicate_or_stacking_new": int(
             spacing.get("duplicate_or_stacking_new_total") or 0),
         "cold_start_rerun_recorded": bool(cold_mean is not None),
@@ -176,20 +223,20 @@ def main(argv: list[str] | None = None) -> int:
         "cold_start_calls": cold_calls,
         "pipeline_calls": stability.get("pipeline_calls"),
         "plan_cache_hit_rate": stability.get("pipeline_cache_hit_rate"),
-        "bare_llm_jaccard_disclosure_recorded": True,
+        "bare_llm_jaccard_disclosure_recorded": bare_disclosed,
         "bare_llm_jaccard_mean": 0.352,
         "bare_llm_jaccard_range": [0.25, 0.50],
         "bare_llm_disclosure_source": (
             "P12/P13/P14 measured 0.352 (0.25-0.50) carried as disclosure; "
             "fresh cold-start probe reported separately in "
             "cold_start_jaccard_mean"),
-        "entity_improvement_migration_recorded": True,
+        "entity_improvement_migration_recorded": migration_recorded,
         "entity_improvement_migration": {
             "report": str(OUT / "entity_improvement_migration.json"),
             "p1_instance_fingerprint": migrated.get("p1_instance_fingerprint"),
             "scenes": migrated.get("scenes"),
         },
-        "obb_trust_gate_matrix_recorded": True,
+        "obb_trust_gate_matrix_recorded": obb_recorded,
         "obb_trust_gate_unit_tests_passed": _unit_tests_pass(),
         "obb_gate_summary": obb_sum,
         "obb_positive_examples": n_acc,
@@ -199,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
                      "re-applied to the v11 runs via the carried pre-gate "
                      "calibrated priors (unit tests re-run); gate log "
                      "coverage recorded per scene"),
-        "hb_carried_reference_disclosed": True,
+        "hb_carried_reference_disclosed": hb_disclosed,
         "hb_contrast": {
             "mode": "carried_reference",
             "carried_from_phase10_hb_v1": bool(hb),

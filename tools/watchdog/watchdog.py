@@ -269,7 +269,6 @@ def cmd_run(args: argparse.Namespace) -> int:
     store = JobStore(args.dir)
     job_dir = store.job_dir(args.name)
     status_path = store.status_path(args.name)
-    _cleanup_containers(args.name)
 
     existing = _read_json(status_path)
     if existing and effective_state({**existing, "_watchdog_alive": _pid_alive(existing.get("watchdog_pid")),
@@ -277,6 +276,9 @@ def cmd_run(args: argparse.Namespace) -> int:
                                      "_status_mtime_age_s": 0.0}) == "running":
         print(f"watchdog: job {args.name!r} is already running (pid {existing.get('pid')})", file=sys.stderr)
         return 2
+    # Only clean up labelled containers once we own the job dir (never before
+    # the duplicate-start guard: that would kill a live sibling job).
+    _cleanup_containers(args.name)
 
     job_dir.mkdir(parents=True, exist_ok=True)
     log_path = job_dir / "log.txt"
@@ -382,7 +384,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             if proc.poll() is None:
                 _terminate(proc)
 
-        if state == "succeeded" or attempt > args.retries:
+        if state in ("succeeded", "killed") or attempt > args.retries:
             break
         delay = args.retry_delay * attempt
         print(f"watchdog: job {args.name} attempt {attempt} {state} ({reason}); "

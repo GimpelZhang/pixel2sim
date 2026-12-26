@@ -21,6 +21,7 @@ counts used by the F3 plan-stability gate
 
 from __future__ import annotations
 
+import numpy as np
 from typing import Any, Mapping, Sequence
 
 DEFAULT_MIN_GAP_M = 0.02
@@ -50,16 +51,52 @@ def enforce_plan_spacing(plan: Mapping[str, Any], *,
     objects = list(normalized.get("objects") or [])
     kept, merged = dedup_plan_objects(
         objects, prompt_jaccard_threshold=float(prompt_jaccard_threshold))
-    # residual check: no duplicate category+region / high-similarity prompt pair
+    from p2s.agents.plan_stability import prompt_similarity
+
+    # residual check mirrors the dedup rule: same category, same region AND
+    # overlapping prompt tokens (distinct objects with disjoint prompts in the
+    # same quadrant are legitimate and are never counted/merged).
     residual = []
     for i, a in enumerate(kept):
         for b in kept[i + 1:]:
             if canonical_category(a.get("category")) != canonical_category(b.get("category")):
                 continue
             same_region = str(a.get("region") or "") == str(b.get("region") or "")
-            if same_region:
+            if same_region and prompt_similarity(a, b) >= float(
+                    prompt_jaccard_threshold):
                 residual.append({"a": a.get("object_id"), "b": b.get("object_id"),
-                                 "reason": "same_category_same_region"})
+                                 "reason": "same_category_same_region_prompt_overlap"})
+    # Optional geometric spacing check when plan entries carry positions;
+    # tabletop plans normally have only quadrants, so report the limitation
+    # explicitly instead of claiming a min-gap measurement.
+    with_boxes = [o for o in kept
+                  if o.get("center") is not None and o.get("size") is not None]
+    spacing_violations = []
+    if len(with_boxes) == len(kept) and len(kept) > 1:
+        def _box(o):
+            c = np.asarray(o["center"], dtype=float)
+            s = np.asarray(o["size"], dtype=float)
+            return c - s / 2.0, c + s / 2.0
+        for i, a in enumerate(kept):
+            for b in kept[i + 1:]:
+                alo, ahi = _box(a)
+                blo, bhi = _box(b)
+                lo = np.maximum(alo, blo)
+                hi = np.minimum(ahi, bhi)
+                if np.all(hi >= lo):
+                    spacing_violations.append({
+                        "a": a.get("object_id"), "b": b.get("object_id"),
+                        "reason": "box_overlap"})
+                else:
+                    gap = float(np.linalg.norm(np.maximum(
+                        np.maximum(alo - bhi, blo - ahi), 0.0)))
+                    if gap < DEFAULT_MIN_GAP_M:
+                        spacing_violations.append({
+                            "a": a.get("object_id"), "b": b.get("object_id"),
+                            "reason": "below_min_gap_m", "gap_m": gap})
+        gap_check = "computed_from_plan_positions"
+    else:
+        gap_check = "unavailable_no_plan_positions"
     out = dict(normalized)
     out["objects"] = kept
     out.setdefault("plan_stability", {})
@@ -71,8 +108,10 @@ def enforce_plan_spacing(plan: Mapping[str, Any], *,
         "spacing_policy": {
             "prompt_jaccard_threshold": float(prompt_jaccard_threshold),
             "min_gap_m": DEFAULT_MIN_GAP_M,
-            "rule": "same canonical category in same region or prompt overlap "
-                    ">= threshold is a stacked instance and is merged",
+            "gap_check": gap_check,
+            "rule": "same canonical category AND same region AND prompt "
+                    "overlap >= threshold is a stacked instance and is merged; "
+                    "distinct objects are never deleted",
         },
     }
     report = {
@@ -82,6 +121,8 @@ def enforce_plan_spacing(plan: Mapping[str, Any], *,
         "merged": merged,
         "duplicate_or_stacking_new": len(residual),
         "residual_duplicates": residual,
+        "spacing_gap_check": gap_check,
+        "spacing_violations": spacing_violations,
     }
     return out, report
 

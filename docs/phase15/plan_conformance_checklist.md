@@ -32,7 +32,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | F1① 全量 Obj@25% ≥0.42（软 0.50） | 硬/软 | `F1.gates.obj_at_25` | P1/P2/P3 | `tools/phase15/assignment_eval.py` |
 | F1② wrong_assignment ≤20（交换≤10、中心≤10）+细分表+迁移矩阵 | 硬 | `F1.gates.wrong_assignment` | P0/P1/P2 | `tools/phase15/assignment_bucket_audit.py` |
-| F1③ 固定分母覆盖 ≥60% | 硬 | `F1.gates.closed_coverage_fixed_denominator_percent` | P3 | `tools/phase15/coverage_adjacency_eval.py` |
+| F1③ 固定分母覆盖 ≥60% | 硬 | `F1.gates.closed_coverage_fixed_denominator_percent` | P3 | `tools/phase15/assignment_eval.py` + `src/p2s/scene/coverage_adjacency_v2.py` |
 | F1④ Pair ≥0.12 且邻接 ≤8cm（降≥50%） | 硬 | `F1.gates.pair_and_adjacency` | P1/P2/P3 | `tools/phase15/assignment_eval.py` |
 | F1⑤ 防回退 OCD ≤79.95、DINOv3 ≥0.6585（全量口径） | 硬 | `F1.gates.anti_regression` | P1/P2/P3 | 同上 |
 | F1 交付臂组合与护栏（五项不劣） | 硬 | `F1.gates.delivery_arm_guardrail` | P1/P2/P3 | 同上 |

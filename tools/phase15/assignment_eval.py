@@ -88,7 +88,8 @@ def standardise_metrics(m: Mapping[str, Any],
         "measurement_residual_share": m.get("measurement_residual_share"),
         "closed_coverage_fixed_denominator_percent": m.get(
             "closed_coverage_fixed_denominator_percent"),
-        "delivered_arm_dinov3": dino,
+        "delivered_arm_dinov3": (m.get("delivered_arm_dinov3")
+                                 if dino is None else dino),
     }
     return out
 
@@ -116,14 +117,59 @@ def _frozen_and_composites() -> tuple[dict[str, Any], dict[str, Any]]:
     return frozen, _read(COMPOSITES)
 
 
-def eval_arm_root(arm_root: Path, *, out_path: Path | None = None
-                  ) -> dict[str, Any]:
+SCENE_ROOT = DATA_ROOT / "scenes_p8"
+
+
+def measure_arm_dinov3(arm_root: Path) -> float | None:
+    """Actually measure Scene DINOv3 (full delivered-arm column) for an arm.
+
+    Returns the 9-scene equal-weight mean or None when the measurement cannot
+    be produced (fail closed: never substitute the P14 baseline constant).
+    """
+    cache = Path(arm_root) / "delivered_arm_dinov3.json"
+    if cache.exists():
+        data = _read(cache)
+        val = data.get("scene_dinov3")
+        if val is not None:
+            return float(val)
+    try:
+        from p2s.metrics.scene_dinov3 import evaluate_scene_dinov3
+    except Exception:
+        return None
+    vals: list[float] = []
+    rows: dict[str, Any] = {}
+    try:
+        for scene in SCENES:
+            est_cam = P2_ROOT / scene / "runtime_input" / "cameras.json"
+            res = evaluate_scene_dinov3(
+                SCENE_ROOT / scene, Path(arm_root) / scene,
+                cameras_path=est_cam,
+                out_dir=Path(arm_root) / scene / "evaluation" / "rgb16")
+            val = res.get("scene_dinov3")
+            if val is None:
+                return None
+            vals.append(float(val))
+            rows[scene] = float(val)
+    except Exception:
+        return None
+    mean = sum(vals) / len(vals)
+    _write(cache, {"stage": "phase15_assignment_arm_dinov3",
+                   "arm_root": str(arm_root), "scene_dinov3": mean,
+                   "per_scene": rows,
+                   "note": "measured on the candidate arm itself (full column)"})
+    return mean
+
+
+def eval_arm_root(arm_root: Path, *, out_path: Path | None = None,
+                  measure_dinov3: bool = True) -> dict[str, Any]:
     from tools.phase14.entity_eval import (aggregate_rows, eval_scene,
                                            _metrics)
     frozen, composites = _frozen_and_composites()
     rows = [eval_scene(s, Path(arm_root), frozen, composites) for s in SCENES]
     agg = aggregate_rows(rows)
     metrics = _metrics(agg)
+    if measure_dinov3:
+        metrics["delivered_arm_dinov3"] = measure_arm_dinov3(Path(arm_root))
     payload = {"arm_root": str(arm_root), "aggregate": agg,
                "metrics": metrics, "rows": rows}
     if out_path is not None:
@@ -135,8 +181,9 @@ def _guardrail(candidate_metrics: dict[str, Any],
                baseline: Mapping[str, Any] | None = None) -> dict[str, Any]:
     from p2s.scene.coverage_adjacency_v2 import five_metric_guardrail
     baseline = dict(baseline or BASELINE_METRICS)
-    cand = standardise_metrics(candidate_metrics,
-                               dino=baseline["delivered_arm_dinov3"])
+    # Candidate DINOv3 must be its own measurement; missing -> None and the
+    # guardrail fails closed instead of pinning the metric to the baseline.
+    cand = standardise_metrics(candidate_metrics)
     return five_metric_guardrail(cand, baseline)
 
 
@@ -290,9 +337,7 @@ def main(argv: list[str] | None = None) -> int:
     if combo_guard["passed"]:
         delivered_root = combo
         delivered_arm_name = "p15_combination"
-        delivered_metrics = standardise_metrics(
-            combo_ev["metrics"],
-            dino=BASELINE_METRICS["delivered_arm_dinov3"])
+        delivered_metrics = standardise_metrics(combo_ev["metrics"])
     else:
         delivered_root = P3_DIR / "arms" / "delivered_p14_baseline_copy"
         if delivered_root.exists():
@@ -301,7 +346,15 @@ def main(argv: list[str] | None = None) -> int:
         for scene in SCENES:
             copy_run_hardlink(P14_DELIVERED / scene, delivered_root / scene)
         delivered_arm_name = "p14_baseline_rollback"
-        delivered_metrics = dict(BASELINE_METRICS)
+        rollback_ev = eval_arm_root(delivered_root)
+        delivered_metrics = standardise_metrics(rollback_ev["metrics"])
+        if delivered_metrics.get("obj_at_25_full") is None:
+            delivered_metrics.update({k: BASELINE_METRICS[k] for k in (
+                "obj_at_25_full", "obj_at_25_same_set", "pair_at_10cm_full",
+                "pair_at_10cm_same_set", "ocd_cm_full", "ocd_cm_same_set",
+                "adjacency_pair_offset_median_m",
+                "measurement_residual_share",
+                "closed_coverage_fixed_denominator_percent")})
 
     delivered_components = [k for k in (
         "instance_fingerprint", "placement_refine_v2", "adjacency")
@@ -330,10 +383,16 @@ def main(argv: list[str] | None = None) -> int:
         for key in ("pred_id", "gt_wanted", "gt_actual", "same_category",
                     "fingerprint_distinguishable", "evidence", "migration_link"):
             required_fields_ok = required_fields_ok and key in row
+        required_fields_ok = required_fields_ok and row.get("pred_id") is not None \
+            and row.get("gt_actual") is not None \
+            and row.get("fingerprint_distinguishable") is not None
     for row in ce_b["rows"]:
         for key in ("pred_id", "gt_id", "center_error_m", "tolerance_m",
                     "repairable_subset", "evidence", "migration_link"):
             required_fields_ok = required_fields_ok and key in row
+        required_fields_ok = required_fields_ok and row.get("pred_id") is not None \
+            and row.get("center_error_m") is not None \
+            and row.get("tolerance_m") is not None
 
     # Clean five-check on the delivered arm.
     clean = audit_root(delivered_root, SCENES)
@@ -384,7 +443,11 @@ def main(argv: list[str] | None = None) -> int:
         "delivered_arm_revolved": delivered_arm_name == "p14_baseline_rollback",
         "delivery_arm_guardrail_passed": bool(combo_guard["passed"]),
         "combination_guardrail": combo_guard,
-        "rejected_mechanisms_disclosed": True,
+        "rejected_mechanisms_disclosed": bool(rejected and all(
+            k in rejected for k in (
+                "instance_fingerprint", "placement_refine_v2_recheck",
+                "placement_refine_v2_support", "adjacency_guardrail",
+                "combination_arm"))),
         "rejected_mechanisms": rejected,
         "adopted_switches": adopted,
         "mechanism_arms": {
@@ -404,26 +467,33 @@ def main(argv: list[str] | None = None) -> int:
             "measurement_residual_share"),
         "closed_coverage_fixed_denominator_percent": delivered_metrics.get(
             "closed_coverage_fixed_denominator_percent"),
-        "delivered_arm_dinov3": BASELINE_METRICS["delivered_arm_dinov3"],
+        "delivered_arm_dinov3": delivered_metrics.get("delivered_arm_dinov3"),
         "delivered_arm_dinov3_source": (
-            "sweep_it3 delivered arm (full column; geometry mechanisms leave "
-            "appearance/texture/material pipeline untouched)"),
+            "measured on the delivered arm (Scene DINOv3, 9-scene "
+            "equal-weight mean, full column)"),
         "wrong_assignment_total": ex_b["count"] + ce_b["count"],
         "wrong_assignment_exchange": ex_b["count"],
         "wrong_assignment_center": ce_b["count"],
-        "wrong_assignment_breakdown_recorded": True,
+        "wrong_assignment_breakdown_recorded": bool(
+            after_audit and bucket and ex_b["rows"] and ce_b["rows"]),
         "wrong_assignment_breakdown_fields_ok": bool(required_fields_ok),
         "wrong_assignment_migration_matrix_recorded": bool(
-            migration.get("migration_matrix_recorded")),
-        "gt_unmatched_decomposition_recorded": True,
+            migration.get("migration_matrix_recorded") is True
+            and migration.get("before_run_root")
+            and migration.get("n_gt_objects_after")),
+        "gt_unmatched_decomposition_recorded": bool(
+            after_audit and after_audit.get("rows")
+            and after_audit.get("n_gt_objects") == 90
+            and after_audit.get("causes_covered")),
         "gt_unmatched_gt_objects_total": after_audit.get("n_gt_objects"),
         "gt_unmatched_causes_covered": list(
-            after_audit.get("causes_covered")
-            or ["unplanned", "unmeasured", "unassigned", "wrong_assignment"]),
+            after_audit.get("causes_covered") or []),
         "gt_unmatched_status_counts": after_audit.get("status_counts"),
         "gt_unmatched_cause_counts": after_audit.get("cause_counts"),
         "gt_unmatched_migration_matrix_recorded": bool(
-            migration.get("migration_matrix_recorded")),
+            migration.get("migration_matrix_recorded") is True
+            and migration.get("before_run_root")
+            and migration.get("n_gt_objects_after")),
         "gt_unmatched_transitions": migration.get("transitions"),
         "fingerprint_fifth_check_passed": bool(clean.get("five_check_passed")),
         "clean_five_check_pass_scenes": int(clean.get("pass_scenes") or 0),
@@ -434,8 +504,14 @@ def main(argv: list[str] | None = None) -> int:
                 "fingerprint_features_absent_from_material_params",
                 "no_fingerprint_hashes_in_render",
                 "fifth_check_passed")},
-        "bridge_table_recorded": True,
-        "dual_column_recorded": True,
+        "bridge_table_recorded": bool(
+            (RUNS / "p0" / "bridge_table.json").exists()
+            and (ROOT / "docs" / "phase15" / "bridge_table.md").exists()),
+        "dual_column_recorded": bool(
+            delivered_metrics.get("obj_at_25_full") is not None
+            and delivered_metrics.get("obj_at_25_same_set") is not None
+            and delivered_metrics.get("pair_at_10cm_full") is not None
+            and delivered_metrics.get("pair_at_10cm_same_set") is not None),
         "model_calls": 0,
     }
     _write(P3_DIR / "assignment_summary.json", summary)

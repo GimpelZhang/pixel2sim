@@ -7,7 +7,7 @@ Phase 3 的回执 schema 见 `docs/phase3/receipt_schema.md`；本文件只记�
 
 | 字段 | 类型 | 含义 |
 | :--- | :--- | :--- |
-| `artifact_digest` | str \| null | 本次调用写出/改写的**主产出文件**的 sha256（64 位小写十六进制）；无产出为 null。主产出按动词定义：`write_program`→`program.py`，`build`→`build_status.json`，`measure`→`facts.json`，`fit`/`fit_pose`→`fit.json`，`validate_physics`→`report.json`，`integrate`→`scene/scene.xml`，`export_scene`→`scene/scene_report.json`，`finish`→对应 report。 |
+| `artifact_digest` | str \| null | 本次调用写出/改写的**主产出文件**的 sha256（64 位小写十六进制）；无产出为 null。主产出按动词定义：`write_program`→`program.py`，`build`→`build_status.json`，`measure`→`facts.json`，`fit`/`fit_pose`→`fit.json`，`validate_physics`→`physics_report.json`（`finish`/失败记录分别为 `report.json` / `author_failure_report.json`），`integrate`→`scene/scene.xml`，`export_scene`→`scene/scene_report.json`，`finish`→对应 report。 |
 | `helper_used` | list[str] | 本次调用的程序使用的 `p2s.dsl.helpers` 中的纯函数名（AST 检测：导入或调用）。P8 固化的 helper 上线后自动记录；无则为空列表。 |
 | `context_tokens` | int \| null | 发起本次调用的最近一次模型回合的 token 数（`usage.input_tokens + usage.output_tokens`）；宿主内部调用（无模型回合）为 null。 |
 

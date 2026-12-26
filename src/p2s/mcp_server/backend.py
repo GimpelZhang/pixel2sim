@@ -176,10 +176,14 @@ class RealBackend:
 
     @staticmethod
     def _local_bbox_center(program_path: Path, base_dir: Path) -> list[float]:
-        """Local-frame bounding-box centre of a built program (no pose)."""
-        try:
-            from p2s.dsl.twin.scene import evaluate, run_program
+        """Local-frame bounding-box centre of a built program (no pose).
 
+        Phase 15 debug: evaluation failures must not silently collapse to
+        [0, 0, 0] (which would place the object at a bogus initial pose).
+        """
+        from p2s.dsl.twin.scene import evaluate, run_program
+
+        try:
             spec = run_program(program_path, None)
             scene = evaluate(spec, None, base_dir=base_dir)
             chunks = []
@@ -194,12 +198,16 @@ class RealBackend:
                     verts = verts @ pmat[:3, :3].T + pmat[:3, 3]
                 chunks.append(verts)
             if not chunks:
-                return [0.0, 0.0, 0.0]
+                raise BackendError("program produced no geometry for local bbox")
             allv = np.concatenate(chunks, axis=0)
             lo, hi = allv.min(axis=0), allv.max(axis=0)
             return [float(v) for v in (lo + hi) / 2.0]
-        except Exception:
-            return [0.0, 0.0, 0.0]
+        except BackendError:
+            raise
+        except Exception as exc:
+            raise BackendError(
+                f"initial pose unavailable: local bbox evaluation failed: "
+                f"{type(exc).__name__}: {exc}") from exc
 
     @staticmethod
     def _initial_pose(object_dir: Path) -> dict[str, Any] | None:
@@ -229,7 +237,10 @@ class RealBackend:
         local_center = [0.0, 0.0, 0.0]
         program = Path(object_dir) / "program.py"
         if program.exists():
-            local_center = RealBackend._local_bbox_center(program, Path(object_dir))
+            # Raises BackendError when the program cannot be evaluated; never
+            # silently treat the local centre as the origin.
+            local_center = RealBackend._local_bbox_center(program,
+                                                          Path(object_dir))
         return {
             "xyz": [float(center[i]) - float(local_center[i]) for i in range(3)],
             "rpy": [0.0, 0.0, 0.0],
@@ -256,16 +267,26 @@ class RealBackend:
         from p2s.scene.phase8_arms import watertight_repair_enabled
 
         object_dir = Path(object_dir)
-        if not (object_dir / "spec.json").exists():
+        spec_path = object_dir / "spec.json"
+        xml_path = object_dir / "object.xml"
+        program_path = object_dir / "program.py"
+        if not spec_path.exists():
             raise BackendError("spec.json missing; run build first")
+        if xml_path.exists() and program_path.exists() and \
+                xml_path.stat().st_mtime < program_path.stat().st_mtime:
+            raise BackendError("stale build artifacts (program.py newer than "
+                               "object.xml); run build first")
+        if xml_path.exists() and xml_path.stat().st_mtime < spec_path.stat().st_mtime:
+            raise BackendError("stale build artifacts (spec.json newer than "
+                               "object.xml); run build first")
+        report_path = object_dir / "physics_report.json"
         try:
-            if not (object_dir / "object.xml").exists():
+            if not xml_path.exists():
                 export_asset(object_dir,
                              repair=watertight_repair_enabled())
-            report = validate_asset(object_dir)
+            report = validate_asset(object_dir, report_path=report_path)
         except (ExportError, ValidationError, FileNotFoundError) as exc:
             raise BackendError(f"physics validation failed: {exc}") from exc
-        _json_write(object_dir / "report.json", report)
         counts: dict[str, int] = {}
         for finding in report.get("findings") or []:
             key = str(finding.get("category"))
@@ -276,7 +297,7 @@ class RealBackend:
             "finding_counts": counts,
             "findings": report.get("findings") or [],
             "duration_s": report.get("duration_s"),
-            "report": str(object_dir / "report.json"),
+            "report": str(report_path),
         }
 
     # ------------------------------------------------------------------
@@ -389,8 +410,9 @@ class RealBackend:
             alignment = align_scales_offsets(depths, cameras["views"], masks)
             depths = apply_depth_alignment(depths, alignment)
         except Exception as exc:
-            print(f"[measure] depth alignment skipped: "
-                  f"{type(exc).__name__}: {exc}", flush=True)
+            raise BackendError(
+                f"measure: depth alignment failed: "
+                f"{type(exc).__name__}: {exc}") from exc
         if self.desktop_refine:
             try:
                 from p2s.perception.desktop_objects import (

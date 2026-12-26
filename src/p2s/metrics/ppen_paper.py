@@ -426,6 +426,7 @@ class SceneLinks:
                 "limited": limited,
                 "low": lo,
                 "high": hi,
+                "rest": float(model.qpos0[int(model.jnt_qposadr[joint_id])]),
             })
 
     def body_poses(self) -> tuple[list[np.ndarray], list[np.ndarray]]:
@@ -618,18 +619,23 @@ def _state_plan(scene: SceneLinks, object_id: str) -> list[tuple[str, dict[int, 
                 values[joint["qposadr"]] = float(
                     joint["low"] + fraction * (joint["high"] - joint["low"]))
             states.append(("combinations", values))
-    # Five synchronized protocol states: signed default excursion per joint.
+    # Five synchronized protocol states: signed default excursion per joint
+    # relative to its rest value, clamped to the declared joint range.
     for fraction in (-1.0, -0.5, 0.0, 0.5, 1.0):
         values = {}
         for joint in joints:
-            excursion = (PROTOCOL_REVOLUTE_RAD if joint["type"] == "hinge"
-                         else PROTOCOL_SLIDE_M)
-            raw = fraction * excursion
-            values[joint["qposadr"]] = float(
-                min(max(raw + (0.0 if joint["limited"] else 0.0),
-                        joint["low"]), joint["high"]))
+            values[joint["qposadr"]] = protocol_joint_value(joint, fraction)
         states.append(("protocol", values))
     return states
+
+
+def protocol_joint_value(joint: Mapping[str, Any], fraction: float) -> float:
+    """Signed protocol excursion around the joint's rest value, clamped."""
+    excursion = (PROTOCOL_REVOLUTE_RAD if joint["type"] == "hinge"
+                 else PROTOCOL_SLIDE_M)
+    rest = float(joint.get("rest", 0.0))
+    raw = rest + float(fraction) * excursion
+    return float(min(max(raw, float(joint["low"])), float(joint["high"])))
 
 
 def evaluate_scene_v1(scene_xml: str | Path, *,

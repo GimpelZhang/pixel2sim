@@ -63,9 +63,10 @@ def _collision_geoms_by_body(model: Any) -> dict[str, list[int]]:
 
 
 def _local_radius(model: Any, geom_id: int) -> float:
-    # MuJoCo geom_aabb is (center, half-size): [3:] is already the half-size.
-    half = np.asarray(model.geom_aabb[geom_id][3:], dtype=float)
-    return float(np.linalg.norm(half))
+    # Bounding-sphere radius around the geom origin: include any AABB centre
+    # offset (mesh geoms) as well as the half-size diagonal.
+    aabb = np.asarray(model.geom_aabb[geom_id], dtype=float)
+    return float(np.linalg.norm(aabb[:3]) + np.linalg.norm(aabb[3:]))
 
 
 def scene_scan(scene_xml: str | Path, *, gates: Mapping[str, Any] | None = None,

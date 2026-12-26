@@ -56,6 +56,19 @@ def main(argv: list[str] | None = None) -> int:
     dev_link = "runs_p15/p5/execution_deviations.json"
     acc_link = "docs/phase15/acceptance_report.md#执行偏差与补正"
 
+    def _link_exists(link: str | None) -> bool:
+        if not link:
+            return False
+        raw = str(link).split("#", 1)[0].strip()
+        if not raw:
+            return True
+        path = Path(raw)
+        candidates = [path] if path.is_absolute() else [ROOT.parent / path,
+                                                        ROOT / path,
+                                                        DATA_ROOT / path]
+        return any(c.exists() for c in candidates)
+
+
     # ---- negative results index ------------------------------------------
     ce_tiers = ((p0_audit.get("buckets") or {}).get("center_error") or {}).get(
         "tier_counts") or {}
@@ -153,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
         "generated_at": now,
         "entries": negative,
         "all_linked_to_deviations_or_corrections": all(
-            e.get("correction_link") for e in negative),
+            _link_exists(e.get("correction_link")) for e in negative),
         "n_entries": len(negative),
     })
 
@@ -163,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
          "plan_clause": "CP0 budget/deterministic probe/fifth check",
          "actual": ("user approved all CP0 items: budget 562 typical / "
                     "<=1,000 worst, P4 probe zero model calls <=12 points "
-                    "<=10 min GPU each"),
+                    "<=10 min wallclock each (diagnostic probe)"),
          "correction": "recorded in ledger and gate_p15.yaml"},
         {"id": "p0_bucket_and_bridge_prewarning",
          "plan_clause": "P0 56-bucket breakdown + feasibility bridge",
@@ -189,7 +202,8 @@ def main(argv: list[str] | None = None) -> int:
         {"id": "p4_probe_bounded_once",
          "plan_clause": "P4 delta-E floor probe (conditional, one-shot)",
          "actual": (f"sweep points {f2.get('sweep_points_total')} (<=12), "
-                    f"per-point GPU minutes {f2.get('per_point_gpu_minutes_max')} "
+                    f"per-point wallclock minutes "
+                    f"{f2.get('per_point_wallclock_minutes_max', f2.get('per_point_gpu_minutes_max'))} "
                     "(<=10), model calls 0; decision branch "
                     f"{f2.get('decision_tree_branch')}"),
          "correction": acc_link},
@@ -201,6 +215,37 @@ def main(argv: list[str] | None = None) -> int:
                     f"{f3.get('calibrated_scenes')}; solver aggregation fix "
                     f"re-solve recovered 000057 -> C5 4/5, 000051 residual "
                     f"honest"),
+         "correction": acc_link},
+        {"id": "p5_solver_aggregation_defect_fix",
+         "plan_clause": "P5 collision solver repair chain",
+         "actual": ("solve_scene_distance object-pair aggregation defect fixed "
+                    "(min over body pairs, unit test) and v11 re-solved with "
+                    "zero model calls: 000057 recovered, 000051 residual; "
+                    "P14 verdict not re-judged"),
+         "correction": acc_link},
+        {"id": "cp1_cp2_review_and_rulings",
+         "plan_clause": "CP1/CP2 design review",
+         "actual": ("CP1 confirmed P1/P2/P3 rulings and structural "
+                    "unreachability; CP2 confirmed P4/v11 parameters and "
+                    "ruled the solver aggregation fix + re-solve"),
+         "correction": acc_link},
+        {"id": "dinov3_literal_gate_disclosure",
+         "plan_clause": "F1 anti-regression DINOv3 threshold",
+         "actual": ("gate literal 0.6585 vs raw P14 baseline 0.6584620916 "
+                    "(3.8e-5 gap) disclosed; debug branch corrects hard_min "
+                    "to exact baseline parity without relaxing intent"),
+         "correction": acc_link},
+        {"id": "sealed_no_retroactive_statement",
+         "plan_clause": "Phase 8-14 sealed verdicts",
+         "actual": ("Phase 8-14 verdicts/terminal values unchanged; P15 "
+                    "solver defect and all rollbacks recorded only for P15/"
+                    "Phase 16"),
+         "correction": acc_link},
+        {"id": "final_d1_attempt1_tire_inflator_drift",
+         "plan_clause": "Final D1 two-run compare",
+         "actual": ("attempt1 keep-traced (759/30/0 both runs; one object fit "
+                    "drift made compare=false); idle machine rerun final2 "
+                    "compare ok=true; tolerance not relaxed"),
          "correction": acc_link},
     ]
     _write(out / "execution_deviations.json", {
