@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import uuid
 from dataclasses import dataclass, field
@@ -39,6 +40,30 @@ class BuildResult:
     spec_path: Path
     links: dict[str, Any] = field(default_factory=dict)
     log: str = ""
+
+
+def _run_process_group(cmd, *, timeout: float):
+    """Run a command in its own process group; kill the group on timeout."""
+    proc = subprocess.Popen(list(cmd), stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(list(cmd), proc.returncode, out, err)
+    except subprocess.TimeoutExpired as exc:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except OSError:
+            pass
+        try:
+            out, err = proc.communicate(timeout=5.0)
+        except Exception:
+            out, err = "", ""
+        raise subprocess.TimeoutExpired(
+            list(cmd), timeout,
+            output=out.encode() if isinstance(out, str) else out,
+            stderr=err.encode() if isinstance(err, str) else err) from exc
+
 
 
 def _tail(text: str, limit: int = 4000) -> str:
