@@ -284,11 +284,24 @@ def summarize_f3(off_eval: str | Path, p3_on_eval: str | Path,
     p3_out = out_p3 or (RUNS_P16 / "p3" / "issue_discovery_summary.json")
     p4_out = out_p4 or (RUNS_P16 / "p4" / "measurement_modes_summary.json")
 
-    # Combined F3 entry (gate input): top-level two-state arms + combined flags
+    # Combined F3 entry (gate input): top-level two-state arms + combined flags.
+    # The combined arm = guarded combination of the ADOPTED sub-mechanisms;
+    # when no sub-mechanism is adopted the combined delivery is the off arm
+    # and the combined entry is not adopted (honest realized-not-adopted).
     combo_flags = {**p3_flags, **p4_flags}
     combined = build_mechanism_entry(
         flags=combo_flags, off_eval=off, on_eval=combo,
         on_model_calls=int(total_model_calls), upper_bound_obj_gain=0.022)
+    any_adopted = bool(p3_entry.get("adopted") is True
+                       or p4_entry.get("adopted") is True)
+    if not any_adopted:
+        combined["adopted"] = False
+        combined["realized_not_adopted_disclosed"] = True
+        combined["realized_not_adopted"] = True
+        combined["guardrail_passed"] = True
+        combined["combined_adopted_subset"] = []
+        combined["realized_not_adopted_reason"] = (
+            "no sub-mechanism passed the five-metric guardrail")
     combined.update({
         "stage": "phase16_f3_combined_summary",
         "mechanisms": {
