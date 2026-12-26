@@ -174,6 +174,7 @@ def build_p4_arm(src_root: Path | None = None, dst_root: Path | None = None,
                         if res.get("adopted"):
                             applied_top.append(oid)
             decisions[oid] = decision
+        pose_update = None
         if apply:
             _write(plan_path, plan)
             pose_update = update_scene_object_poses(arm_scene)
@@ -185,8 +186,7 @@ def build_p4_arm(src_root: Path | None = None, dst_root: Path | None = None,
             "applied_horizontal_top": applied_top,
             "applied_repeated_kind_yaw": applied_repeated,
             "decisions": decisions,
-            "scene_objects_updated": (locals().get("pose_update") or {}).get(
-                "updated_bodies") if apply else None,
+            "scene_objects_updated": (pose_update or {}).get("updated_bodies"),
         }
     _write(RUNS_P16 / "p4" / "measurement_modes_arm_build.json", summary)
     return summary

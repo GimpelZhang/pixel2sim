@@ -25,6 +25,8 @@ from typing import Any, Mapping
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from tools.phase16.mechanism_eval import (ABSOLUTE_FLOOR_DINOV3, BASELINE,
                                           RUNS_P16, SCENES,
@@ -118,10 +120,14 @@ def summarize_f1(off_eval: str | Path, on_eval: str | Path,
         "off_arm_reproduction": {
             "passed": bool(repro.get("passed")),
             "tolerance_b8": repro.get("tolerance_b8"),
-            "failed_metrics": repro.get("failed_metrics") or [],
-            "dinov3_baseline": BASELINE["delivered_arm_dinov3"],
+            "failed_metrics": repro.get("geometry_failed_metrics") or [],
+            "two_state_dinov3_baseline": TWO_STATE_BASELINE[
+                "delivered_arm_dinov3"],
+            "absolute_floor_dinov3": ABSOLUTE_FLOOR_DINOV3,
+            "wording": ((repro.get("dinov3") or {}).get("wording")),
             "off_arm": repro.get("off_arm"),
         },
+        "two_state_baseline": dict(TWO_STATE_BASELINE),
         "camera_correction_eval_rules_recorded": True,
         "camera_correction_eval_rules": {
             "alignment_input": "each arm's own final runtime cameras",

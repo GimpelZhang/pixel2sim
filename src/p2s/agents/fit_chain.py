@@ -86,7 +86,11 @@ def refit_measured_facts(object_dir: str | Path, *, round_index: int = 0,
                                   else "no_evidence")})
         return ledger
     sha_before = program_sha256(object_dir)
-    previous_fit = _read(object_dir / "fit.json")
+    fit_path = object_dir / "fit.json"
+    pre_copy = object_dir / "fit_pre_p16.json"
+    if fit_path.exists() and not pre_copy.exists():
+        pre_copy.write_bytes(fit_path.read_bytes())
+    previous_fit = _read(fit_path)
     params_before = dict(previous_fit.get("parameters") or
                          _default_values(object_dir))
     if backend is None:
@@ -193,6 +197,10 @@ def harness_repair_round_refit(run_dir: str | Path,
             apply_fitted_facts=apply)
         if result.get("skipped"):
             continue
+        print(f"[harness-refit] {run_dir.name}/{oid}: admitted="
+              f"{result.get('admitted')} failed={result.get('failed')} "
+              f"build={(result.get('build') or {}).get('reason')} "
+              f"dur={result.get('duration_s')}", flush=True)
         ledger["objects"][oid] = result
     if apply:
         path = run_dir / "scene" / LEDGER_NAME

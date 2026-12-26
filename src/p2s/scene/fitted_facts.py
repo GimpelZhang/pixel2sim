@@ -178,6 +178,16 @@ def _xml_world_bbox(object_xml: Path) -> list[list[float]] | None:
                 and int(model.geom_conaffinity[geom_id]) == 0)
             if not is_visual:
                 continue
+            rot = np.asarray(data.geom_xmat[geom_id], dtype=float).reshape(3, 3)
+            pos = np.asarray(data.geom_xpos[geom_id], dtype=float)
+            mesh_id = int(model.geom_dataid[geom_id])
+            if mesh_id >= 0 and hasattr(model, "mesh_vert"):
+                adr = int(model.mesh_vertadr[mesh_id])
+                num = int(model.mesh_vertnum[mesh_id])
+                verts = np.asarray(model.mesh_vert[adr:adr + num], dtype=float)
+                if len(verts):
+                    corners_all.append(verts @ rot.T + pos)
+                    continue
             aabb = np.asarray(model.geom_aabb[geom_id], dtype=float)
             center, half = aabb[:3], aabb[3:]
             corners = np.asarray([[center[0] + sx * half[0],
@@ -185,9 +195,7 @@ def _xml_world_bbox(object_xml: Path) -> list[list[float]] | None:
                                    center[2] + sz * half[2]]
                                   for sx in (-1, 1) for sy in (-1, 1)
                                   for sz in (-1, 1)])
-            rot = np.asarray(data.geom_xmat[geom_id], dtype=float).reshape(3, 3)
-            world = corners @ rot.T + np.asarray(data.geom_xpos[geom_id], dtype=float)
-            corners_all.append(world)
+            corners_all.append(corners @ rot.T + pos)
         if not corners_all:
             return None
         allc = np.concatenate(corners_all, axis=0)
@@ -239,6 +247,11 @@ def _silhouette_iou(object_dir: Path, object_xml: Path,
     try:
         spec = run_program(object_dir / "program.py", dict(overrides))
         scene = evaluate(spec, dict(overrides), base_dir=object_dir)
+        # numeric override values evaluate in float64; the rasterizer requires
+        # float32 vertices.
+        for link in scene.links:
+            link.verts = link.verts.float()
+            link.pose = link.pose.float()
         device = "cuda" if torch.cuda.is_available() else "cpu"
         get_context(device)
         with torch.no_grad():
