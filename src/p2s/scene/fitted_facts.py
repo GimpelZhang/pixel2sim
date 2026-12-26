@@ -232,71 +232,90 @@ def _scaled_cameras(object_dir: Path, res: int = PARITY_RES) -> dict[str, Any]:
 
 def _silhouette_iou(object_dir: Path, object_xml: Path,
                     overrides: Mapping[str, float],
-                    cameras: Mapping[str, Any]) -> float | None:
+                    cameras: Mapping[str, Any] | None = None) -> float | None:
+    """Twin vs Blender-build silhouette IoU on canonical object cameras.
+
+    Phase 16 P2 parity: uses canonical cameras derived from the twin bbox
+    (front/side/top_front_30/isometric) so the comparison is independent of
+    the evidence camera rig; the MuJoCo mask is restricted to visual geoms
+    (group 2) so collision proxies never pollute the silhouette.
+    """
+    import tempfile
+
     import numpy as np
     import torch
 
     from p2s.dsl.twin.render import get_context, rasterize
     from p2s.dsl.twin.scene import evaluate, run_program
-    from p2s.scene_loop.render import (
-        BACKGROUND_DEPTH_M,
-        prepare_render_xml,
-    )
+    from p2s.eval_benchmark.p2.cameras import cameras_for_bbox
+    from p2s.scene_loop.render import prepare_render_xml
 
-    res = int((cameras.get("resolution") or [PARITY_RES, PARITY_RES])[0])
+    twin_box = _twin_bbox(object_dir, overrides)
+    if twin_box is None:
+        return None
+    canonical = cameras_for_bbox(twin_box[0], twin_box[1],
+                                 resolution=PARITY_RES)
     try:
         spec = run_program(object_dir / "program.py", dict(overrides))
         scene = evaluate(spec, dict(overrides), base_dir=object_dir)
-        # numeric override values evaluate in float64; the rasterizer requires
-        # float32 vertices.
         for link in scene.links:
             link.verts = link.verts.float()
             link.pose = link.pose.float()
         device = "cuda" if torch.cuda.is_available() else "cpu"
         get_context(device)
         with torch.no_grad():
-            out = rasterize([scene], cameras["views"], res, device=device)
+            out = rasterize([scene], canonical["views"], PARITY_RES,
+                            device=device)
         twin_masks = (out.alpha[0, :, :, :, 0].detach().cpu().numpy() > 0.5)
     except Exception:
         return None
-    cameras_path = object_dir / ".p2s_parity_cameras.json"
-    xml_path = object_dir / ".p2s_parity_render.xml"
-    cameras_path.write_text(json.dumps(cameras), encoding="utf-8")
     ious: list[float] = []
-    try:
-        prepare_render_xml(object_dir, cameras_path, out_path=xml_path,
-                           source_xml=object_xml)
-        os.environ.setdefault("MUJOCO_GL", "egl")
-        import mujoco
-
-        model = mujoco.MjModel.from_xml_path(str(xml_path))
-        data = mujoco.MjData(model)
-        mujoco.mj_forward(model, data)
-        renderer = mujoco.Renderer(model, height=res, width=res)
+    with tempfile.TemporaryDirectory(prefix="p2s_parity_") as tmp:
+        tmp_dir = Path(tmp)
+        cameras_path = tmp_dir / "cameras.json"
+        # the render xml must live next to object.xml so its relative
+        # meshdir="meshes" resolves to the object's meshes
+        xml_path = object_dir / ".p2s_parity_render.xml"
+        cameras_path.write_text(json.dumps(canonical), encoding="utf-8")
         try:
-            for index, view in enumerate(cameras["views"]):
-                name = str(view["name"])
-                renderer.update_scene(data, camera=name)
-                renderer.enable_depth_rendering()
-                depth = np.asarray(renderer.render(), dtype=np.float32)
-                xml_mask = np.isfinite(depth) & (depth > 0) & (
-                    depth < BACKGROUND_DEPTH_M)
-                twin_mask = twin_masks[index]
-                if twin_mask.shape != xml_mask.shape:
-                    continue
-                union = int(np.logical_or(twin_mask, xml_mask).sum())
-                if union == 0:
-                    continue
-                inter = int(np.logical_and(twin_mask, xml_mask).sum())
-                ious.append(inter / float(union))
-        finally:
-            renderer.close()
-    except Exception:
-        return None
-    finally:
-        for path in (cameras_path, xml_path):
+            prepare_render_xml(object_dir, cameras_path, out_path=xml_path,
+                               source_xml=object_xml)
+            os.environ.setdefault("MUJOCO_GL", "egl")
+            import mujoco
+
+            model = mujoco.MjModel.from_xml_path(str(xml_path))
+            data = mujoco.MjData(model)
+            mujoco.mj_forward(model, data)
+            visual_ids = {gid for gid in range(int(model.ngeom))
+                          if int(model.geom_group[gid]) == 2}
+            if not visual_ids:
+                visual_ids = {gid for gid in range(int(model.ngeom))
+                              if int(model.geom_contype[gid]) == 0
+                              and int(model.geom_conaffinity[gid]) == 0}
+            renderer = mujoco.Renderer(model, height=PARITY_RES,
+                                       width=PARITY_RES)
             try:
-                path.unlink()
+                for index, view in enumerate(canonical["views"]):
+                    renderer.update_scene(data, camera=str(view["name"]))
+                    renderer.enable_segmentation_rendering()
+                    seg = np.asarray(renderer.render())
+                    gids = seg[..., 0] if seg.ndim == 3 else seg
+                    xml_mask = np.isin(gids, list(visual_ids))
+                    twin_mask = twin_masks[index]
+                    if twin_mask.shape != xml_mask.shape:
+                        continue
+                    union = int(np.logical_or(twin_mask, xml_mask).sum())
+                    if union == 0:
+                        continue
+                    inter = int(np.logical_and(twin_mask, xml_mask).sum())
+                    ious.append(inter / float(union))
+            finally:
+                renderer.close()
+        except Exception:
+            return None
+        finally:
+            try:
+                xml_path.unlink()
             except OSError:
                 pass
     return float(np.mean(ious)) if ious else None
