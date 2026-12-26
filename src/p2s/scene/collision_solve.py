@@ -555,6 +555,30 @@ def solve_scene_lp(run_dir: str | Path, *, apply: bool = True,
     return report
 
 
+
+def _merge_object_pair_distance(out: dict[tuple[str, str], float | None],
+                                body_a: str, body_b: str,
+                                best: float | None) -> None:
+    """Aggregate a body-pair distance into its object-pair minimum.
+
+    Phase 15 fix: a multi-link object exposes several body pairs against the
+    same other object (e.g. ``black_hand_tool__arm_lower`` and
+    ``black_hand_tool__arm_upper`` vs ``tomato_soup_can__can``).  The distance
+    for an object pair must be the MINIMUM over all its body pairs; the
+    previous last-write assignment let a clear later body pair overwrite a
+    penetrating earlier one (false zero-violation verdict).
+    """
+    key = (body_a.split("__", 1)[0], body_b.split("__", 1)[0])
+    if key not in out:
+        out[key] = best
+        return
+    prev = out[key]
+    if best is None:
+        return
+    if prev is None or float(best) < float(prev):
+        out[key] = best
+
+
 def solve_scene_distance(run_dir: str | Path, *, apply: bool = True,
                          max_iters: int = 40,
                          tol_m: float = 0.002) -> dict[str, Any]:
@@ -636,7 +660,7 @@ def solve_scene_distance(run_dir: str | Path, *, apply: bool = True,
                             continue
                         if best is None or dist < best:
                             best = dist
-                out[(na.split("__", 1)[0], nb.split("__", 1)[0])] = best
+                _merge_object_pair_distance(out, na, nb, best)
         return out
 
     def violation(distances: Mapping[tuple[str, str], float | None]

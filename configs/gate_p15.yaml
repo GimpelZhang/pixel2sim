@@ -1,0 +1,415 @@
+# Phase 15 frozen gate configuration (plan v2, P0 2026-12-26).
+# All thresholds / aggregation / denominators / comparison sets / failure
+# rules / budget / archive checklist are frozen here; tools/phase15/final_gate.py
+# reads this file and never changes aggregation mid-phase.  Baseline = Phase 14
+# terminal values (commit ec265c0) — the single frozen baseline of this phase.
+version: phase15_gate_v1
+protocol_version: phase15_protocol_v1
+written: "2026-12-26"
+plan_version: phase15_plan_v2
+plan_path: /home/junchuan/robot/pixel2sim_phase15_plan.md
+plan_sha256: 18043265a232c8c95837812b928d3f2b668cad56812ddede9a589d78c3f54a2b
+plan_mtime: "2026-12-26 11:25:08 +0800"
+plan_size_bytes: 15521
+worker_started_at: "2026-12-26T11:30:00+08:00"
+baseline_source_commit: ec265c0
+baseline_runs_root: /mnt/E/pixel2sim/runs_p14
+runs_root: /mnt/E/pixel2sim/runs_p15
+regression_root: /mnt/E/pixel2sim/regression_p15
+
+instrument:
+  assignment_primary: semantic_v2
+  alignment_primary: umeyama
+  frozen: true
+  implementation_hash_file: /mnt/E/pixel2sim/runs_p15/p0/instrument_hash.json
+  note: >-
+    semantic_v2 evaluator is frozen and never modified (hard discipline).
+    Improvements act only on runtime reconstruction / instance / placement
+    quality.  semantic_v2 assignment + Umeyama alignment remain the frozen
+    instrument (zero switch), exactly as Phase 13/14.
+
+scenes:
+  synthetic:
+    - robocasa_layout02_style01
+    - robocasa_layout03_style01
+    - robocasa_layout04_style03
+    - robocasa_layout05_style05
+    - robocasa_layout06_style01
+    - robocasa_layout07_style07
+    - robocasa_layout08_style01
+    - robocasa_layout09_style09
+    - robocasa_layout10_style01
+  ycb: [000050, 000055, 000049, 000057, 000051]
+
+matched_set:
+  metadata_only: true
+  same_set_frozen_file: /mnt/E/pixel2sim/runs_p15/p0/matched_set_frozen.json
+  file_sha256: 1db3d2a70c0d74e355d9252657db8a2079a3e9e2c9f702ac45160d1b39df5c41
+  source: runs_p14/p0/matched_set_frozen.json (reused verbatim; P12 57 objects / 58 pairs)
+  objects_count: 57
+  pairs_count: 58
+  objects_sha256: b7041019d60161670e98d33c0d9ce0eb88106fad4a8b5dbadbc94fb7827b99ff
+  pairs_sha256: 88494ff4452871a1afc08d47b1e0bb9f9281ea0f6930cdccc280c6f3561886e5
+  gt_objects_full: 90
+  gt_pairs_full: 134
+  decision_column_rule: >-
+    Absolute hard thresholds are decided on the FULL denominator column
+    (Obj/share = 90 GT objects; Pair/adjacency = 134 GT pairs; paper
+    denominator).  The same-set frozen column (P12 57 objects / 58 pairs) is
+    used for before/after comparison and no-regression; both columns are
+    disclosed in the same table.  DINOv3 uses the full delivered-arm column
+    only (same-set column is not applicable to DINOv3).  Entity merge/split
+    matching-set changes all enter the migration matrix.
+
+coverage_denominator:
+  file: /mnt/E/pixel2sim/runs_p15/p0/gt_composites_frozen.json
+  file_sha256: c1fa758805ceebc72d4b41c1580731b0f5380278eca5c221343e9d9069c5a4ee
+  payload_sha256: 95a845dbae27427478fd2c2d140293616e96cc465a3ae9caa8f91aa8e558fa72
+  denominator_m2: 2041.2063780542849
+  formula: >-
+    sum over GT composite elements (GT objects + GT structure) of
+    min(passing closed delivered area matched to the element, GT element area
+    demand) / sum over GT elements of GT element area demand; delivered-area-
+    weighted never gates.  Post-P13/P14 composite list frozen verbatim
+    (identical payload hash to Phase 13/14).
+
+baseline:
+  # ---- Phase 14 terminal values (single frozen baseline; commit ec265c0) ----
+  obj_at_25_full: 0.3333333333333333
+  obj_at_25_same_set: 0.5263157894736842
+  obj_at_25_passed_full: 30
+  gt_objects_total: 90
+  pair_at_10cm_full: 0.05759123805100816
+  pair_at_10cm_same_set: 0.10344827586206896
+  ocd_cm_full: 79.94552726327395
+  ocd_cm_same_set: 81.7817580348386
+  measurement_residual_share: 0.8263375075360798
+  adjacency_pair_offset_median_m: 1.2898217212280234
+  adjacency_pair_offset_baseline_m: 1.3714480416264085
+  wrong_assignment_total: 56
+  wrong_assignment_exchange: 30
+  wrong_assignment_center: 26
+  unmeasured: 2
+  unplanned: 2
+  unassigned: 0
+  closed_coverage_fixed_denominator_percent: 47.82526895931417
+  closed_coverage_p12_arm_percent: 47.58085726890216
+  scene_dinov3_delivered_arm: 0.6584620916108925
+  delivered_arm_f2: sweep_it3
+  material_delta_e_synth: 24.303651019661924
+  material_delta_e_synth_floor_m: 24.3
+  lighting_scenes_passed: 9
+  lighting_total_scenes: 9
+  texture_prior_holdout_residual: {wood: 0.20879407095074304, stone: 0.22497389641479512, fabric: 0.4725334950598494}
+  ycb_c5_passed: 5
+  material_delta_e_real: 34.85037983310308
+  plan_stability_pipeline_jaccard: 1.0
+  plan_stability_cold_start_jaccard: 0.4833333333333333
+  plan_stability_bare_llm_jaccard_mean: 0.352
+  executability_percent: 100.0
+  method_arm_net_gain_full_obj_at_25: 0.0
+  oracle_perception_obj_upper_bound_gain: 0.0444
+
+aggregation:
+  equal_weight_scenes: 9
+  placement_failed_fill: 0.0
+  ocd_failed_fill: worst_observed
+  visual_policy: valid_scene_equal_weight
+  same_set_and_full_dual_column_required: true
+  call_count:
+    unit: model_api_calls_from_tool_receipts
+    receipts_file: traces/tool_receipts.jsonl
+    counted: [planner, judge, scorer]
+    excluded_not_counted_but_wallclock: [embedding, perception_inference]
+
+F1:
+  task: assignment_conflict_resolution
+  steps:
+    - assignment_bucket_audit.py (56 wrong-assignment buckets: exchange 30 + center 26 machine-readable)
+    - instance_fingerprint.py (appearance statistics ONLY for assignment decision / instance disambiguation; fifth clean check)
+    - placement_refine_v2.py (targeted placement refinement: measurement recheck + adjacency/support constraints)
+    - coverage_adjacency_v2.py (composite coverage accounting fix + guarded adjacency retry)
+    - delivery arm = guarded combination of independently switched mechanisms
+  gates:
+    obj_at_25:
+      hard_min: 0.42
+      soft_min: 0.50
+      baseline: 0.3333333333333333
+      decision_column: full
+      same_set_control: 0.5263157894736842
+      same_set_disclosed: true
+    wrong_assignment:
+      hard_max_total: 20
+      baseline_total: 56
+      exchange_bucket: {hard_max: 10, baseline: 30}
+      center_bucket: {hard_max: 10, baseline: 26}
+      breakdown_required: true
+      required_fields:
+        - bucket
+        - scene_id
+        - gt_id
+        - category
+        - pred_id
+        - evidence
+        - migration_link
+      center_required_fields: [center_error_m, tolerance_m, repairable_subset]
+      exchange_required_fields: [gt_actual, same_category, fingerprint_distinguishable]
+      migration_matrix_required: true
+      two_state: true
+    closed_coverage_fixed_denominator_percent:
+      hard_min: 60.0
+      baseline: 47.82526895931417
+      p12_arm_baseline: 47.58085726890216
+      both_disclosed: true
+    pair_and_adjacency:
+      pair_at_10cm:
+        hard_min: 0.12
+        baseline: 0.05759123805100816
+        decision_column: full
+        same_set_disclosed: true
+      adjacency_pair_offset_median_m:
+        hard_max: 0.08
+        unit: m
+        baseline: 1.2898217212280234
+        hard_drop_fraction_min: 0.50
+        decision_column: full
+        same_set_disclosed: true
+    anti_regression:
+      hard: true
+      ocd_cm_full: {hard_max: 79.95, baseline: 79.94552726327395}
+      delivered_arm_dinov3:
+        hard_min: 0.6585
+        baseline: 0.6584620916108925
+        decision_column: full
+        same_set_applicable: false
+        note: "取数臂=sweep_it3 等价交付臂；全量口径；同集列不适用于 DINOv3"
+    gt_unmatched_decomposition:
+      hard: true
+      required_gt_objects: 90
+      required_causes: [unplanned, unmeasured, unassigned, wrong_assignment]
+      per_object_fields: [scene_id, gt_id, category, status, cause, fix_action]
+      migration_matrix_required: true
+      decision: eval_side_only
+    delivery_arm_guardrail:
+      hard: true
+      components: [instance_fingerprint, placement_refine_v2, coverage_adjacency_v2]
+      independent_switches: true
+      metrics: [obj_at_25_full, pair_at_10cm_full, closed_coverage_fixed_denominator_percent, ocd_cm_full, delivered_arm_dinov3]
+      no_degradation_vs_baseline: true
+      reject_mechanism_on_any_degradation: true
+      disclose_realized_not_adopted: true
+      combination_after_individual_guardrail: true
+    fingerprint_boundary:
+      hard: true
+      observation_features_allowed_in: [assignment_decision, instance_disambiguation_scoring]
+      forbidden_in: [scene_xml, texture_assets, appearance_params, material_pipeline, render_pipeline]
+      fifth_check_required: true
+      fifth_check_pass_scenes: 9
+      required_assertions:
+        - fingerprint_features_absent_from_scene_xml
+        - fingerprint_features_absent_from_texture_assets
+        - fingerprint_features_absent_from_material_params
+        - no_fingerprint_hashes_in_render
+        - fifth_check_passed
+    bridge_table_required: true
+    feasibility_bridge:
+      obj_net_gain_needed_objects: 8
+      baseline_passed_objects: 30
+      target_passed_objects: 38
+      per_object_contribution_full: 0.011111111111111112
+      exchange_bucket_expected_gain_range: [0, 8]
+      center_repairable_subset_expected_gain_range: [0, 6]
+      center_error_median_m_observed: 1.1105
+      warning: "若 +8 需修复 >30 对象须提前如实标风险；可修子集 <8 则档线未达风险如实记录"
+
+F2:
+  task: delta_e_floor_probe
+  conditional: true
+  prereg:
+    sweep_max_points: 12
+    per_point_gpu_minutes_max: 10.0
+    model_calls_max: 0
+    after_probe_no_further_tuning: true
+    upper_bound_statement: "一次有界探针（联合语义-光度目标，参数扫掠封顶 P0 冻结）；探针后禁继续调参"
+    decision_tree:
+      pass_branch: "same-arm delta_e <= 20 AND DINOv3 >= 0.65 AND lighting all scenes pass"
+      floor_branch: "otherwise delta-E floor 24.3 finalised (fifth ceiling solidified) and F2 unmet honest"
+      new_paradigm_branch: "if probe shows floor breakable but requires a new paradigm -> record in Phase 16 recommendation; still judged unmet"
+  gates:
+    probe_bounds:
+      sweep_points_max: 12
+      per_point_gpu_minutes_max: 10.0
+      model_calls_max: 0
+      after_probe_no_further_tuning: true
+    same_arm_rule:
+      required: true
+      rule: "F2 (1)(2)(3) must be measured on the same delivered arm; cross-arm mixing forbidden"
+    scene_dinov3: {hard_min: 0.65, baseline: 0.6584620916108925}
+    material_delta_e_synth: {hard_max: 20.0, baseline: 24.303651019661924}
+    lighting_boundary_all_scenes_passed: {hard: true, baseline: true, baseline_scenes_passed: 9, total_scenes: 9}
+    delta_e_floor_m: 24.3
+    fifth_ceiling_anchor: docs/phase14/photometric.md
+    clean_render_audit_five_check:
+      hard: true
+      required_pass_scenes: 9
+      checks: [geometry, texture, generation_input_whitelist, param_hash_provenance, fingerprint_boundary]
+      fingerprint_fifth_check_required: true
+      forbid_target_observation_images: true
+    rsi_parts_non_regression:
+      hard: true
+      required_pass_scenes: 9
+      baseline_coverage_percent: 47.58085726890216
+
+F3:
+  task: real_domain_maintenance_v11
+  full_pipeline_rerun:
+    hard: true
+    cache_only_rerun_forbidden: true
+    budget_starts_at_receipts: 332
+    note: "P5 v11 为全管线重跑口径（非缓存免测量）；预算按 332 起"
+  ycb_c5:
+    hard_min: 5
+    total: 5
+    baseline: 5
+    collision_solver_repair_chain_rerun_required: true
+    attribution_to_frozen_baseline_required: true
+  lighting_boundary:
+    per_scene_all_pass: true
+    rule: "rel <= 0.35 OR hist >= 0.60 per scene"
+  material_delta_e:
+    hard_max: 28.0
+    baseline: 34.85037983310308
+    per_scene_chroma_exposure_calibration: true
+    all_scenes_swept: 5
+    adoption_guardrail_required: true
+    note: "六战——P13/P14 连续未达后第 3 次目标周期；杠杆：扩展至全部 5 场景逐场景色度/曝光标定+采纳护栏"
+  plan_stability:
+    pipeline_jaccard_hard_min: 0.90
+    duplicate_or_stacking_new_max: 0
+    cold_start_rerun_required: true
+    cache_hit_rate_required: true
+    bare_llm_disclosure:
+      required: true
+      baseline_mean: 0.352
+      baseline_range: [0.25, 0.50]
+      pipeline_column_cannot_replace_bare: true
+  obb_trust_gate:
+    hard: true
+    matrix_preregistered: true
+    positive_negative_unit_tests_required: true
+    min_positive_examples: 2
+    min_negative_examples: 2
+    log_coverage_required: true
+    log_coverage_fraction: 1.0
+  entity_improvement_migration_recorded: true
+  hb_contrast:
+    mode: carried_reference
+    note: "Phase 10 HB v1 carried; historical disclosure only, not a contemporaneous control."
+
+F4:
+  task: final_evaluation_and_closeout_v5
+  closeout_paper_tier_rule: "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65"
+  tier_formula_check:
+    path: configs/gate_p15.yaml
+    json_path: F4.closeout_paper_tier_rule
+    equals: "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65"
+  freeze_required:
+    file_level_count: 9
+    categories: [gate, protocol, final_gate, collect_gate_inputs, verify_freeze,
+                 audit, unit_test, plan_snapshot, instrument_hash]
+    manifest: docs/phase15/p0_freeze.json
+  archive_checklist:
+    - id: triple_column_final_table
+      check: {path: docs/phase15/acceptance_report.md, assert: contains, value: "三列终表"}
+    - id: triple_column_machine_table
+      check: {path: runs_p15/p5/same_set_columns.json, assert: json_truthy, value: "p15_terminal"}
+    - id: tier_rule_formula_frozen
+      check: {path: configs/gate_p15.yaml, assert: json_equals, value: "F4.closeout_paper_tier_rule", equals: "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65"}
+    - id: five_ceiling_lineage_anchors
+      check:
+        assert: all_files_exist
+        values:
+          - docs/phase9/deep_orchestration.md
+          - docs/phase10/model_critic_pilot.md
+          - docs/phase10/room_structure.md
+          - docs/phase11/appearance_closure.md
+          - docs/phase13/perception_ceiling.md
+          - docs/phase14/photometric.md
+          - docs/phase15/delta_e_probe.md
+    - id: main_bucket_decomposition_table
+      check: {path: runs_p15/p0/assignment_bucket_audit.json, assert: json_truthy, value: "buckets.exchange_consumed.rows"}
+    - id: negative_results_index
+      check: {path: runs_p15/p5/negative_results_index.json, assert: json_truthy, value: "all_linked_to_deviations_or_corrections"}
+    - id: negative_results_doc_disclosure
+      check: {path: docs/phase15/closeout_assessment.md, assert: contains, value: "负结果"}
+    - id: deviation_chain
+      check: {path: docs/phase15/acceptance_report.md, assert: contains, value: "执行偏差与补正"}
+    - id: deviation_chain_machine
+      check: {path: runs_p15/p5/execution_deviations.json, assert: json_truthy, value: "entries"}
+    - id: budget_receipts
+      check: {path: runs_p15/p5/budget_receipts.json, assert: json_le, value: "total_receipts", limit: 1000}
+    - id: budget_receipts_entries
+      check: {path: runs_p15/p5/budget_receipts.json, assert: json_truthy, value: "entries"}
+    - id: inheritance_matrix
+      check: {path: runs_p15/p5/inheritance_matrix.json, assert: json_truthy, value: "rows"}
+    - id: sealed_no_retroactive_statement
+      check: {path: docs/phase15/acceptance_report.md, assert: contains, value: "Phase 8–14 封存判定不追溯改判"}
+    - id: clean_render_five_check_record
+      check: {path: runs_p15/p4/joint_probe_summary.json, assert: json_truthy, value: "clean_render_audit.five_check_passed"}
+    - id: clean_render_five_check_scenes
+      check: {path: runs_p15/p4/joint_probe_summary.json, assert: json_gte, value: "clean_render_audit.pass_scenes", limit: 9}
+    - id: final_d1_compare
+      check: {path: regression_p15/final/comparison.json, assert: json_truthy, value: "ok"}
+    - id: phase16_continue_recommendation
+      check: {path: runs_p15/p5/phase16_recommendations.json, assert: json_truthy, value: "continue.trigger"}
+    - id: phase16_archive_recommendation
+      check: {path: runs_p15/p5/phase16_recommendations.json, assert: json_truthy, value: "archive.trigger"}
+    - id: phase16_resource_estimates
+      check: {path: runs_p15/p5/phase16_recommendations.json, assert: json_truthy, value: "continue.resource_estimate"}
+    - id: fifth_ceiling_entry_consistent_with_f2
+      check: {path: runs_p15/p5/closeout_summary.json, assert: json_truthy, value: "fifth_ceiling_entry_consistent"}
+    - id: user_approval_before_merge
+      check: {path: runs_p15/p5/closeout_summary.json, assert: json_truthy, value: "user_approval_before_merge"}
+    - id: merged_to_main
+      check: {path: runs_p15/p5/closeout_summary.json, assert: json_truthy, value: "merged_to_main"}
+  completion_checks:
+    closeout_assessment_v5_recorded: true
+    acceptance_report_recorded: true
+    phase16_handoff_recorded: true
+    final_d1_run1_run2_compare_ok: true
+    frozen_files_hash_verified: true
+    consistency_checklist_recorded: true
+    user_approval_before_merge: true
+    merged_to_main: true
+    archive_checklist_all_passed: true
+
+budget:
+  counting_unit: receipts
+  note: "receipts = planner/judge/scorer receipts; embedding/perception inference not counted (wall-clock disclosed)"
+  table:
+    deterministic_tasks_p1_p4: {typical: 0, worst_case_max: 0, note: "deterministic fingerprint/placement/coverage/P4 probe sweep (<=12 points, <=10 min GPU each)"}
+    ycb_v11_p5: {typical: 332, worst_case_max: 700, note: "full-pipeline rerun (non cache-only); includes cold-start <=20"}
+    planning_completion_unplanned_2: {typical: 30, worst_case_max: 30, note: "0-30 generic enumeration improvement; not GT-list driven"}
+    spare: {typical: 200, worst_case_max: 240, note: "one rerun batch"}
+    total: {typical: 562, worst_case_max: 1000}
+  fuse_rule: "repair rounds > 3 per scene OR rerun > 1 batch -> stop and report consumption"
+
+discipline:
+  gate_tightening_only: true
+  no_threshold_change_mid_phase: true
+  no_trust_drop: true
+  no_score_inflation: true
+  three_segment_attribution: true
+  instrument_zero_switch: true
+  semantic_v2_evaluator_frozen: true
+  texture_discipline_v2:
+    allowed_sources: [procedural_params, public_dataset_fitted_statistical_or_procedural_params]
+    public_images_into_fitter_only: true
+    pixels_never_entered_renderer: true
+    forbid_target_observation_images: true
+  clean_audit_five_check: true
+  fingerprint_boundary: "observation statistics features only enter assignment decision and instance disambiguation scoring; never render/texture/material pipeline"
+  delivery_arm_guardrail: "final arm = guarded combination of independently switched sub-mechanisms; any degradation on five metrics vs P14 baseline -> rollback and disclose realized-not-adopted"
+  gt_free_runtime: true
+  archive_checklist_machine_readable: true
+  sealed_phases_8_to_14_no_retroactive_rejudging: true
