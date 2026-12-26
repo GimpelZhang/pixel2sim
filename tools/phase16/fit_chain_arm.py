@@ -12,11 +12,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from tools.phase16.mechanism_eval import (BASE_ARM, RUNS_P16, SCENES,
+from tools.phase16.mechanism_eval import (P16_BASE_ARM, RUNS_P16, SCENES,
                                           _now, _read, _write)
 
 
-def build_p2_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
+def build_p2_arm(src_root: Path | None = None, dst_root: Path | None = None,
                  *, scenes: Sequence[str] | None = None,
                  max_seconds: float = 30.0,
                  max_objects_per_scene: int | None = None,
@@ -26,8 +26,9 @@ def build_p2_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
     from p2s.scene.assembly import integrate
     from p2s.scene.fitted_facts import program_sha256, read_fitted_facts
     from p2s.scene.placement_refine import copy_run_hardlink
+    from tools.phase16.arm_scene import reapply_appearance
 
-    src_root = Path(src_root)
+    src_root = Path(src_root or P16_BASE_ARM)
     dst_root = Path(dst_root or (RUNS_P16 / "p2" / "arms" / "p2_fit_chain"))
     scenes = list(scenes or SCENES)
     summary: dict[str, Any] = {
@@ -97,6 +98,7 @@ def build_p2_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
                            rec)
         if apply:
             integrate(arm_scene)
+            reapply_info = reapply_appearance(arm_scene, scene)
         summary["scenes"][scene] = {
             "n_objects": len(object_ids),
             "n_admitted": admitted,
@@ -108,6 +110,7 @@ def build_p2_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
             "widening_applied_objects": widening_applied,
             "refit_ledger": str(arm_scene / "scene"
                                 / "repair_round_refit_ledger.json"),
+            "appearance_reapplied": bool(reapply_info.get("scene_xml_sha256")),
         }
     _write(RUNS_P16 / "p2" / "fit_chain_arm_build.json", summary)
     return summary

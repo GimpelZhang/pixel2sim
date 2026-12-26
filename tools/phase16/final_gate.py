@@ -281,11 +281,23 @@ def evaluate_mechanism(m: dict[str, Any], cfg: dict[str, Any],
         reasons.append(f"off-arm scenes evaluated {off_scenes} != "
                        f"{two_state.get('scenes_total', 9)}")
 
-    guard = five_metric_guardrail(on_m, baseline, eps=float(cfg["guardrail"]["eps"]))
+    guard_baseline = dict(baseline)
+    guard_baseline.update(
+        (cfg.get("guardrail") or {}).get("two_state_baseline") or {})
+    guard = five_metric_guardrail(on_m, guard_baseline,
+                                  eps=float(cfg["guardrail"]["eps"]))
     if on_m and not guard["passed"]:
         reasons.append("five-metric guardrail degraded on ON arm: "
                        f"{guard['failed_metrics']} -> rollback "
                        "(realized-not-adopted)")
+    floor = _num((cfg.get("guardrail") or {}).get("absolute_floor_dinov3")
+                 or baseline.get("delivered_arm_dinov3"))
+    if floor is not None:
+        for arm_name, metrics in (("off", off_m), ("on", on_m)):
+            dino_val = _num(metrics.get("delivered_arm_dinov3"))
+            if dino_val is not None and dino_val < floor - 1e-9:
+                reasons.append(f"absolute DINOv3 floor failed on {arm_name} arm: "
+                               f"{dino_val} < {floor}")
 
     adopted = m.get("adopted")
     if adopted is not True:
@@ -312,6 +324,8 @@ def evaluate_mechanism(m: dict[str, Any], cfg: dict[str, Any],
 
     values = dict(m)
     values["guardrail"] = guard
+    values["guardrail_baseline_used"] = guard_baseline
+    values["absolute_floor_dinov3"] = floor
     values["off_arm_metrics"] = off_m
     values["on_arm_metrics"] = on_m
     values["off_arm_deltas"] = {

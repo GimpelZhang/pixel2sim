@@ -26,9 +26,10 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from tools.phase16.mechanism_eval import (BASELINE, RUNS_P16, SCENES,
-                                          _now, _read, _write,
-                                          deltas_vs_baseline,
+from tools.phase16.mechanism_eval import (ABSOLUTE_FLOOR_DINOV3, BASELINE,
+                                          RUNS_P16, SCENES,
+                                          TWO_STATE_BASELINE, _now, _read,
+                                          _write, deltas_vs_baseline,
                                           five_metric_guardrail)
 
 
@@ -51,8 +52,14 @@ def build_mechanism_entry(*, flags: Mapping[str, bool], off_eval: Mapping[str, A
                           ) -> dict[str, Any]:
     off_metrics = dict(off_eval.get("metrics") or {})
     on_metrics = dict(on_eval.get("metrics") or {})
-    guard = five_metric_guardrail(on_metrics, BASELINE)
-    adopted = bool(guard["passed"])
+    guard = five_metric_guardrail(on_metrics, TWO_STATE_BASELINE)
+    floor_off = (off_metrics.get("delivered_arm_dinov3") is not None
+                 and float(off_metrics["delivered_arm_dinov3"])
+                 >= ABSOLUTE_FLOOR_DINOV3 - 1e-12)
+    floor_on = (on_metrics.get("delivered_arm_dinov3") is not None
+                and float(on_metrics["delivered_arm_dinov3"])
+                >= ABSOLUTE_FLOOR_DINOV3 - 1e-12)
+    adopted = bool(guard["passed"] and floor_off and floor_on)
     entry: dict[str, Any] = {
         "stage": "phase16_mechanism_summary",
         "generated_at": _now(),
@@ -63,11 +70,17 @@ def build_mechanism_entry(*, flags: Mapping[str, bool], off_eval: Mapping[str, A
         },
         "guardrail": guard,
         "guardrail_passed": bool(guard["passed"]),
+        "absolute_floor_dinov3": ABSOLUTE_FLOOR_DINOV3,
+        "floor_passed_off_arm": bool(floor_off),
+        "floor_passed_on_arm": bool(floor_on),
+        "two_state_baseline": dict(TWO_STATE_BASELINE),
         "adopted": adopted,
         "realized_not_adopted_disclosed": not adopted,
         "realized_not_adopted": (not adopted),
-        "deltas_vs_baseline": deltas_vs_baseline(on_metrics),
-        "off_arm_deltas_vs_baseline": deltas_vs_baseline(off_metrics),
+        "deltas_vs_baseline": deltas_vs_baseline(on_metrics,
+                                                 TWO_STATE_BASELINE),
+        "off_arm_deltas_vs_baseline": deltas_vs_baseline(
+            off_metrics, TWO_STATE_BASELINE),
         "upper_bound_obj_gain_preregistered": float(upper_bound_obj_gain),
         "upper_bound_statement_recorded": True,
         "upper_bound_observed_obj_delta": deltas_vs_baseline(on_metrics).get(

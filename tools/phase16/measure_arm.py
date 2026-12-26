@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from tools.phase16.mechanism_eval import (BASE_ARM, RUNS_P16, SCENES,
+from tools.phase16.mechanism_eval import (P16_BASE_ARM, RUNS_P16, SCENES,
                                           _now, _read, _write)
 
 HORIZONTAL_TOP_KEYWORDS = (
@@ -33,17 +33,17 @@ def _select_horizontal_top(entry: dict[str, Any], object_dir: Path,
     return any(keyword in text for keyword in HORIZONTAL_TOP_KEYWORDS)
 
 
-def build_p4_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
+def build_p4_arm(src_root: Path | None = None, dst_root: Path | None = None,
                  *, scenes: Sequence[str] | None = None,
                  apply: bool = True) -> dict[str, Any]:
     from p2s.measurement.measure_modes import (
         apply_horizontal_top_to_object, inventory_repeated_kind,
         measure_horizontal_top, normalize_plan_modes,
         validate_measure_mode_declaration)
-    from p2s.scene.assembly import integrate
     from p2s.scene.placement_refine import copy_run_hardlink
+    from tools.phase16.arm_scene import update_scene_object_poses
 
-    src_root = Path(src_root)
+    src_root = Path(src_root or P16_BASE_ARM)
     dst_root = Path(dst_root or (
         RUNS_P16 / "p4" / "arms" / "p4_measurement_modes"))
     scenes = list(scenes or SCENES)
@@ -176,7 +176,7 @@ def build_p4_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
             decisions[oid] = decision
         if apply:
             _write(plan_path, plan)
-            integrate(arm_scene)
+            pose_update = update_scene_object_poses(arm_scene)
         print(f"[p4-build] {scene}: horizontal_top={len(applied_top)} "
               f"repeated_yaw={len(applied_repeated)}", flush=True)
         summary["scenes"][scene] = {
@@ -185,6 +185,8 @@ def build_p4_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
             "applied_horizontal_top": applied_top,
             "applied_repeated_kind_yaw": applied_repeated,
             "decisions": decisions,
+            "scene_objects_updated": (locals().get("pose_update") or {}).get(
+                "updated_bodies") if apply else None,
         }
     _write(RUNS_P16 / "p4" / "measurement_modes_arm_build.json", summary)
     return summary

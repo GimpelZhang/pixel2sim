@@ -79,6 +79,22 @@ GUARDRAIL_METRICS = (
     "closed_coverage_fixed_denominator_percent", "ocd_cm_full",
     "delivered_arm_dinov3",
 )
+# Design ruling option (i) 2026-12-26: dual baseline semantics.
+# Absolute DINOv3 floor (frozen, unchanged): both arms must pass it.
+ABSOLUTE_FLOOR_DINOV3 = 0.6584620916108925
+# Two-state comparison baseline = off-arm fresh measurement on the
+# materialised combined P15 terminal base arm (geometry delta=0 vs P15;
+# DINO = new measurement 0.661369156758015, above the floor).
+P16_BASE_ARM = RUNS_P16 / "base_arm"
+TWO_STATE_BASELINE = dict(BASELINE)
+TWO_STATE_BASELINE["delivered_arm_dinov3"] = 0.661369156758015
+F2_SOURCE_DINOV3 = 0.6587149024144138
+NON_DINO_METRICS = (
+    "obj_at_25_full", "obj_at_25_same_set", "pair_at_10cm_full",
+    "pair_at_10cm_same_set", "ocd_cm_full", "ocd_cm_same_set",
+    "adjacency_pair_offset_median_m", "measurement_residual_share",
+    "closed_coverage_fixed_denominator_percent",
+)
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -382,20 +398,23 @@ def eval_arm_root(arm_root: Path, arm_tag: str, *,
 
 
 def five_metric_guardrail(candidate: Mapping[str, Any],
-                          baseline: Mapping[str, Any] = BASELINE,
+                          baseline: Mapping[str, Any] = TWO_STATE_BASELINE,
                           *, eps: float = 1e-9) -> dict[str, Any]:
     from tools.phase16.final_gate import five_metric_guardrail as _g
     return _g(dict(candidate), dict(baseline), eps=eps)
 
 
-def deltas_vs_baseline(metrics: Mapping[str, Any]) -> dict[str, Any]:
+def deltas_vs_baseline(metrics: Mapping[str, Any],
+                       baseline: Mapping[str, Any] | None = None
+                       ) -> dict[str, Any]:
+    baseline = dict(baseline or TWO_STATE_BASELINE)
     out = {}
     for key in ("obj_at_25_full", "pair_at_10cm_full", "ocd_cm_full",
                 "measurement_residual_share",
                 "closed_coverage_fixed_denominator_percent",
                 "delivered_arm_dinov3"):
         value = metrics.get(key)
-        base = BASELINE.get(key)
+        base = baseline.get(key)
         out[key] = (float(value) - float(base)
                     if value is not None and base is not None else None)
     return out
@@ -407,46 +426,82 @@ def deltas_vs_baseline(metrics: Mapping[str, Any]) -> dict[str, Any]:
 
 def off_arm_reproduction(*, tolerance: float = 1.0e-3,
                          out_path: Path | None = None,
-                         fresh: bool = True) -> dict[str, Any]:
-    """Freshly re-measure the OFF arm and require P15 terminal reproduction."""
-    tag = "p15_off_repro"
+                         fresh: bool = True,
+                         base_arm_root: Path | None = None
+                         ) -> dict[str, Any]:
+    """Freshly re-measure the P16 OFF arm (combined P15 terminal base arm).
+
+    Design ruling option (i) 2026-12-26:
+      * four geometry metrics reproduce the P15 terminal values with delta=0;
+      * DINOv3 is a NEW measurement on the combined arm: hard floor
+        >= 0.6584620916108925 (unchanged); deviation vs the F2 source value
+        0.6587149024144138 disclosed and attributed (no "reproduce 0.658462"
+        wording); combo_p15 old record 0.5654023 kept on file.
+    """
+    arm_root = Path(base_arm_root or P16_BASE_ARM)
+    tag = "p16_base_arm_off_repro"
     if fresh:
         for path in ((RUNS_P16 / "alignment_cache" / tag).glob("*.json")):
             path.unlink()
-        cache = BASE_ARM / f"delivered_arm_dinov3.{tag}.json"
-        if cache.exists():
-            cache.unlink()
-    ev = eval_arm_root(BASE_ARM, tag, mechanism=None, measure_dinov3=True)
+        for cache_name in (f"delivered_arm_dinov3.{tag}.json",
+                           "delivered_arm_dinov3.p16_base_arm.json"):
+            cache = arm_root / cache_name
+            if cache.exists():
+                cache.unlink()
+    # keep the legacy combo_p15 failure record for the historical file
+    legacy_src = RUNS_P16 / "p1" / "off_arm_reproduction.json"
+    legacy_dst = RUNS_P16 / "p1" / "off_arm_reproduction_combo_p15_failed.json"
+    if legacy_src.exists() and not legacy_dst.exists():
+        legacy_dst.write_bytes(legacy_src.read_bytes())
+    ev = eval_arm_root(arm_root, tag, mechanism=None, measure_dinov3=True)
     metrics = ev["metrics"]
-    checks = {}
-    failed = []
-    for key in ("obj_at_25_full", "obj_at_25_same_set", "pair_at_10cm_full",
-                "pair_at_10cm_same_set", "ocd_cm_full", "ocd_cm_same_set",
-                "adjacency_pair_offset_median_m",
-                "measurement_residual_share",
-                "closed_coverage_fixed_denominator_percent",
-                "delivered_arm_dinov3"):
+    geometry_checks = {}
+    geometry_failed = []
+    for key in NON_DINO_METRICS:
         got = metrics.get(key)
         want = BASELINE.get(key)
-        ok = (got is not None and want is not None
-              and abs(float(got) - float(want)) <= float(tolerance))
-        checks[key] = {"got": got, "expected": want,
-                       "delta": (float(got) - float(want)
-                                 if got is not None else None),
-                       "ok": bool(ok)}
+        delta = (float(got) - float(want) if got is not None
+                 and want is not None else None)
+        ok = bool(delta is not None and abs(delta) <= 1e-12)
+        geometry_checks[key] = {"got": got, "p15_terminal": want,
+                                "delta": delta, "exact_zero": ok}
         if not ok:
-            failed.append(key)
+            geometry_failed.append(key)
+    dino = metrics.get("delivered_arm_dinov3")
+    floor_ok = bool(dino is not None
+                    and float(dino) >= ABSOLUTE_FLOOR_DINOV3 - 1e-12)
+    deviation_source = (float(dino) - F2_SOURCE_DINOV3
+                        if dino is not None else None)
+    attribution = _read(RUNS_P16 / "p0" / "base_arm_dino_attribution.json")
     payload = {
         "stage": "phase16_off_arm_reproduction_check",
         "generated_at": _now(),
-        "off_arm": str(BASE_ARM),
+        "off_arm": str(arm_root),
+        "off_arm_kind": ("materialised combined P15 terminal base arm "
+                         "(combination_p15 geometry + F2 delivered_arm "
+                         "room/appearance layer)"),
         "tolerance_b8": float(tolerance),
-        "passed": not failed,
-        "failed_metrics": failed,
-        "checks": checks,
+        "passed": bool(not geometry_failed and floor_ok),
+        "geometry_all_exact_zero": not geometry_failed,
+        "geometry_failed_metrics": geometry_failed,
+        "geometry_checks": geometry_checks,
+        "dinov3": {
+            "combined_arm_new_measurement": dino,
+            "hard_floor": ABSOLUTE_FLOOR_DINOV3,
+            "floor_passed": floor_ok,
+            "f2_source_value": F2_SOURCE_DINOV3,
+            "deviation_vs_f2_source": deviation_source,
+            "deviation_attributed": bool(attribution),
+            "wording": ("四几何=P15 终值复现（delta=0）；DINO=组合臂新测值 "
+                        f"{float(dino):.10f}（过地板；与 F2 源 "
+                        f"{F2_SOURCE_DINOV3:.10f} 偏差 "
+                        f"{deviation_source:+.6f} 已归因）；"
+                        "不得写成复现 0.658462"),
+        },
+        "two_state_baseline": dict(TWO_STATE_BASELINE),
         "metrics": metrics,
         "per_scene_dinov3": (ev.get("dinov3") or {}).get("per_scene"),
-        "action_on_failure": "stop and report design; det_guard diagnosis path",
+        "legacy_combo_p15_record": str(legacy_dst),
         "eval": ev,
     }
     out = Path(out_path) if out_path else (
@@ -471,7 +526,10 @@ def _fit_one_object(object_dir: Path, *, camera_correction: bool,
         return {"skipped": True, "reason": "no_program_or_evidence"}
     fit_path = object_dir / "fit.json"
     before = _read(fit_path)
-    initial_pose = RealBackend._initial_pose(object_dir)
+    # Start the joint search from the object's current fitted pose (the base
+    # arm state) so the mechanism is the only difference between arms; fall
+    # back to the measured bbox placement when no pose exists yet.
+    initial_pose = before.get("pose") or RealBackend._initial_pose(object_dir)
     try:
         result = fit_program(
             program, evidence, fit_path, max_seconds=max_seconds, seed=0,
@@ -502,7 +560,7 @@ def _fit_one_object(object_dir: Path, *, camera_correction: bool,
     }
 
 
-def build_p1_camera_correction_arm(src_root: Path = BASE_ARM,
+def build_p1_camera_correction_arm(src_root: Path | None = None,
                                    dst_root: Path | None = None,
                                    *, scenes: Sequence[str] | None = None,
                                    max_seconds: float = 30.0,
@@ -514,10 +572,11 @@ def build_p1_camera_correction_arm(src_root: Path = BASE_ARM,
     from p2s.optimizer.camera_correction import (
         apply_units_to_cameras, revised_camera_error_vs_gt,
         units_from_corrections)
-    from p2s.scene.assembly import integrate
     from p2s.scene.placement_refine import copy_run_hardlink
+    from tools.phase16.arm_scene import update_scene_object_poses
 
-    src_root, dst_root = Path(src_root), Path(dst_root or (
+    src_root = Path(src_root or P16_BASE_ARM)
+    dst_root = Path(dst_root or (
         RUNS_P16 / "p1" / "arms" / "p1_camera_correction"))
     scenes = list(scenes or SCENES)
     build: dict[str, Any] = {
@@ -547,6 +606,10 @@ def build_p1_camera_correction_arm(src_root: Path = BASE_ARM,
             object_dir = arm_scene / "objects" / oid
             if not object_dir.is_dir():
                 continue
+            pre_fit = object_dir / "fit.json"
+            pre_copy = object_dir / "fit_pre_p16.json"
+            if pre_fit.exists() and not pre_copy.exists():
+                pre_copy.write_bytes(pre_fit.read_bytes())
             result = _fit_one_object(object_dir,
                                      camera_correction=True,
                                      max_seconds=max_seconds)
@@ -603,9 +666,11 @@ def build_p1_camera_correction_arm(src_root: Path = BASE_ARM,
         diag = revised_camera_error_vs_gt(base_cameras, revised, gt_cameras)
         diag["aggregate_views"] = agg_views
         diag_all["scenes"][scene] = diag
-        # Rebuild the scene from the new fitted poses (constants not
-        # materialized at P1 alone; P1+P2 materializes fitted constants).
-        integrate_info = integrate(arm_scene)
+        # Update only the object poses in scene.xml from the new fitted
+        # poses (preserves the combined base arm's room structure and
+        # transferred appearance/texture/lighting layer).
+        pose_update = update_scene_object_poses(arm_scene)
+        integrate_info = {"n_objects": pose_update.get("updated_bodies")}
         build["scenes"][scene] = {
             "n_objects_fitted": len(object_ledger),
             "n_objects_admitted": sum(
@@ -644,7 +709,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "off-repro":
         payload = off_arm_reproduction(tolerance=args.tolerance)
         print(json.dumps({k: payload[k] for k in (
-            "passed", "failed_metrics", "checks")}, indent=1))
+            "passed", "geometry_all_exact_zero",
+            "geometry_failed_metrics", "dinov3")}, indent=1))
         return 0 if payload["passed"] else 1
     if args.cmd == "eval":
         ev = eval_arm_root(Path(args.arm_root), args.arm_tag,

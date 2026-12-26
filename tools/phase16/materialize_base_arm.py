@@ -100,14 +100,28 @@ def _map_geom(combo_geom: str, f2_geom_names: set[str]) -> tuple[str | None, str
 def transplant_scene(scene: str, *, apply: bool = True) -> dict[str, Any]:
     """Transplant F2 appearance/structure layer onto the combo geometry scene."""
     from p2s.scene.placement_refine import copy_run_hardlink
+
+    combo_scene = BASE_ARM / scene
+    out_scene = OUT_ROOT / scene
+    if apply:
+        copy_run_hardlink(combo_scene, out_scene)
+    return transplant_into_dir(out_scene, scene)
+
+
+def transplant_into_dir(out_scene: Path, scene: str) -> dict[str, Any]:
+    """Apply the F2 appearance/structure layer to an existing run tree.
+
+    Used by the base-arm materialisation and re-applied by arm builders after
+    a scene.xml rebuild (integrate) so room structure and the transplanted
+    appearance layer are preserved on every P16 arm.
+    """
     from p2s.scene.room_structure import inject_structure
 
     combo_scene = BASE_ARM / scene
     f2_scene = F2_ROOT / scene
-    out_scene = OUT_ROOT / scene
-    if apply:
-        copy_run_hardlink(combo_scene, out_scene)
+    out_scene = Path(out_scene)
     combo_xml_path = out_scene / "scene" / "scene.xml"
+    apply = True
     f2_xml_path = f2_scene / "scene" / "scene.xml"
     combo_root = ET.parse(combo_xml_path).getroot()
     f2_root = ET.parse(f2_xml_path).getroot()
@@ -185,7 +199,12 @@ def transplant_scene(scene: str, *, apply: bool = True) -> dict[str, Any]:
     # 4) appearance_params.json: keep the combo parts/parts_rule bookkeeping
     #    (coverage accounting stays exact), transplant the F2 material /
     #    texture / lighting parameters remapped to combo geom names.
-    combo_params = _read(combo_scene / "appearance_params.json")
+    combo_params = _read(out_scene / "appearance_params.json")
+    if not combo_params or "parts" not in combo_params:
+        source_params = _read(combo_scene / "appearance_params.json")
+        for key in ("parts", "parts_rule"):
+            if key in source_params and key not in combo_params:
+                combo_params[key] = copy.deepcopy(source_params[key])
     f2_params = _read(f2_scene / "appearance_params.json")
     new_params = copy.deepcopy(combo_params)
     for key in ("version", "provenance", "parameter_kind", "flags",

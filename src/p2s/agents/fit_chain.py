@@ -97,12 +97,15 @@ def refit_measured_facts(object_dir: str | Path, *, round_index: int = 0,
             backend = None
     config_path = getattr(backend, "fit_config", "configs/optimizer.yaml")
     device = getattr(backend, "device", "cuda")
-    initial_pose = None
-    try:
-        from p2s.mcp_server.backend import RealBackend
-        initial_pose = RealBackend._initial_pose(object_dir)
-    except Exception:
-        initial_pose = None
+    # Start from the object's current fitted pose (base arm state); fall back
+    # to the measured bbox placement when no pose exists yet.
+    initial_pose = previous_fit.get("pose")
+    if initial_pose is None:
+        try:
+            from p2s.mcp_server.backend import RealBackend
+            initial_pose = RealBackend._initial_pose(object_dir)
+        except Exception:
+            initial_pose = None
     started = time.monotonic()
     try:
         fit_result = fit_program(

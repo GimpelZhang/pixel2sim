@@ -93,7 +93,7 @@ baseline:
   delivered_arm: p15_combination
   delivered_arm_root: /mnt/E/pixel2sim/runs_p15/p3/arms/combination_p15
   delivered_arm_components: [instance_fingerprint]
-  delivered_arm_dinov3: 0.6584620916108925
+  delivered_arm_dinov3: 0.6584620916108925  # absolute floor (P14 anti-regression; unchanged)
   delivered_arm_f2: joint_light_tight_it3
   scene_dinov3_f2: 0.6587149024144138
   material_delta_e_synth: 24.303651019661924
@@ -162,6 +162,30 @@ guardrail:
                                          ocd_cm_full,
                                          measurement_residual_share,
                                          closed_coverage_fixed_denominator_percent]
+  # Design ruling 2026-12-26 (option i; amendment: clarification/tightening,
+  # no threshold relaxation): dual baseline semantics.
+  #   * absolute floor (frozen, unchanged): delivered_arm_dinov3 >=
+  #     0.6584620916108925 (P14 anti-regression); BOTH arms must pass it;
+  #   * two-state comparison baseline (off-arm fresh measurement on the
+  #     materialised combined P15 terminal base arm): the five guardrail
+  #     metrics below; ON arm must be not worse than THIS set (DINO >=
+  #     0.661369156758015, strictly stricter than the floor).
+  absolute_floor_dinov3: 0.6584620916108925
+  two_state_baseline:
+    obj_at_25_full: 0.34444444444444444
+    pair_at_10cm_full: 0.05759123805100816
+    closed_coverage_fixed_denominator_percent: 47.912415341920315
+    ocd_cm_full: 79.29250922750487
+    delivered_arm_dinov3: 0.661369156758015
+  two_state_baseline_note: >-
+    Off arm = materialised combined P15 terminal base arm (combination_p15
+    geometry + F2 delivered_arm room/appearance layer; four geometry metrics
+    reproduce P15 terminal with delta=0; DINO is the new measurement
+    0.661369156758015, above the unchanged floor 0.6584620916108925 with the
+    +0.00265 deviation vs the F2 source value disclosed and attributed).
+    No threshold relaxation: both arms must pass the absolute floor and the
+    ON arm must satisfy the five-metric guardrail against the two-state
+    baseline above.
 
 F1:
   task: camera_correction_joint_fit

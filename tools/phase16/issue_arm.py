@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from tools.phase16.mechanism_eval import (BASE_ARM, P2_ROOT, RUNS_P16, SCENES,
-                                          _now, _read, _write)
+from tools.phase16.mechanism_eval import (P16_BASE_ARM, P2_ROOT, RUNS_P16,
+                                          SCENES, _now, _read, _write)
 
 
 def _scene_input(scene: str) -> Path:
@@ -79,7 +79,7 @@ def _author_new_object(arm_scene: Path, object_id: str,
     return {"authored": ok, "summary": summary}
 
 
-def build_p3_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
+def build_p3_arm(src_root: Path | None = None, dst_root: Path | None = None,
                  *, scenes: Sequence[str] | None = None,
                  use_critic: bool = True, use_author: bool = True,
                  max_calls_per_scene: int = 5,
@@ -89,8 +89,9 @@ def build_p3_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
     from p2s.scene.assembly import integrate
     from p2s.scene.placement_refine import copy_run_hardlink
     from p2s.scene_loop import issue_discovery as idm
+    from tools.phase16.arm_scene import reapply_appearance
 
-    src_root = Path(src_root)
+    src_root = Path(src_root or P16_BASE_ARM)
     dst_root = Path(dst_root or (
         RUNS_P16 / "p3" / "arms" / "p3_issue_discovery"))
     scenes = list(scenes or SCENES)
@@ -226,6 +227,7 @@ def build_p3_arm(src_root: Path = BASE_ARM, dst_root: Path | None = None,
         _write(arm_scene / "scene" / "shape_discovery_report.json", report)
         if apply:
             integrate(arm_scene)
+            reapply_appearance(arm_scene, scene)
         print(f"[p3-build] {scene}: done critic_calls={calls} "
               f"admitted={len([a for a in admitted if a.get('admitted')])}",
               flush=True)

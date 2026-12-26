@@ -39,6 +39,12 @@ def test_gate_config_frozen_thresholds_and_prereg():
     assert cfg["guardrail"]["off_arm_reproduction_tolerance"] == 1.0e-3
     assert cfg["guardrail"]["off_arm_reproduction_dinov3_baseline"] == pytest.approx(
         0.6584620916108925)
+    assert cfg["guardrail"]["absolute_floor_dinov3"] == pytest.approx(
+        0.6584620916108925)
+    assert cfg["guardrail"]["two_state_baseline"]["delivered_arm_dinov3"] == pytest.approx(
+        0.661369156758015)
+    assert cfg["guardrail"]["two_state_baseline"]["obj_at_25_full"] == pytest.approx(
+        0.34444444444444444)
     assert cfg["guardrail"]["five_metrics"] == [
         "obj_at_25_full", "pair_at_10cm_full",
         "closed_coverage_fixed_denominator_percent", "ocd_cm_full",
@@ -115,7 +121,7 @@ BASE_METRICS = {
     "pair_at_10cm_full": 0.05759123805100816,
     "closed_coverage_fixed_denominator_percent": 47.912415341920315,
     "ocd_cm_full": 79.29250922750487,
-    "delivered_arm_dinov3": 0.6584620916108925,
+    "delivered_arm_dinov3": 0.661369156758015,
 }
 
 
@@ -212,6 +218,21 @@ def test_gate_guardrail_degradation_fails_closed():
     res3 = evaluate_f3(bad3["F3"], cfg)
     assert res3["passed"] is False
     assert any("cap 45" in r for r in res3["reasons"])
+
+
+def test_gate_on_arm_dino_between_floor_and_two_state_baseline_fails():
+    from tools.phase16.final_gate import evaluate_f1
+    cfg = _cfg()
+    m = _mechanism_summary(F1_FLAGS, bound=0.0444,
+                           on_metrics={"delivered_arm_dinov3": 0.6590})
+    res = evaluate_f1(m, cfg)
+    assert res["passed"] is False
+    assert any("guardrail" in r for r in res["reasons"])
+    # below absolute floor also fails even if geometry is fine
+    m2 = _mechanism_summary(F1_FLAGS, bound=0.0444,
+                            on_metrics={"delivered_arm_dinov3": 0.65})
+    res2 = evaluate_f1(m2, cfg)
+    assert any("absolute DINOv3 floor" in r for r in res2["reasons"])
 
 
 def test_gate_requires_implementation_and_upper_bound():

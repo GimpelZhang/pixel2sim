@@ -41,5 +41,31 @@
     "tools/phase16/p0_freeze.py": "plan_snapshot",
     "/mnt/E/pixel2sim/runs_p16/p0/instrument_hash.json": "instrument_hash"
   },
-  "amendments": {}
+  "amendments": {
+    "configs/gate_p16.yaml": {
+      "current_hash": "25ec2cb89e3930aebe7d5c53c553f6aa4b234df663fdcc669a5b8e44cb8cff3f",
+      "reason": "amendment #1 (clarification/tightening, no threshold relaxation): dual baseline semantics - absolute DINOv3 floor 0.6584620916108925 unchanged + two_state_baseline (off-arm combined P15 terminal base arm; DINO 0.661369156758015); design ruling option (i) 2026-12-26",
+      "amended_at": "2026-12-26T22:10:37+08:00"
+    },
+    "docs/phase16/protocol.md": {
+      "current_hash": "9d7d22fa0ea3c13f5668d55a5471dac5da295b0d2b6a91badc0947aab204f984",
+      "reason": "amendment #1 (clarification/tightening): dual baseline semantics note synchronized with gate_p16.yaml; design ruling option (i) 2026-12-26",
+      "amended_at": "2026-12-26T22:10:37+08:00"
+    },
+    "tools/phase16/final_gate.py": {
+      "current_hash": "027103ffb4cf86555df3dad20d61bd64467d603491384383f56d6c1173b36ade",
+      "reason": "amendment #1 (clarification/tightening): F3 sub-mechanism guardrail cfg fallback; dual baseline semantics (two_state_baseline guardrail + absolute DINOv3 floor check); no threshold relaxation",
+      "amended_at": "2026-12-26T22:11:53+08:00"
+    },
+    "tools/phase16/collect_gate_inputs.py": {
+      "current_hash": "f7949524732c9e8c0b2cf3ef0dfb8f46d9c1b28709689f3f7457d09de6a11a31",
+      "reason": "amendment #1: F3 summary merge prefers the combined P3 two_state_arms when mechanisms are present (fixes collector wiring; no threshold change)",
+      "amended_at": "2026-12-26T22:11:53+08:00"
+    },
+    "tests/unit/metrics/test_phase16_gate.py": {
+      "current_hash": "9956f593101b9c02b7a5cf8bbf5fa486253f0669925ead0c1d243578a7fb9bea",
+      "reason": "amendment #1: tests updated for archive_checklist 20 items and dual baseline semantics (absolute floor + two-state baseline)",
+      "amended_at": "2026-12-26T22:11:53+08:00"
+    }
+  }
 }

@@ -3,23 +3,27 @@
   "files": {
     "configs/gate_p16.yaml": {
       "ok": true,
-      "hash": "a29588aa03015720519c4a6c707417908023e584f56bcfe5202aee3b012ad1b3",
-      "status": "unchanged"
+      "hash": "25ec2cb89e3930aebe7d5c53c553f6aa4b234df663fdcc669a5b8e44cb8cff3f",
+      "status": "amended",
+      "reason": "amendment #1 (clarification/tightening, no threshold relaxation): dual baseline semantics - absolute DINOv3 floor 0.6584620916108925 unchanged + two_state_baseline (off-arm combined P15 terminal base arm; DINO 0.661369156758015); design ruling option (i) 2026-12-26"
     },
     "docs/phase16/protocol.md": {
       "ok": true,
-      "hash": "5b4fe06e5e771f4ec60dd9fd3146ed2fe5b92611fc42675f1455f5a6edac8bcc",
-      "status": "unchanged"
+      "hash": "9d7d22fa0ea3c13f5668d55a5471dac5da295b0d2b6a91badc0947aab204f984",
+      "status": "amended",
+      "reason": "amendment #1 (clarification/tightening): dual baseline semantics note synchronized with gate_p16.yaml; design ruling option (i) 2026-12-26"
     },
     "tools/phase16/final_gate.py": {
       "ok": true,
-      "hash": "4a3e0179f5ec2867c46321c438be2158c3bc232330ec573e3b3647be727de736",
-      "status": "unchanged"
+      "hash": "027103ffb4cf86555df3dad20d61bd64467d603491384383f56d6c1173b36ade",
+      "status": "amended",
+      "reason": "amendment #1 (clarification/tightening): F3 sub-mechanism guardrail cfg fallback; dual baseline semantics (two_state_baseline guardrail + absolute DINOv3 floor check); no threshold relaxation"
     },
     "tools/phase16/collect_gate_inputs.py": {
       "ok": true,
-      "hash": "dae192f2fb960a1dea0ab40c25072a72d25cdf83f0b4c4e82581b36fa0bcd66e",
-      "status": "unchanged"
+      "hash": "f7949524732c9e8c0b2cf3ef0dfb8f46d9c1b28709689f3f7457d09de6a11a31",
+      "status": "amended",
+      "reason": "amendment #1: F3 summary merge prefers the combined P3 two_state_arms when mechanisms are present (fixes collector wiring; no threshold change)"
     },
     "tools/phase16/verify_freeze.py": {
       "ok": true,
@@ -33,8 +37,9 @@
     },
     "tests/unit/metrics/test_phase16_gate.py": {
       "ok": true,
-      "hash": "b7442039eff8be3350828b2a80b153cb25e863e58abddd91bcef99e0778bc646",
-      "status": "unchanged"
+      "hash": "9956f593101b9c02b7a5cf8bbf5fa486253f0669925ead0c1d243578a7fb9bea",
+      "status": "amended",
+      "reason": "amendment #1: tests updated for archive_checklist 20 items and dual baseline semantics (absolute floor + two-state baseline)"
     },
     "tools/phase16/p0_freeze.py": {
       "ok": true,
@@ -66,5 +71,5 @@
     }
   },
   "n_files": 9,
-  "n_amended": 0
+  "n_amended": 5
 }
