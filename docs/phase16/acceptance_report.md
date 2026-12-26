@@ -36,7 +36,7 @@ P16 交付臂 = 组合 P15 终态基臂（无 P16 机制通过护栏）：全量
 | 真实域 YCB C5 | 4/5 | **4/5**（不回归维持，沿用 v11） | ≥3/5 |
 | 真实域 lighting / ΔE | 5/5（0.0760）/ 37.6273 | **5/5（0.0760）/ 37.6273** | all-pass / ≤28 |
 | 规划三列（管线/冷启/裸） | 1.0 / 0.5417 / 0.352 | **1.0 / 0.5417 / 0.352** | 管线 ≥0.9；裸披露 |
-| D1 回归 | 784 passed/30 skipped | **见 §6 最终 D1** | compare ok |
+| D1 回归 | 784 passed/30 skipped | **811 passed/30 skipped/0 failed ×2** | compare ok |
 
 ## 3. 逐机制两态表（off=组合 P15 终态基臂；五项护栏 vs 两态基线）
 
@@ -94,8 +94,10 @@ P16 交付臂 = 组合 P15 终态基臂（无 P16 机制通过护栏）：全量
   `configs/gate_p16.yaml` 与 `runs_p16/final_gate_inputs.json` 生成）→
   **F1 未达、F2 未达、F3 未达（硬，如实）、F4 过**。
 - 最终 D1：watchdog `p16-d1-final`（worktree@最终代码 commit；两跑 + compare
-  `regression_p16/final/comparison.json`）→ 结果见下（D1 完成后回填）：
-  - **最终 D1 结果：待回填**（预期 unit 全绿、compare ok=true）。
+  `regression_p16/final/comparison.json`，rc=0，3331.4 s）：
+  - run1/run2 各 **811 passed / 30 skipped / 0 failed**（collected 841；790 +
+    21 P16 新单测）；benchmark 30/30、scenes 5/5、objects 20/20（physics 10/20）；
+    compare **ok=true**（notes 空）。
 - 冻结校验：`docs/phase16/freeze_verify.json` → ok=true，9 文件，5 amended
   （amendment #1：双基线语义澄清/收紧 + F3 collector 接线 + 单测同步；无阈值放宽）。
 - 用户批准与合并：见台账 P6 记录；合并 commit 与推送证据入台账与 closeout 记录。

@@ -56,6 +56,9 @@
 
 ## 4. 交付前（P6）
 
+- [x] 最终 D1：watchdog `p16-d1-final` rc=0（3331.4 s），run1/run2 各 811
+      passed/30 skipped/0 failed（collected 841），benchmark 30/30、scenes 5/5、
+      objects 20/20，compare ok=true（`regression_p16/final/comparison.json`）
 - [x] `tools/phase16/verify_freeze.py` ok（9 文件；5 amended 全为澄清/收紧，无
       阈值放宽；amendment #1 双基线语义/collector 接线/单测同步）
 - [x] 重跑 `collect_gate_inputs.py` + `final_gate.py`（F1/F2/F3 未达如实、F4 过）

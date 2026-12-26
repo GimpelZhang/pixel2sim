@@ -69,8 +69,9 @@ Obj 缺口（实测 ΔObj ≤0，最乐观上界不可相加；务实区间 0.34
 - receipts=**25**（P3 critic 9 + Object Author 16；P1/P2/P4 0；P5 0）≤ 典型 485 /
   最坏 ≤1,000；未触熔断（修复轮 0、重跑 0）；零 trust-drop/灌水；仪器零切换
   （semantic_v2 + Umeyama）；GT-free 运行期；P15 勘误只读注记、不追溯改判。
-- 最终 D1 结果：见 `docs/phase16/acceptance_report.md` §6 与
-  `regression_p16/final/comparison.json`（watchdog `p16-d1-final`）。
+- 最终 D1：watchdog `p16-d1-final`（rc=0，3331.4 s）run1/run2 各 **811 passed /
+  30 skipped / 0 failed**（collected 841），benchmark 30/30、scenes 5/5、objects
+  20/20，compare **ok=true**（`regression_p16/final/comparison.json`）。
 
 ## 6. 负结果索引与偏差链
 
