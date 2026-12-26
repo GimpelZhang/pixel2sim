@@ -65,8 +65,26 @@
 ## 4. 交付前（P6）
 
 - [x] `tools/phase15/verify_freeze.py` ok（9 文件，0 amended）
-- [ ] 重跑 `collect_gate_inputs.py` + `final_gate.py`（F1/F2/F3 硬未达如实、F4 待最终 D1/合并）
-- [ ] archive_checklist 全过（待最终 D1/合并完成）
+- [x] 重跑 `collect_gate_inputs.py` + `final_gate.py`（F1/F2/F3 硬未达如实、**F4 过**；
+  archive_checklist 22/22 全过）
+- [x] archive_checklist 全过（含最终 D1 compare ok、用户批准与合并 `c20d8bd`）
 - [x] 偏差审计附录（验收报告 §7：CP1/CP2 判读、桥表预警、护栏回退披露、P4 探针、
       P5 全管线重跑/标定采纳/聚合修复重解、P6 合并）
-- [ ] 用户批准后合并并推送；台账机读项全勾选；watchdog `state=done`
+- [x] 用户批准（2026-12-26/27 AskUserQuestion「批准合并并推送」）后合并（merge
+      commit `c20d8bd`）并推送 `main` + `phase15`；台账机读项全勾选；
+      watchdog `state=done`
+
+## 5. 交付状态摘要（P6）
+
+- F1 硬未达（Obj 0.3444<0.42、覆盖 47.9124%<60%、wrong 55>20（交换 29/中心 26）、
+  Pair 0.0576<0.12、邻接 1.2898m>0.08；P1 采纳 +1 Obj、P2/P3 护栏回退）；
+- F2 硬未达（P4 12 点有界探针 floor_established；交付臂 DINO 0.6587 过、ΔE 24.30
+  未达、lighting 9/9 过；五查 9/9、RSI 9 过）；
+- F3 硬未达（v11 fresh 全管线 C5 修复前 3/5→聚合缺陷修复重解后 4/5 回退 −1；
+  lighting 5/5（0.0760）过、材质 ΔE 37.63>28 未达；规划三列/OBB 门控/全管线口径过；
+  receipts 350≤1000）；
+- F4 过（归档级收官：archive_checklist 22/22、9 文件冻结 ok、最终 D1 759 passed/
+  30 skipped/0 failed compare ok、用户批准、merge `c20d8bd`、推送成功）；台账封存，
+  watchdog `state=done`。
+- 头条结论：档线缺口 0.0756 现范式结构性不可达（可达上界 0.3444–0.378<0.42）；
+  五天花板谱系完备；Phase 16 建议封存（继续分支触发条件未触发）。

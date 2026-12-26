@@ -37,7 +37,7 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
 | 清洁审计五查（交付臂 9/9） | `runs_p15/p4/joint_probe_summary.json`：five_check_passed=true，pass_scenes 9/9（四查+指纹边界全 true） |
 | 9 文件冻结校验 | `tools/phase15/verify_freeze.py` ok（9 文件，0 amended） |
 | 一致性清单 | `docs/phase15/plan_conformance_checklist.md` |
-| 用户批准合并 | {{USER_APPROVAL}} |
+| 用户批准合并 | **已批准（2026-12-26/27 AskUserQuestion 选择「批准合并并推送」）**；merge commit **`c20d8bd`**（`--no-ff`，author `GimpelZhang`）；终评 `runs_p15/final_gate.json`：F1–F3 硬未达如实、**F4 过**（archive_checklist 22/22 全过、user_approval_before_merge=true、merged_to_main=true） |
 
 ## 2. 三列终表（Phase 14 → Phase 15 → 论文锚点；同集 + 全量双列）
 
@@ -154,4 +154,22 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
 
 ## 8. 合并与推送
 
-{{MERGE_SECTION}}
+- 合并：`phase15` → `main`，`--no-ff`，merge commit **`c20d8bd`**（父 `ec265c0` +
+  `b13755a`；author `GimpelZhang <zjunchuan@gmail.com>`）。
+- 终评 `runs_p15/final_gate.json`（`collect_gate_inputs.py` + `final_gate.py`，
+  closeout 记录 user_approval_before_merge=true、merged_to_main=true、merge_commit=
+  `c20d8bd7f205aecb365f1664dbe148e3020181d3`）：**F1 未达、F2 未达、F3 未达
+  （硬，如实）、F4 过**（archive_checklist 22/22 全过、frozen_files_checked=9、
+  closeout_paper_tier=not_achieved、fifth_ceiling_entry_consistent=true）。
+- 收官评估 v5：**未达论文基线档——DINOv3 已过（0.6587≥0.65），档线只差全量 Obj
+  （0.3444<0.42，差 0.0756）；结构性不可达证明成立，五天花板谱系完备，建议
+  封存**（详见 `docs/phase15/closeout_assessment.md`）。
+- 推送成功：`git push origin main`（`ec265c0..c20d8bd main -> main`）与
+  `git push origin phase15`（new branch `phase15`）；凭证取自项目内
+  `user_access_methods.txt`，未落盘打印。最终结项文档 commit 见 `git log main`
+  （本阶段 P6 closeout commit）。
+- 封存：Phase 15 终态 = F1/F2/F3 硬未达（如实）、F4 过、未达论文基线档；P1 实例
+  指纹（+1 Obj、OCD −0.65cm、覆盖 +0.09pp、五查 9/9）+ P2/P3 护栏回退 + P4
+  ΔE 地板 23.9–24.3 固化 + P5 v11 C5 4/5（聚合缺陷修复重解，000057 恢复、000051
+  残留）/ΔE 37.63 未达；冻结校验 ok（9 文件，0 amended）；D1 最终 759 passed/
+  30 skipped/0 failed compare ok（首次尝试 tire_inflator 漂移留痕）。

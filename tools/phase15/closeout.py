@@ -101,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         "closeout_paper_tier": tier,
         "fifth_ceiling_entry_consistent": fifth_consistent,
         "archive_checklist_passed": checklist["passed"],
+        "archive_checklist_all_passed": checklist["passed"],
         "archive_checklist_failed": checklist["failed"],
         "archive_checklist_n_items": checklist["n_items"],
         "f2_decision_tree_branch": branch,

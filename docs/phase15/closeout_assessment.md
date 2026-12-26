@@ -131,9 +131,14 @@ F1 终值、F2 判定树、F3 v11 终值。偏差补正链：
 
 ## 6. 终评、D1、封存与合并证据
 
-- `runs_p15/final_gate.json`：**F1 未达、F2 未达、F3 未达（硬，如实）、F4 待
-  用户批准合并 / 见 §7**。
+- `runs_p15/final_gate.json`：**F1 未达、F2 未达、F3 未达（硬，如实）、F4 过**
+  （archive_checklist 22/22 全过；user_approval_before_merge=true；
+  merged_to_main=true；merge_commit=`c20d8bd7f205aecb365f1664dbe148e3020181d3`；
+  frozen_files_checked=9；closeout_paper_tier=not_achieved）。
 - 冻结校验 `docs/phase15/freeze_verify.json`：ok（9 文件，0 amended）。
+- 合并：`phase15` → `main` `--no-ff` merge commit **`c20d8bd`**（author
+  `GimpelZhang`）；推送 `main` 与 `phase15` 成功（凭证取自
+  `user_access_methods.txt`，未落盘打印）。
 - D1：基线 744 passed/30 skipped/0 failed（compare ok）；最终 D1 **759 passed /
   30 skipped / 0 failed，compare ok=true**（commit `f9b68a6`；空闲机器重跑
   `p15-d1-final2`；首次尝试 tire_inflator fit 漂移 attempt1 留痕，详见
