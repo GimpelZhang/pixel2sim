@@ -91,7 +91,15 @@ class RealBackend:
         if not program.exists():
             raise BackendError(f"program.py missing in {object_dir}")
         try:
-            result = blender_build(program, object_dir, timeout=self.build_timeout_s)
+            # Phase 16 P2: harness-only fitted facts override the p.param
+            # defaults on the next build (A.2.1) without editing program text.
+            from p2s.scene.fitted_facts import (admitted_overrides,
+                                                fitted_facts_override_enabled)
+            values = (admitted_overrides(object_dir)
+                      if fitted_facts_override_enabled() else None)
+            result = blender_build(program, object_dir,
+                                   timeout=self.build_timeout_s,
+                                   values=values or None)
         except BlenderError as exc:
             raise BackendError(f"build failed: {exc}") from exc
         card = self._build_card(object_dir, result)
@@ -371,7 +379,8 @@ class RealBackend:
     @gpu_serialized
     def measure(self, object_dir: str | Path, evidence_dir: str | Path, *,
                 prompt: str | None, how: str = "final",
-                segment: bool = False, source_kind: str = "observed") -> dict[str, Any]:
+                segment: bool = False, source_kind: str = "observed",
+                measure_mode: str | None = None) -> dict[str, Any]:
         from p2s.perception.pipeline import default_checkpoints
 
         object_dir = Path(object_dir)
@@ -499,6 +508,21 @@ class RealBackend:
                            confidence=confidence,
                            extra={"carving": carved})
         write_facts(object_dir / "facts.json", facts)
+        if measure_mode:
+            # Phase 16 P4: dispatch the declared measure mode.
+            try:
+                from p2s.measurement.measure_modes import (
+                    measure_modes_enabled, measure_with_mode,
+                    normalize_measure_mode)
+                if measure_modes_enabled():
+                    mode_result = measure_with_mode(
+                        object_dir, normalize_measure_mode(measure_mode),
+                        apply=True)
+                    facts["measure_mode"] = normalize_measure_mode(measure_mode)
+                    facts["measure_mode_result"] = mode_result
+                    write_facts(object_dir / "facts.json", facts)
+            except Exception as exc:
+                facts["measure_mode_error"] = f"{type(exc).__name__}: {exc}"
         return facts
 
     def _segment(self, object_dir: Path, evidence_dir: Path,

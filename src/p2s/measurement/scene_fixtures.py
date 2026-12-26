@@ -547,10 +547,20 @@ def _tile_box(tile: Mapping[str, Any]) -> dict[str, Any]:
 def measure_plan_fixtures(scene_input: str | Path,
                           plan: Mapping[str, Any], *,
                           priors_path: str | Path | None = None,
-                          legacy: bool = False) -> dict[str, Any]:
-    """Measure every non-free plan fixture; returns boxes keyed by object id."""
+                          legacy: bool = False,
+                          untrusted_views: list[str] | None = None
+                          ) -> dict[str, Any]:
+    """Measure every non-free plan fixture; returns boxes keyed by object id.
+
+    Phase 16 P3: cameras marked untrusted by the camera check are excluded
+    from the fixture/copy measurement views.
+    """
     scene_input = Path(scene_input)
     cameras = json.loads((scene_input / "cameras.json").read_text(encoding="utf-8"))
+    if untrusted_views:
+        blocked = {str(v) for v in untrusted_views}
+        cameras["views"] = [v for v in cameras.get("views") or []
+                            if str(v.get("name")) not in blocked]
     entries = [entry for entry in plan.get("objects") or []
                if not entry.get("free")]
     priors = load_fixture_priors(priors_path) if priors_path else load_fixture_priors()

@@ -112,6 +112,10 @@ class SceneLoopMonitor:
         self.accepted_observed_residual: dict[str, float] = {}
         self.observed = self._load_observed()
         self.last_summary: dict[str, Any] = {}
+        # Phase 16 P3: residual history for the two-consecutive-rounds camera
+        # check and the last untrusted view set.
+        self._residual_history: list[dict[str, float]] = []
+        self.untrusted_views: list[str] = []
 
     # ------------------------------------------------------------------
     def _load_observed(self) -> dict[str, Any]:
@@ -203,8 +207,49 @@ class SceneLoopMonitor:
         masks = self._object_masks(current)
 
         # 3. Frame check against observed depth.
-        observed_residual = view_residuals(current.get("depth") or {}, self.observed)
-        summary["frame_check"] = {"residual_m": observed_residual}
+        raw_residual = view_residuals(current.get("depth") or {}, self.observed)
+        summary["frame_check"] = {"residual_m": raw_residual}
+        try:
+            from p2s.scene_loop.issue_discovery import camera_check_enabled
+            if camera_check_enabled() and self.scene_input is not None:
+                from p2s.scene_loop.issue_discovery import camera_check
+                camera_report = camera_check(
+                    self.run_dir, self.scene_input,
+                    residual_history=self._residual_history, apply=True)
+                self.untrusted_views = list(
+                    camera_report.get("untrusted_views") or [])
+                self._residual_history = list(
+                    camera_report.get("residual_history") or [])
+                summary["camera_check"] = {
+                    "untrusted_views": self.untrusted_views,
+                    "camera_issue_views": camera_report.get(
+                        "camera_issue_views"),
+                    "floor_wall_untrusted_views": camera_report.get(
+                        "floor_wall_untrusted_views"),
+                    "scene_median_m": camera_report.get("scene_median_m"),
+                }
+                for view in camera_report.get("camera_issue_views") or []:
+                    issue = self.ledger.open(
+                        "camera_problem", None, views=[view],
+                        detail={"owner": "camera",
+                                "residual_m": raw_residual.get(view),
+                                "scene_median_m": camera_report.get(
+                                    "scene_median_m")})
+                    issue["owner"] = "camera"
+                self.ledger.save()
+        except Exception as exc:
+            summary["skipped"].append(
+                f"camera_check: {type(exc).__name__}: {exc}")
+        untrusted = set(self.untrusted_views)
+        observed_residual = {name: value for name, value in raw_residual.items()
+                             if name not in untrusted}
+        summary["frame_check"] = {
+            "residual_m": observed_residual,
+            "raw_residual_m": raw_residual,
+            "untrusted_views": sorted(untrusted),
+            "excluded_from_frame_check": sorted(
+                set(raw_residual) - set(observed_residual)),
+        }
         if self.accepted_observed_residual and observed_residual:
             bad_views = degraded_views(observed_residual,
                                        self.accepted_observed_residual)
@@ -216,6 +261,31 @@ class SceneLoopMonitor:
                                          self.accepted_observed_residual[view]})
             if bad_views:
                 summary["ok"] = False
+        # Phase 16 P3: escapes -> room issues with owner=room.
+        try:
+            from p2s.scene_loop.issue_discovery import (escape_check,
+                                                       escapes_enabled)
+            if escapes_enabled() and self.scene_input is not None:
+                escape_report = escape_check(self.run_dir, self.scene_input)
+                summary["escapes"] = {
+                    "ok": escape_report.get("ok"),
+                    "n_issues": len(escape_report.get("issues") or []),
+                    "views": [i.get("view") for i in
+                              escape_report.get("issues") or []],
+                }
+                for issue in escape_report.get("issues") or []:
+                    entry = self.ledger.open(
+                        "room_escape", None, views=[issue["view"]],
+                        detail={"owner": "room",
+                                "center": issue.get("center"),
+                                "n_pixels": issue.get("n_pixels"),
+                                "depth_agreement_m": issue.get(
+                                    "depth_agreement_m"),
+                                "fix_status": issue.get("fix_status")})
+                    entry["owner"] = "room"
+                self.ledger.save()
+        except Exception as exc:
+            summary["skipped"].append(f"escapes: {type(exc).__name__}: {exc}")
 
         # 4. Regression against the accepted render.
         if self.accepted_render is not None:
@@ -237,7 +307,7 @@ class SceneLoopMonitor:
             attribution.snapshot_accepted(self.run_dir)
             self.accepted_render = current
             self.accepted_masks = masks
-            self.accepted_observed_residual = observed_residual
+            self.accepted_observed_residual = observed_residual  # trusted only
             rgb_render = self._render(modes=("rgb",))
             self.accepted_rgb = dict((rgb_render or {}).get("rgb") or {})
 

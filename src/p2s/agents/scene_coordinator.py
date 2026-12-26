@@ -135,6 +135,9 @@ class SceneCoordinator:
             if repair_round_wall_seconds is not None else None)
         self.budget_stops: list[str] = []
         self._deep_joint_repairs: list[dict[str, Any]] = []
+        self._repair_round_refits: list[dict[str, Any]] = []
+        self._room_issues_dispatched: list[dict[str, Any]] = []
+        self._shape_discovery_rounds: list[dict[str, Any]] = []
         self.monitor = None
         # Smoke/testing hook: a fixed plan instead of a planner model call.
         self.plan_override = plan_override
@@ -378,6 +381,25 @@ class SceneCoordinator:
                 continue
             if row is not None:
                 entry["kind_row"] = row
+        # Phase 16 P4: measure_mode is declared by the planner
+        # (object | horizontal_top | repeated_kind; legacy perceived->object);
+        # deterministic validation may downgrade with a recorded reason.
+        try:
+            from p2s.measurement.measure_modes import (measure_modes_enabled,
+                                                       normalize_plan_modes,
+                                                       validate_measure_mode_declaration)
+            if measure_modes_enabled():
+                normalize_plan_modes(plan)
+                for entry in plan.get("objects") or []:
+                    validation = validate_measure_mode_declaration(entry)
+                    if validation.get("downgraded"):
+                        entry["measure_mode_declared"] = validation["declared"]
+                        entry["measure_mode"] = validation["validated"]
+                        entry["measure_mode_downgrade_reason"] = validation["reason"]
+                    entry["measure_mode_validation"] = validation
+        except Exception as exc:
+            print(f"[coordinator] measure_mode normalization skipped: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
         if self.hybrid or plan.get("asset_source_summary"):
             print(f"[coordinator] hybrid plan: "
                   f"{plan.get('asset_source_summary')}", flush=True)
@@ -506,6 +528,57 @@ class SceneCoordinator:
             if not implicated:
                 break
             round_started = time.monotonic()
+            # Phase 16 P2 (paper A.2.3): before a repair round's sub-agents
+            # start, the harness refits each object's measured facts on the
+            # program twin (fitted facts override the next build).  Off by
+            # default; the first-build path is unchanged.
+            try:
+                from p2s.agents.fit_chain import (harness_repair_round_refit,
+                                                  repair_round_refit_enabled)
+                if repair_round_refit_enabled():
+                    refit_ledger = harness_repair_round_refit(
+                        self.run_dir, plan, rounds, backend=self.backend)
+                    self._repair_round_refits.append(refit_ledger)
+                    print(f"[coordinator] repair round {rounds}: harness refit "
+                          f"{refit_ledger.get('n_objects')} objects", flush=True)
+            except Exception as exc:
+                print(f"[coordinator] repair-round harness refit failed: "
+                      f"{type(exc).__name__}: {exc}", flush=True)
+            # Phase 16 P3: escapes -> room issues enter the repair-round
+            # dispatch (owner=room); shape discovery critic runs before the
+            # round's sub-agents (<=5 calls/scene).
+            room_issues: list[dict[str, Any]] = []
+            try:
+                from p2s.scene_loop.issue_discovery import (
+                    escapes_enabled, shape_discovery_enabled)
+                from p2s.scene_loop.issues import IssueLedger
+                if escapes_enabled():
+                    rl = IssueLedger(self.run_dir / "scene" / "issues.json",
+                                     round_index=rounds)
+                    room_issues = [
+                        i for i in rl.open_issues()
+                        if i.get("kind") == "room_escape"
+                        or (i.get("detail") or {}).get("owner") == "room"]
+                    if room_issues:
+                        dispatch = {
+                            "round": rounds, "owner": "room",
+                            "issue_ids": [i.get("id") for i in room_issues],
+                            "issues": room_issues,
+                            "dispatched_to_repair_round": True,
+                        }
+                        self._room_issues_dispatched.append(dispatch)
+                        (self.run_dir / "scene"
+                         / "room_issue_dispatch.json").write_text(
+                            json.dumps(dispatch, indent=2,
+                                       ensure_ascii=False) + "\n",
+                            encoding="utf-8")
+                        print(f"[coordinator] repair round {rounds}: dispatched "
+                              f"{len(room_issues)} room issue(s)", flush=True)
+                if shape_discovery_enabled():
+                    self._run_shape_discovery(plan, rounds)
+            except Exception as exc:
+                print(f"[coordinator] issue discovery skipped: "
+                      f"{type(exc).__name__}: {exc}", flush=True)
             critic_entries = ((loop_report.get("audit") or {}).get("top") or [])
             max_repairs_per_object = max(1, self.max_rounds - 1)
             for object_id in sorted(implicated):
@@ -550,6 +623,11 @@ class SceneCoordinator:
                             f"this object. Issues: {json.dumps(scene_report, ensure_ascii=False)[:4000]}. "
                             "Revise the program so the object no longer penetrates its "
                             "neighbours, then finish.")
+                if room_issues:
+                    hint = (" Room escape issues (owner=room) raised this round: "
+                            + json.dumps(room_issues, ensure_ascii=False)[:2000])
+                    author.extra_instruction = str(
+                        getattr(author, "extra_instruction", "") or "") + hint
                 if (self.repair_round_wall_seconds is not None
                         and hasattr(author, "time_budget")):
                     from p2s.agents.budget import TimeBudget
@@ -610,6 +688,9 @@ class SceneCoordinator:
             "budget_stops": list(self.budget_stops),
             "time": self.time_budget.to_dict(),
             "deep_joint_repairs": list(self._deep_joint_repairs),
+            "repair_round_refits": list(self._repair_round_refits),
+            "room_issues_dispatched": list(self._room_issues_dispatched),
+            "shape_discovery_rounds": list(self._shape_discovery_rounds),
             "total_calls": self.budget.calls_used + sum(
                 int(a.get("budget", {}).get("calls_used", 0)) for a in author_summaries),
             "receipts": str(self.run_dir / "traces" / "tool_receipts.jsonl"),
@@ -618,6 +699,88 @@ class SceneCoordinator:
             json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return summary
 
+
+    def _run_shape_discovery(self, plan: dict[str, Any],
+                             rounds: int) -> dict[str, Any]:
+        """Harness shape-discovery round before repair sub-agents (A.2.3)."""
+        from p2s.scene_loop.issue_discovery import (
+            admit_new_object_to_plan, measure_new_object_from_regions,
+            shape_discovery_round)
+
+        critic_call = None
+        try:
+            from p2s.agents.llm_client import ImageInput, LLMClient
+            client = LLMClient(model="gpt-6-luna",
+                               config_path=self.config_path)
+            images = []
+            rgb_dir = self.scene_input / "rgb"
+            if rgb_dir.is_dir():
+                for path in sorted(rgb_dir.glob("*.png"))[:4]:
+                    images.append(ImageInput.from_path(path))
+
+            def critic_call(payload: dict[str, Any]) -> str:
+                result = client.complete(
+                    json.dumps(payload, ensure_ascii=False, indent=1),
+                    images=images, max_tokens=1500, temperature=0.0)
+                return result.text
+        except Exception:
+            critic_call = None
+        report = shape_discovery_round(
+            self.run_dir, self.scene_input, critic_call=critic_call,
+            round_index=rounds)
+        admitted = []
+        for candidate in report.get("new_objects") or []:
+            measured = measure_new_object_from_regions(
+                self.run_dir, self.scene_input, candidate,
+                report.get("regions") or [])
+            if measured is None:
+                admitted.append({"object_id": candidate.get("object_id"),
+                                 "admitted": False,
+                                 "reason": "views_do_not_hold"})
+                continue
+            ad = admit_new_object_to_plan(
+                self.run_dir, measured, authored=False,
+                fallback_source="measured_box_fallback")
+            object_dir = Path(ad["object_dir"])
+            authored = False
+            try:
+                author = self.author_factory(object_dir,
+                                             str(measured["object_id"]))
+                if hasattr(author, "extra_instruction"):
+                    author.extra_instruction = (
+                        "Shape discovery critic found a new object missing "
+                        "from the plan. Measured box: "
+                        f"{json.dumps(measured, ensure_ascii=False)[:2000]}. "
+                        "Author this object, fit its measured facts and "
+                        "finish.")
+                author_summary = author.run()
+                authored = not bool(author_summary.get("failure"))
+            except Exception:
+                authored = False
+            entry = ad["plan_entry"]
+            entry["new_object_provenance"] = (
+                "object_author" if authored else "measured_box_fallback")
+            facts_path = object_dir / "facts.json"
+            try:
+                facts = json.loads(facts_path.read_text(encoding="utf-8"))
+                facts["provenance"] = entry["new_object_provenance"]
+                facts_path.write_text(json.dumps(facts, indent=2,
+                                                 ensure_ascii=False) + "\n",
+                                      encoding="utf-8")
+            except (OSError, ValueError):
+                pass
+            plan.setdefault("objects", []).append(entry)
+            admitted.append({
+                "object_id": str(measured["object_id"]), "admitted": True,
+                "provenance": entry["new_object_provenance"],
+                "views": measured.get("views"),
+            })
+        report["admitted"] = admitted
+        self._shape_discovery_rounds.append(report)
+        (self.run_dir / "scene" / "shape_discovery_report.json").write_text(
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8")
+        return report
 
     def _critic_targets(self, loop_report: dict[str, Any],
                         plan: dict[str, Any]) -> list[str]:
@@ -660,7 +823,15 @@ class SceneCoordinator:
             return {}
         try:
             from p2s.measurement.scene_fixtures import measure_plan_fixtures
-            result = measure_plan_fixtures(self.scene_input, plan)
+            untrusted = []
+            try:
+                from p2s.scene_loop.issue_discovery import load_untrusted_views
+                untrusted = load_untrusted_views(self.run_dir)
+            except Exception:
+                untrusted = []
+            result = measure_plan_fixtures(
+                self.scene_input, plan,
+                untrusted_views=untrusted or None)
             return result.get("boxes") or {}
         except Exception as exc:
             print(f"[coordinator] scene fixture premeasure skipped: "
@@ -1039,14 +1210,17 @@ class SceneCoordinator:
             print(f"[coordinator] fallback initial pose skipped for "
                   f"{object_dir.name}: {type(exc).__name__}: {exc}", flush=True)
 
-    def _ensure_pose(self, object_dir: Path) -> None:
+    def _ensure_pose(self, object_dir: Path, *, force: bool = False) -> None:
         """Ensure a scene-frame pose exists before integration.
 
         Object programs are local; `fit` starts the pose search at the measured
         bbox centre (backend._initial_pose) and writes fit.json, which
         integrate() uses for placement.
+
+        Phase 16 P2: ``force=True`` is used only by the repair-round harness
+        path; the first-build path keeps the fit.json early return.
         """
-        if (object_dir / "fit.json").exists():
+        if (object_dir / "fit.json").exists() and not force:
             return
         if not (object_dir / "program.py").exists():
             return
@@ -1062,7 +1236,11 @@ class SceneCoordinator:
             except Exception:
                 return
         try:
-            result = backend.fit_pose(object_dir, evidence, max_seconds=30.0)
+            if force and hasattr(backend, "fit"):
+                result = backend.fit(object_dir, evidence, max_seconds=30.0)
+            else:
+                result = backend.fit_pose(object_dir, evidence,
+                                          max_seconds=30.0)
             print(f"[coordinator] host fit_pose for {object_dir.name}: "
                   f"{result.get('pose')}", flush=True)
         except Exception as exc:

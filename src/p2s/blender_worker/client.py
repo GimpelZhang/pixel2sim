@@ -70,8 +70,15 @@ def _tail(text: str, limit: int = 4000) -> str:
     return text[-limit:] if len(text) > limit else text
 
 
-def _write_twin_meshes(program_path: Path, out_dir: Path) -> tuple[Any, dict[str, Any]]:
-    """Execute the program on the host and write spec.json + twin npz files."""
+def _write_twin_meshes(program_path: Path, out_dir: Path,
+                       values: dict[str, Any] | None = None
+                       ) -> tuple[Any, dict[str, Any]]:
+    """Execute the program on the host and write spec.json + twin npz files.
+
+    Phase 16 P2: ``values`` (fitted-facts overrides) replaces ``p.param``
+    defaults in both the twin spec and the Blender materialization source
+    without editing the program text; ``None`` keeps the historical path.
+    """
     try:
         import numpy as np
     except ImportError as exc:  # pragma: no cover - image always has numpy
@@ -79,8 +86,8 @@ def _write_twin_meshes(program_path: Path, out_dir: Path) -> tuple[Any, dict[str
 
     from p2s.dsl.twin.scene import evaluate, run_program
 
-    spec = run_program(program_path, None)
-    scene = evaluate(spec, None, base_dir=program_path.parent)
+    spec = run_program(program_path, values)
+    scene = evaluate(spec, values, base_dir=program_path.parent)
     spec.to_json(out_dir / "spec.json")
     twin_dir = out_dir / "meshes" / "twin"
     twin_dir.mkdir(parents=True, exist_ok=True)
@@ -97,7 +104,8 @@ def _write_twin_meshes(program_path: Path, out_dir: Path) -> tuple[Any, dict[str
 def build(program_path: str | Path, out_dir: str | Path,
           image: str = DEFAULT_IMAGE, timeout: float = DEFAULT_TIMEOUT_S,
           repo_root: str | Path | None = None, render_views: bool = False,
-          docker: str = "docker", blender_bin: str | None = None) -> BuildResult:
+          docker: str = "docker", blender_bin: str | None = None,
+          values: dict[str, Any] | None = None) -> BuildResult:
     program_path = Path(program_path).resolve()
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -107,7 +115,7 @@ def build(program_path: str | Path, out_dir: str | Path,
     blender_bin = blender_bin or os.environ.get("P2S_BLENDER_BIN") or None
 
     # 1. Host: tensor-side geometry.
-    spec, _ = _write_twin_meshes(program_path, out_dir)
+    spec, _ = _write_twin_meshes(program_path, out_dir, values)
     job_dir = out_dir / ".blender_job"
     job_dir.mkdir(parents=True, exist_ok=True)
 
