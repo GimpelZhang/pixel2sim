@@ -43,10 +43,11 @@ def _make_critic_call(scene: str):
 def _author_new_object(arm_scene: Path, object_id: str,
                        measured: dict[str, Any]) -> dict[str, Any]:
     """Author a new object with the Object Author (main path, A.2.3)."""
+    from p2s.agents.budget import Budget, TimeBudget
     from p2s.agents.llm_client import LLMClient
     from p2s.agents.object_author import ObjectAuthor
     from p2s.mcp_server.backend import RealBackend
-    from p2s.mcp_server.registry import Budget, TimeBudget, build_registry
+    from p2s.mcp_server.registry import build_registry
 
     object_dir = arm_scene / "objects" / object_id
     # Provide runtime evidence: cameras + observation images (GT-free).

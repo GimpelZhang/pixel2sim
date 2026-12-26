@@ -110,10 +110,42 @@ def _valid(depth: np.ndarray) -> np.ndarray:
     return np.isfinite(depth) & (depth > 0.05) & (depth < BACKGROUND_DEPTH_M)
 
 
+def _align_observed_to_scene(observed: np.ndarray, rendered: np.ndarray,
+                             model_mask: np.ndarray
+                             ) -> tuple[np.ndarray, dict[str, float]]:
+    """Robust per-view scale/offset aligning observed (MoGe) depth to the
+    reconstructed scene depth on pixels covered by the model.
+
+    The runtime observation depth lives on the MoGe gauge (cross-view scales
+    only); the renders live in the scene metric frame.  A robust affine
+    ``scene = (obs - b) / r`` is estimated on model-covered pixels so residual
+    checks compare like with like; the alignment is disclosed per view.
+    """
+    obs = np.asarray(observed, dtype=np.float64)
+    pred = np.asarray(rendered, dtype=np.float64)
+    valid = (model_mask & _valid(obs) & _valid(pred)
+             & np.isfinite(pred) & (pred < 20.0))
+    if int(valid.sum()) < 50:
+        return obs.astype(np.float32), {"r": 1.0, "b": 0.0,
+                                        "n_pixels": int(valid.sum())}
+    ratio = float(np.median(obs[valid] / np.maximum(pred[valid], 1e-6)))
+    ratio = max(ratio, 1e-3)
+    offset = float(np.median(obs[valid] - ratio * pred[valid]))
+    aligned = (obs - offset) / ratio
+    return aligned.astype(np.float32), {
+        "r": ratio, "b": offset, "n_pixels": int(valid.sum())}
+
+
 def render_vs_observed(run_dir: str | Path, scene_input: str | Path,
                        *, views: Sequence[str] | None = None
                        ) -> dict[str, Any]:
-    """Render the scene depth and compare it against the observed depth."""
+    """Render scene depth + segmentation and compare with observed depth.
+
+    Model coverage comes from MuJoCo segmentation (background = -1) so the
+    depth-renderer far background never masquerades as a surface.  Observed
+    depth is aligned to the scene metric frame per view (robust affine on
+    model-covered pixels) before residuals are computed.
+    """
     from p2s.scene_loop.render import render_scene
 
     run_dir = Path(run_dir)
@@ -129,30 +161,47 @@ def render_vs_observed(run_dir: str | Path, scene_input: str | Path,
         return {"ok": False, "reason": "missing_observed_depth"}
     try:
         rendered = render_scene(run_dir, cameras_path, views=list(observed),
-                                modes=("depth",))
+                                modes=("depth", "segmentation"))
     except Exception as exc:
-        return {"ok": False, "reason": f"render_failed:{type(exc).__name__}: {exc}"}
+        return {"ok": False,
+                "reason": f"render_failed:{type(exc).__name__}: {exc}"}
     view_by_name = {str(v["name"]): v for v in cameras.get("views") or []}
     per_view: dict[str, Any] = {}
     residuals: dict[str, float] = {}
+    model_masks: dict[str, np.ndarray] = {}
+    aligned_observed: dict[str, np.ndarray] = {}
+    alignments: dict[str, dict[str, float]] = {}
     for name, obs in observed.items():
         pred = (rendered.get("depth") or {}).get(name)
-        if pred is None:
+        seg = (rendered.get("segmentation") or {}).get(name)
+        if pred is None or seg is None:
             continue
         pred = np.asarray(pred, dtype=np.float32)
-        if pred.shape != obs.shape:
+        seg_arr = np.asarray(seg)
+        gids = seg_arr[..., 0] if seg_arr.ndim == 3 else seg_arr
+        model_mask = gids >= 0
+        if pred.shape != obs.shape or model_mask.shape != obs.shape:
             continue
-        valid_both = _valid(pred) & _valid(obs)
+        obs_aligned, align = _align_observed_to_scene(obs, pred, model_mask)
+        valid_both = model_mask & _valid(pred) & _valid(obs_aligned)
         if valid_both.any():
             residuals[name] = float(np.median(
-                np.abs(pred[valid_both] - obs[valid_both])))
+                np.abs(pred[valid_both] - obs_aligned[valid_both])))
         per_view[name] = {
             "residual_m": residuals.get(name),
             "valid_both_pixels": int(valid_both.sum()),
+            "model_pixels": int(model_mask.sum()),
         }
+        model_masks[name] = model_mask
+        aligned_observed[name] = obs_aligned
+        alignments[name] = align
     return {"ok": True, "views": list(observed), "cameras": view_by_name,
             "cameras_doc": cameras,
-            "rendered": rendered.get("depth") or {}, "observed": observed,
+            "rendered": rendered.get("depth") or {},
+            "observed": observed,
+            "observed_aligned": aligned_observed,
+            "model_mask": model_masks,
+            "alignment": alignments,
             "residual_m": residuals, "per_view": per_view}
 
 
@@ -217,26 +266,41 @@ def _cluster_points(points: np.ndarray, voxel_m: float = 0.25
 
 def discover_depth_disagreement(run_dir: str | Path,
                                 scene_input: str | Path, *,
-                                depth_tol_m: float = DEPTH_DISAGREEMENT_TOL_M,
+                                depth_tol_m: float | None = None,
                                 min_pixels: int = 80,
                                 max_regions: int = 5
                                 ) -> dict[str, Any]:
-    """Regions where the scene and the views' depth disagree (3D clusters)."""
+    """Regions where the scene and the views' depth disagree (3D clusters).
+
+    ``depth_tol_m=None`` resolves the tolerance adaptively as
+    ``max(0.10 m, 3 x scene median residual)`` because the reconstructed
+    runtime scene is coarse (median residual ~0.25 m); a fixed 0.1 m would
+    flag the whole scene.  The resolved value is recorded.
+    """
     cmp = render_vs_observed(run_dir, scene_input)
     if not cmp.get("ok"):
         return {"ok": False, "reason": cmp.get("reason"), "regions": []}
+    if depth_tol_m is None:
+        med = (float(np.median(list((cmp.get("residual_m") or {}).values())))
+               if cmp.get("residual_m") else None)
+        resolved_tol = (max(DEPTH_DISAGREEMENT_TOL_M, 3.0 * med)
+                        if med is not None else DEPTH_DISAGREEMENT_TOL_M)
+    else:
+        resolved_tol = float(depth_tol_m)
+    depth_tol_m = resolved_tol
     points_all = []
     view_support: dict[int, set[str]] = {}
     gaps_all = []
     for name in cmp["views"]:
         pred = cmp["rendered"].get(name)
-        obs = cmp["observed"].get(name)
+        obs = (cmp.get("observed_aligned") or {}).get(name)
+        model_mask = (cmp.get("model_mask") or {}).get(name)
         view = cmp["cameras"].get(name)
-        if pred is None or obs is None or view is None:
+        if pred is None or obs is None or view is None or model_mask is None:
             continue
         pred = np.asarray(pred, dtype=np.float32)
         obs = np.asarray(obs, dtype=np.float32)
-        valid_both = _valid(pred) & _valid(obs)
+        valid_both = model_mask & _valid(pred) & _valid(obs)
         gap = np.abs(pred - obs)
         disagree = valid_both & (gap > depth_tol_m)
         if int(disagree.sum()) < int(min_pixels):
@@ -478,13 +542,14 @@ def measure_new_object_from_regions(run_dir: str | Path,
     views = set()
     for name in cmp["views"]:
         pred = cmp["rendered"].get(name)
-        obs = cmp["observed"].get(name)
+        obs = (cmp.get("observed_aligned") or {}).get(name)
+        model_mask = (cmp.get("model_mask") or {}).get(name)
         view = cmp["cameras"].get(name)
-        if pred is None or obs is None or view is None:
+        if pred is None or obs is None or view is None or model_mask is None:
             continue
         pred = np.asarray(pred, dtype=np.float32)
         obs = np.asarray(obs, dtype=np.float32)
-        valid_both = _valid(pred) & _valid(obs)
+        valid_both = model_mask & _valid(pred) & _valid(obs)
         disagree = valid_both & (np.abs(pred - obs) > DEPTH_DISAGREEMENT_TOL_M)
         if int(disagree.sum()) < 30:
             continue
@@ -620,13 +685,15 @@ def escape_check(run_dir: str | Path, scene_input: str | Path, *,
     per_view = {}
     for name in cmp["views"]:
         pred = cmp["rendered"].get(name)
-        obs = cmp["observed"].get(name)
+        obs = (cmp.get("observed_aligned") or {}).get(name)
+        model_mask = (cmp.get("model_mask") or {}).get(name)
         view = cmp["cameras"].get(name)
-        if pred is None or obs is None or view is None:
+        if pred is None or obs is None or view is None or model_mask is None:
             continue
         pred = np.asarray(pred, dtype=np.float32)
         obs = np.asarray(obs, dtype=np.float32)
-        pixels = escape_pixels(pred, obs)
+        pixels = ((~model_mask) & _valid(obs)
+                  & np.isfinite(pred) & (pred > 0))
         count = int(pixels.sum())
         per_view[name] = {"escape_pixels": count}
         if count < int(min_pixels):
@@ -766,11 +833,19 @@ def camera_check(run_dir: str | Path, scene_input: str | Path, *,
         history, multiplier=multiplier, consecutive_rounds=consecutive_rounds)
     cameras_doc = cmp.get("cameras_doc") or {
         "views": list((cmp.get("cameras") or {}).values())}
-    fw = floor_wall_residuals(cmp["rendered"], cmp["observed"], cameras_doc)
+    fw = floor_wall_residuals(cmp["rendered"],
+                              cmp.get("observed_aligned") or cmp["observed"],
+                              cameras_doc)
+    fw_vals = [float(info["residual_m"]) for info in
+               (fw.get("per_view") or {}).values()
+               if info.get("residual_m") is not None]
+    fw_median = float(np.median(fw_vals)) if fw_vals else None
+    fw_threshold = (max(float(floor_wall_tol_m), 3.0 * fw_median)
+                    if fw_median is not None else float(floor_wall_tol_m))
     floor_wall_untrusted = sorted(
         name for name, info in (fw.get("per_view") or {}).items()
         if info.get("residual_m") is not None
-        and float(info["residual_m"]) > float(floor_wall_tol_m))
+        and float(info["residual_m"]) > fw_threshold)
     untrusted = sorted(set(camera_issue_views) | set(floor_wall_untrusted))
     payload = {
         "stage": "phase16_p3_camera_check",
@@ -785,6 +860,8 @@ def camera_check(run_dir: str | Path, scene_input: str | Path, *,
         "floor_wall": fw,
         "floor_wall_tol_m": float(floor_wall_tol_m),
         "floor_wall_untrusted_views": floor_wall_untrusted,
+        "floor_wall_residual_median_m": fw_median,
+        "floor_wall_residual_threshold_m": fw_threshold,
         "untrusted_views": untrusted,
     }
     if apply:
