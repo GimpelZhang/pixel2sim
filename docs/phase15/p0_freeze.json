@@ -1,0 +1,39 @@
+{
+  "stage": "phase15_p0_freeze",
+  "frozen_at": "2026-12-26T11:41:26+08:00",
+  "plan": "phase15_plan_v2",
+  "plan_path": "/home/junchuan/robot/pixel2sim_phase15_plan.md",
+  "plan_sha256": "18043265a232c8c95837812b928d3f2b668cad56812ddede9a589d78c3f54a2b",
+  "plan_mtime_ns": 1798255508207253659,
+  "plan_mtime_iso": "2026-12-26T11:25:08.207254+08:00",
+  "plan_size_bytes": 15521,
+  "worker_started_at": "2026-12-26T11:30:00+08:00",
+  "baseline_source_commit": "ec265c0",
+  "matched_set_file": "/mnt/E/pixel2sim/runs_p15/p0/matched_set_frozen.json",
+  "matched_set_file_sha256": "1db3d2a70c0d74e355d9252657db8a2079a3e9e2c9f702ac45160d1b39df5c41",
+  "gt_composites_file": "/mnt/E/pixel2sim/runs_p15/p0/gt_composites_frozen.json",
+  "gt_composites_file_sha256": "c1fa758805ceebc72d4b41c1580731b0f5380278eca5c221343e9d9069c5a4ee",
+  "files": {
+    "configs/gate_p15.yaml": "2f4eddd483be38e759355c80f7b7f4e6b5cfef37e3e4bcb2ee940417d5f43b47",
+    "docs/phase15/protocol.md": "b25edfe03bf00968d3018b2791132735a636d471bb77cc68a3b0dee01f17c4e6",
+    "tools/phase15/final_gate.py": "b456bd7b74a0a0e8d50563c996b3d0e3ec56c2053a58acb49be1ddb47468babe",
+    "tools/phase15/collect_gate_inputs.py": "783dbf445def467e7b2d4598c1d2fb501a7b90db1e766dcc7dc3bc4188f0f2e3",
+    "tools/phase15/verify_freeze.py": "76122cecf41a7b69c9a412987b484ded3843ce7cfc4f93f8b78737bfdf4565d9",
+    "tools/phase15/clean_render_audit.py": "3fb8bd8099911a1eb44f1461e9beb4bba468421cbb652e1e2dc5c7491de5d180",
+    "tests/unit/metrics/test_phase15_gate.py": "ada3cc6758fc3ade9a390c57d90cf8fe4814b619b48473a9541164899ed0da6b",
+    "tools/phase15/p0_freeze.py": "7e618556f47f2e6f5dc4d1486f7e4592d2901f9577645bf3d239f439a2afd6c5",
+    "/mnt/E/pixel2sim/runs_p15/p0/instrument_hash.json": "df8750b917a1f5d784a405f9d08af3a99e814a570c70eddea472e0fb53c6e2f0"
+  },
+  "frozen_categories": {
+    "configs/gate_p15.yaml": "gate",
+    "docs/phase15/protocol.md": "protocol",
+    "tools/phase15/final_gate.py": "final_gate",
+    "tools/phase15/collect_gate_inputs.py": "collect_gate_inputs",
+    "tools/phase15/verify_freeze.py": "verify_freeze",
+    "tools/phase15/clean_render_audit.py": "audit",
+    "tests/unit/metrics/test_phase15_gate.py": "unit_test",
+    "tools/phase15/p0_freeze.py": "plan_snapshot",
+    "/mnt/E/pixel2sim/runs_p15/p0/instrument_hash.json": "instrument_hash"
+  },
+  "amendments": {}
+}
