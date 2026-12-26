@@ -151,6 +151,7 @@ def render_vs_observed(run_dir: str | Path, scene_input: str | Path,
             "valid_both_pixels": int(valid_both.sum()),
         }
     return {"ok": True, "views": list(observed), "cameras": view_by_name,
+            "cameras_doc": cameras,
             "rendered": rendered.get("depth") or {}, "observed": observed,
             "residual_m": residuals, "per_view": per_view}
 
@@ -763,7 +764,9 @@ def camera_check(run_dir: str | Path, scene_input: str | Path, *,
     history = [dict(h) for h in (residual_history or [])] + [residuals]
     camera_issue_views = two_consecutive_rounds_flag(
         history, multiplier=multiplier, consecutive_rounds=consecutive_rounds)
-    fw = floor_wall_residuals(cmp["rendered"], cmp["observed"], cmp["cameras"])
+    cameras_doc = cmp.get("cameras_doc") or {
+        "views": list((cmp.get("cameras") or {}).values())}
+    fw = floor_wall_residuals(cmp["rendered"], cmp["observed"], cameras_doc)
     floor_wall_untrusted = sorted(
         name for name, info in (fw.get("per_view") or {}).items()
         if info.get("residual_m") is not None
