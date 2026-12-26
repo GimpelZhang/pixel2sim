@@ -35,9 +35,9 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
 | 归档清单 `archive_checklist` 逐字段机读 | `runs_p15/p5/closeout_summary.json::archive_checklist_passed`（见 `final_gate.json::F4`） |
 | 最终 D1 双跑 + compare ok | **ok=true**（commit `f9b68a6`；空闲机器；watchdog `p15-d1-final2` rc=0、3239.3 s）：run1/run2 各 **759 passed / 30 skipped / 0 failed**（collected 789；731 + P15 gate 13 + P1/P2/P3/P4 新单测 13 + 聚合修复单测 2），benchmark 30/30、scenes 5/5、objects 20/20（physics 10/20），compare **ok=true**（notes 空；首次尝试 `p15-d1-final` 因 `ind_portable_tire_inflator--00003` fit 漂移 compare 失败，attempt1 留痕见 §6/§7） |
 | 清洁审计五查（交付臂 9/9） | `runs_p15/p4/joint_probe_summary.json`：five_check_passed=true，pass_scenes 9/9（四查+指纹边界全 true） |
-| 9 文件冻结校验 | `tools/phase15/verify_freeze.py` ok（9 文件，0 amended） |
+| 9 文件冻结校验 | `tools/phase15/verify_freeze.py` ok（9 文件；封存时 0 amended，调试修复期 +7 amendments，见 §9） |
 | 一致性清单 | `docs/phase15/plan_conformance_checklist.md` |
-| 用户批准合并 | **已批准（2026-12-26/27 AskUserQuestion 选择「批准合并并推送」）**；merge commit **`c20d8bd`**（`--no-ff`，author `GimpelZhang`）；终评 `runs_p15/final_gate.json`：F1–F3 硬未达如实、**F4 过**（archive_checklist 22/22 全过、user_approval_before_merge=true、merged_to_main=true） |
+| 用户批准合并 | **已批准（2026-12-26/27 AskUserQuestion 选择「批准合并并推送」）**；merge commit **`c20d8bd`**（`--no-ff`，author `GimpelZhang`）；终评 `runs_p15/final_gate.json`：F1–F3 硬未达如实、**F4 过**（archive_checklist 25/25 全过——调试修复后 2026-12-26T18:12:50 复跑、user_approval_before_merge=true、merged_to_main=true、frozen_amendments=7） |
 
 ## 2. 三列终表（Phase 14 → Phase 15 → 论文锚点；同集 + 全量双列）
 
@@ -133,7 +133,12 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
   skipped / 0 failed**（collected 774；731 + P15 P0 gate 13），benchmark 30/30、
   scenes 5/5、objects 20/20（physics 10/20），compare **ok=true**。
 - **最终 D1**（`regression_p15/final`）：**ok=true**（commit `f9b68a6`；空闲机器；watchdog `p15-d1-final2` rc=0、3239.3 s）：run1/run2 各 **759 passed / 30 skipped / 0 failed**（collected 789；731 + P15 gate 13 + P1/P2/P3/P4 新单测 13 + 聚合修复单测 2），benchmark 30/30、scenes 5/5、objects 20/20（physics 10/20），compare **ok=true**（notes 空；首次尝试 `p15-d1-final` 因 `ind_portable_tire_inflator--00003` fit 漂移 compare 失败，attempt1 留痕见 §6/§7）
-- **冻结校验**（`tools/phase15/verify_freeze.py`）：ok=true，9 文件，0 amended。
+- **冻结校验**（`tools/phase15/verify_freeze.py`）：ok=true，9 文件；封存时 0
+  amended，**调试修复期 +7 amendments**（仪器修正/收紧，无阈值放宽；理由与原
+  哈希见 `docs/phase15/p0_freeze.json::amendments`，补记见 §9）。
+- **调试修复后 D1**（`regression_p15/debug`，commit `c8c805e`；watchdog
+  `p15-debug-d1b` rc=0、3399.6 s）：run1/run2 各 **784 passed / 30 skipped / 0
+  failed**，benchmark 30/30、scenes 5/5、objects 20/20，compare **ok=true**。
 
 ## 7. 执行偏差与补正
 
@@ -151,6 +156,7 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
 | 10 | DINOv3 防回退门槛字面 | gate 冻结字面 0.6585 vs P14 原始基线 0.6584620916（差 3.8e-5）；未改门槛，严格字面比较未过并按等值原值披露；F1 未达不依赖该条 | 披露不改判 |
 | 11 | Phase 8–14 封存判定不追溯改判 | P15 不改变 P8–P14 任何判定；求解器缺陷仅记 P15/Phase 16 | 声明入档 |
 | 12 | 最终 D1 双跑 | 首次 `p15-d1-final`：759/30/0 两跑全绿，但 `ind_portable_tire_inflator--00003` fit 漂移致 compare false（留痕 `final_attempt1_timing_drift`）；空闲机器重跑 `p15-d1-final2`：759/30/0，compare ok=true（B8 容差未放宽） | 按 det_guard 已知敏感对象先例判 D1 过；attempt1 记已知限制 |
+| 13 | 调试修复（2026-12-27 代码审查） | debug 分支 `d9d48a2`+`c8c805e`（基于 main@`ae143a5`）：Blocker B1 DSL 沙箱属性链封堵（13 组负例）；H1–H7（护栏实测/8 角点投影/两阶段 refine/陈旧产物失效/门禁从 artifact 派生/collector 不伪造/求解器严格改善+intra-object 豁免+fallback 日志+跨轮 trust anchor）；五条设计裁定落地（P-Pen rest+fraction clamp、coverage max(mesh,parts)、dedup AND、求解器裁定、P4 墙钟口径）；冻结 +7 amendments（`p0_freeze.json`，verify ok，无阈值放宽）；全量 D1 `p15-debug-d1b` 784/30/0×2 compare ok | 补正入档 §9；不改 F1–F3 未达判定与 P8–P14 封存；待用户批准合并 debug→main |
 
 ## 8. 合并与推送
 
@@ -159,8 +165,9 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
 - 终评 `runs_p15/final_gate.json`（`collect_gate_inputs.py` + `final_gate.py`，
   closeout 记录 user_approval_before_merge=true、merged_to_main=true、merge_commit=
   `c20d8bd7f205aecb365f1664dbe148e3020181d3`）：**F1 未达、F2 未达、F3 未达
-  （硬，如实）、F4 过**（archive_checklist 22/22 全过、frozen_files_checked=9、
-  closeout_paper_tier=not_achieved、fifth_ceiling_entry_consistent=true）。
+  （硬，如实）、F4 过**（archive_checklist 25/25 全过、frozen_files_checked=9、
+  frozen_amendments=7、closeout_paper_tier=not_achieved、
+  fifth_ceiling_entry_consistent=true）。
 - 收官评估 v5：**未达论文基线档——DINOv3 已过（0.6587≥0.65），档线只差全量 Obj
   （0.3444<0.42，差 0.0756）；结构性不可达证明成立，五天花板谱系完备，建议
   封存**（详见 `docs/phase15/closeout_assessment.md`）。
@@ -172,5 +179,42 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
 - 封存：Phase 15 终态 = F1/F2/F3 硬未达（如实）、F4 过、未达论文基线档；P1 实例
   指纹（+1 Obj、OCD −0.65cm、覆盖 +0.09pp、五查 9/9）+ P2/P3 护栏回退 + P4
   ΔE 地板 23.9–24.3 固化 + P5 v11 C5 4/5（聚合缺陷修复重解，000057 恢复、000051
-  残留）/ΔE 37.63 未达；冻结校验 ok（9 文件，0 amended）；D1 最终 759 passed/
-  30 skipped/0 failed compare ok（首次尝试 tire_inflator 漂移留痕）。
+  残留）/ΔE 37.63 未达；冻结校验 ok（9 文件；封存 0 amended → 调试修复期
+  +7 amendments，见 §9）；封存时 D1 759 passed/30 skipped/0 failed compare ok
+  （首次尝试 tire_inflator 漂移留痕），调试修复后 D1 784/30/0×2 compare ok
+  （`p15-debug-d1b`）。
+
+## 9. 调试修复补记（post-closeout，2026-12-27 代码审查）
+
+Phase 15 合并（`c20d8bd`）后代码审查发现 1 Blocker + 多项 High/Medium 问题，在
+debug 分支修复（`d9d48a2` 主修复、`c8c805e` blender client 辅助函数回归修复；基于
+main@`ae143a5`）。**不改 F1–F3 未达判定，不追溯 P8–P14 封存**。
+
+- **Blocker B1**：DSL 沙箱属性链绕过（如 `torch.os.system`）封堵——SAFE_MATH/
+  TORCH/DSL 属性白名单 + 私属性/危险属性禁入 + import-from 校验；13 组负例+正例
+  单测。
+- **High**：五项护栏 DINOv3 改候选臂实测（缺失 fail-closed）；anti-regression
+  hard_min 改精确基线 0.6584620916108925（原 0.6585 为取整字面，反超基线 3.8e-5
+  致持平永不可达——取整奇偶修正，F1 判定不依赖该条）；support_gap_m 8 角点投影；
+  refine_scene 两阶段拓扑序；write_program 陈旧产物失效 + physics 报告分离；
+  门禁 `*_recorded` 从实际 artifact 派生；collect_gate_inputs 不伪造缺失字段；
+  solve_scene_distance 严格改善才接受（拒中性位移）+ 同对象 body 对豁免 +
+  不可动 pair fallback 日志 + 跨轮固定 trust anchor。
+- **设计裁定落地**：P-Pen 关节态 rest+fraction×excursion 并 clamp 到声明范围
+  （E.6）；coverage 去重 max(mesh,parts)、需求按交付占比分摊（demand 总量冻结）；
+  规划去重 OR→AND（same_region AND prompt_similarity）；P4 计时口径单点墙钟
+  ≤10 min。
+- **冻结 amendments（7 项，`docs/phase15/p0_freeze.json::amendments`，
+  `freeze_verify.json` ok、n_amended=7）**：gate_p15.yaml（DINO 奇偶修正 + P4
+  墙钟口径）、protocol.md（同步）、final_gate.py（json_has_key + F4 独立证据）、
+  collect_gate_inputs.py（不伪造）、clean_render_audit.py（缺参 fail-closed）、
+  test_phase15_gate.py（断言对齐 + 回归）、p0_freeze.py（禁无 --force 覆写）。
+  全部为仪器修正/收紧，**无阈值放宽**。
+- **验证**：容器单测 784 passed/30 skipped；integration 9、watchdog 14；全量 D1
+  `p15-debug-d1b`（run1/run2 各 784/30/0，benchmark 30/30、scenes 5/5、objects
+  20/20，compare ok=true，3399.6 s）。B8 compare 容差对齐文档冻结 1e-3（未放宽）。
+- **未改低危/信息项**（接受）：final_gate main 仍返回 0（报告型脚本）、obb_gate
+  log_coverage 构造恒 1.0、p0_freeze 清单自引用未外锚、host 绝对路径绑定 /mnt/E
+  （项目约定）。
+- **合并**：debug → main 待用户批准（`--no-ff`）；合并提交见 `git log --merges
+  main`。
