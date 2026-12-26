@@ -134,8 +134,10 @@ F1 终值、F2 判定树、F3 v11 终值。偏差补正链：
 - `runs_p15/final_gate.json`：**F1 未达、F2 未达、F3 未达（硬，如实）、F4 待
   用户批准合并 / 见 §7**。
 - 冻结校验 `docs/phase15/freeze_verify.json`：ok（9 文件，0 amended）。
-- D1：基线 744 passed/30 skipped/0 failed（compare ok）；**最终 D1 见
-  `docs/phase15/acceptance_report.md §6`**。
+- D1：基线 744 passed/30 skipped/0 failed（compare ok）；最终 D1 **759 passed /
+  30 skipped / 0 failed，compare ok=true**（commit `f9b68a6`；空闲机器重跑
+  `p15-d1-final2`；首次尝试 tire_inflator fit 漂移 attempt1 留痕，详见
+  `docs/phase15/acceptance_report.md §6`）。
 - Phase 8–14 封存判定不追溯改判声明：本阶段不改变 P8–P14 任何既有判定与终值；
   P15 发现的求解器聚合缺陷与 P1/P2/P3/P4/P5 回退/未达均仅入 P15 记录与 Phase 16
   建议。

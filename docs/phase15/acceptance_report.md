@@ -33,7 +33,7 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
 | 收官评估 v5（档线=F1①≥0.42 且交付臂 DINOv3≥0.65；含结构性不可达证明） | `docs/phase15/closeout_assessment.md`：**未达论文基线档——DINOv3 已过（0.6587≥0.65），档线只差全量 Obj（0.3444<0.42，差 0.0756）；现范式结构性不可达，建议封存** |
 | 验收报告 / Phase 16 交接 | 本文件 / `docs/phase15/phase16_handoff.md` |
 | 归档清单 `archive_checklist` 逐字段机读 | `runs_p15/p5/closeout_summary.json::archive_checklist_passed`（见 `final_gate.json::F4`） |
-| 最终 D1 双跑 + compare ok | {{FINAL_D1}} |
+| 最终 D1 双跑 + compare ok | **ok=true**（commit `f9b68a6`；空闲机器；watchdog `p15-d1-final2` rc=0、3239.3 s）：run1/run2 各 **759 passed / 30 skipped / 0 failed**（collected 789；731 + P15 gate 13 + P1/P2/P3/P4 新单测 13 + 聚合修复单测 2），benchmark 30/30、scenes 5/5、objects 20/20（physics 10/20），compare **ok=true**（notes 空；首次尝试 `p15-d1-final` 因 `ind_portable_tire_inflator--00003` fit 漂移 compare 失败，attempt1 留痕见 §6/§7） |
 | 清洁审计五查（交付臂 9/9） | `runs_p15/p4/joint_probe_summary.json`：five_check_passed=true，pass_scenes 9/9（四查+指纹边界全 true） |
 | 9 文件冻结校验 | `tools/phase15/verify_freeze.py` ok（9 文件，0 amended） |
 | 一致性清单 | `docs/phase15/plan_conformance_checklist.md` |
@@ -59,7 +59,7 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
 | 真实域材质 ΔE | 34.8504 | **37.6273** | — | ≤28 |
 | 规划三列（管线/冷启动/裸） | 1.0 / 0.4833 / 0.352 | **1.0 / 0.5417 / 0.352 披露** | — | 管线 ≥0.9；裸披露 |
 | wrong_assignment（主桶） | 56/90（30+26） | **55/90（29+26）** | — | ≤20 |
-| D1 回归 | 731 passed | **见 §6** | — | compare ok |
+| D1 回归 | 731 passed | **759 passed / 30 skipped / 0 failed**（compare ok；final2） | — | compare ok |
 
 ## 3. 四大发现（收官核心结论）
 
@@ -132,7 +132,7 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
   `p15-d1-baseline` rc=0、3439.7 s）：run1/run2 ok=true，unit **744 passed / 30
   skipped / 0 failed**（collected 774；731 + P15 P0 gate 13），benchmark 30/30、
   scenes 5/5、objects 20/20（physics 10/20），compare **ok=true**。
-- **最终 D1**（`regression_p15/final`）：{{FINAL_D1}}
+- **最终 D1**（`regression_p15/final`）：**ok=true**（commit `f9b68a6`；空闲机器；watchdog `p15-d1-final2` rc=0、3239.3 s）：run1/run2 各 **759 passed / 30 skipped / 0 failed**（collected 789；731 + P15 gate 13 + P1/P2/P3/P4 新单测 13 + 聚合修复单测 2），benchmark 30/30、scenes 5/5、objects 20/20（physics 10/20），compare **ok=true**（notes 空；首次尝试 `p15-d1-final` 因 `ind_portable_tire_inflator--00003` fit 漂移 compare 失败，attempt1 留痕见 §6/§7）
 - **冻结校验**（`tools/phase15/verify_freeze.py`）：ok=true，9 文件，0 amended。
 
 ## 7. 执行偏差与补正
@@ -150,6 +150,7 @@ Umeyama 零切换（**semantic_v2 评测器冻结**，改进只作用于运行�
 | 9 | CP1/CP2 复核 | CP1 `p2s_design` 确认（2026-12-26/27）：P1 采纳、2 视图拒、P2/P3 回退合规、结构性不可达固化；CP2 参数确认（送审时序因 fresh 排程在 P5 执行后补送，参数完整披露）：P4 分支 floor_established、v11 参数、F3 两态（当时 C5 3/5）；CP2 并发裁定修复求解器聚合缺陷并重解（已执行→C5 4/5） | 判读/参数/裁定执行入档 |
 | 10 | DINOv3 防回退门槛字面 | gate 冻结字面 0.6585 vs P14 原始基线 0.6584620916（差 3.8e-5）；未改门槛，严格字面比较未过并按等值原值披露；F1 未达不依赖该条 | 披露不改判 |
 | 11 | Phase 8–14 封存判定不追溯改判 | P15 不改变 P8–P14 任何判定；求解器缺陷仅记 P15/Phase 16 | 声明入档 |
+| 12 | 最终 D1 双跑 | 首次 `p15-d1-final`：759/30/0 两跑全绿，但 `ind_portable_tire_inflator--00003` fit 漂移致 compare false（留痕 `final_attempt1_timing_drift`）；空闲机器重跑 `p15-d1-final2`：759/30/0，compare ok=true（B8 容差未放宽） | 按 det_guard 已知敏感对象先例判 D1 过；attempt1 记已知限制 |
 
 ## 8. 合并与推送
 
