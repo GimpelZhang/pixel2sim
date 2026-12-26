@@ -411,7 +411,8 @@ def disambiguate_scene(run_dir: Path, p2_dir: Path, *, apply: bool = True,
     Returns a machine-readable per-object log (written to
     ``scene/instance_fingerprint_report.json`` when ``apply`` is true).
     """
-    run_dir, p2_dir = Path(run_dir), Path(p2_dir)
+    run_dir = Path(run_dir)
+    p2_dir = Path(p2_dir) if p2_dir is not None else None
     plan_path = run_dir / "scene" / "plan.json"
     plan = _read(plan_path)
     plan_objects = list(plan.get("objects") or [])
@@ -419,7 +420,7 @@ def disambiguate_scene(run_dir: Path, p2_dir: Path, *, apply: bool = True,
     report: dict[str, Any] = {
         "stage": "phase15_p1_instance_fingerprint",
         "run_dir": str(run_dir),
-        "p2_dir": str(p2_dir),
+        "p2_dir": str(p2_dir) if p2_dir is not None else None,
         "boundary": ("observation statistics only for assignment decision / "
                      "instance disambiguation scoring; forbidden in render/"
                      "texture/material pipeline"),
