@@ -57,7 +57,9 @@ def collect(runs_root: Path = DEFAULT_RUNS) -> dict[str, Any]:
             mechanisms.update(f3_p4["mechanisms"])
         if mechanisms:
             f3["mechanisms"] = mechanisms
-        if f3_p4.get("two_state_arms"):
+        if f3_p3.get("mechanisms") and f3_p3.get("two_state_arms"):
+            f3["two_state_arms"] = f3_p3["two_state_arms"]
+        elif f3_p4.get("two_state_arms"):
             f3["two_state_arms"] = f3_p4["two_state_arms"]
         elif f3_p3.get("two_state_arms"):
             f3["two_state_arms"] = f3_p3["two_state_arms"]

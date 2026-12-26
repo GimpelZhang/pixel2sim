@@ -402,7 +402,8 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
          cameras, targets, resolution, config, base_scene, rng, deadline, device,
          *, base_T: torch.Tensor | None = None,
          camera_active: list[int] | None = None,
-         hinge_ctx: dict[str, Any] | None = None):
+         hinge_ctx: dict[str, Any] | None = None,
+         camera_start: torch.Tensor | None = None):
     cfg = config["initial_search"]
     population = int(cfg["population"])
     keep = int(cfg["keep"])
@@ -438,13 +439,25 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
                     cam_vec[6 * j:6 * j + 6], dtype=torch.float32, device=device)
         return cam
 
+    _init_cam = None
+    if use_camera:
+        _init_cam = full_cam(None)
+        if camera_start is not None:
+            _s = camera_start.detach().to(device=device, dtype=torch.float32)
+            if _s.shape == _init_cam.shape:
+                _init_cam = _s.clone()
+            else:
+                for view_index in camera_active:
+                    _init_cam[view_index] = _s[view_index]
     loss0, iou0 = _evaluate_batch(
         program, bounds, [initial_unit], pose_unit[None], cameras, targets,
-        resolution, config, base_scene, device, hinge_ctx=hinge_ctx)
+        resolution, config, base_scene, device, hinge_ctx=hinge_ctx,
+        cam_units=(_init_cam[None] if _init_cam is not None else None),
+        base_T=base_T)
     # p2s_design (CP2): rank by total loss once the loss-minimum test passes.
     # The total loss carries depth and part information that mean IoU lacks.
     best = (float(loss0[0]), initial_unit.clone(), pose_unit.clone(),
-            float(iou0[0]), full_cam(None) if use_camera else None)
+            float(iou0[0]), _init_cam.clone() if use_camera else None)
 
     def note_best(losses, ious, units, poses, cams=None):
         nonlocal best
@@ -483,10 +496,15 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
         samples[0] = pose_unit.detach().cpu().numpy()
         pose_t = torch.tensor(samples, dtype=torch.float32, device=device)
         units = [initial_unit.clone() for _ in range(population)]
+        cam_stage1 = (_init_cam.unsqueeze(0).expand(population, -1, -1)
+                      if use_camera else None)
         losses, ious = _evaluate_batch(program, bounds, units, pose_t, cameras,
                                        targets, resolution, config, base_scene,
-                                       device, hinge_ctx=hinge_ctx)
-        note_best(losses, ious, units, pose_t)
+                                       device, hinge_ctx=hinge_ctx,
+                                       cam_units=cam_stage1, base_T=base_T)
+        note_best(losses, ious, units, pose_t,
+                  ([_init_cam.clone() for _ in range(population)]
+                   if use_camera else None))
         order = torch.argsort(losses)
         elites = samples[order[:keep].cpu().numpy()]
         mean = elites.mean(axis=0)
@@ -497,9 +515,12 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
     n_cam_dims = 6 * len(camera_active) if use_camera else 0
     if search_names or n_cam_dims:
         dim = 5 + len(search_names) + n_cam_dims
+        cam_init_vec = (np.asarray(
+            [_init_cam[vi].detach().cpu().numpy().tolist()
+             for vi in camera_active], dtype=np.float64).reshape(-1)
+            if use_camera else np.zeros(0))
         mean_full = np.concatenate([
-            best[2].cpu().numpy(), np.asarray(init_units),
-            np.full(n_cam_dims, CAMERA_UNIT_IDENTITY)])
+            best[2].cpu().numpy(), np.asarray(init_units), cam_init_vec])
         std_full = np.concatenate([
             np.full(5, 0.1), np.full(len(search_names), 0.25),
             np.full(n_cam_dims, 0.1)])
@@ -511,7 +532,7 @@ def _cem(program, bounds, search_names, search_ranges, pose_unit, initial_unit,
                               rng.standard_normal((population, dim)), 0, 1)
             samples[0] = np.concatenate([
                 pose_unit.detach().cpu().numpy(), np.asarray(init_units),
-                np.full(n_cam_dims, CAMERA_UNIT_IDENTITY)])
+                cam_init_vec])
             pose_t = torch.tensor(samples[:, :5], dtype=torch.float32, device=device)
             const_cols = 5 + len(search_names)
             units = [full_unit(samples[i, :5],
@@ -1171,12 +1192,14 @@ def _fit_program_impl(program_path: str | Path, evidence_dir: str | Path,
     }
 
     def _run_search_round(bounds_cur, ranges_cur, init_unit_cur, pose_start,
-                          cam_start):
+                          cam_start, unit_start=None):
         res = _cem(
             program, bounds_cur, search_names, ranges_cur, pose_start,
-            init_unit_cur, camera_views, targets, search_res, config,
+            unit_start if unit_start is not None else init_unit_cur,
+            camera_views, targets, search_res, config,
             base_scene, rng, deadline, device, base_T=base_T,
-            camera_active=camera_active, hinge_ctx=hinge_ctx)
+            camera_active=camera_active, hinge_ctx=hinge_ctx,
+            camera_start=cam_start)
         c_loss, c_unit, c_pose, c_iou = res[:4]
         c_cam = res[4] if len(res) > 4 else None
         g_loss, g_state, g_iou = _adam(
@@ -1258,7 +1281,8 @@ def _fit_program_impl(program_path: str | Path, evidence_dir: str | Path,
             (grad_loss, best_unit, best_pose, best_cam, cem_loss,
              adam_iou) = _run_search_round(
                 bounds_eff, ranges_cur, init_unit_eff,
-                best_pose.detach().clone(), cam_start)
+                best_pose.detach().clone(), cam_start,
+                unit_start=start_unit)
             widening_record["applied"] = True
             widening_record["rounds"] += 1
             widened_done += 1
@@ -1316,7 +1340,8 @@ def _fit_program_impl(program_path: str | Path, evidence_dir: str | Path,
                 (grad_loss, best_unit, best_pose, best_cam, cem_loss,
                  adam_iou) = _run_search_round(
                     bounds_eff, ranges_cur, init_unit_eff,
-                    best_pose.detach().clone(), cam_start)
+                    best_pose.detach().clone(), cam_start,
+                    unit_start=start_unit)
                 widening_record["applied"] = True
                 widening_record["rounds"] += 1
                 widening_record["recentered_round"] = True
