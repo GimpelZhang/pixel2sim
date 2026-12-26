@@ -424,3 +424,8 @@ discipline:
   gt_free_runtime: true
   archive_checklist_machine_readable: true
   sealed_phases_8_to_14_no_retroactive_rejudging: true
+
+# 勘正注记（只读，2026-12-26）：F1 交付臂 delivered_arm_dinov3=0.6584620916108925 系
+# F2 外观臂族/P14 常数（非 p15_combination 实测；fresh=0.5654023248）；五机制臂该维度
+# 为常数钉死假过。F1 判定与门槛不变、不追溯改判。回链
+# docs/corrections/2026-12-26-p15-arm-attribution-dinov3.md

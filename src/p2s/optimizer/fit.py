@@ -42,7 +42,6 @@ from p2s.optimizer.params import (
     pose_in_bounds,
 )
 from p2s.optimizer.score import framed_iou
-from p2s.optimizer.widening import bound_hit, recenter_interval, widen_interval
 from p2s.optimizer.targets import load_targets, resize_targets
 from p2s.optimizer.widening import bound_hit, recenter_interval, widen_interval
 

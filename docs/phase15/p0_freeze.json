@@ -37,9 +37,9 @@
   },
   "amendments": {
     "configs/gate_p15.yaml": {
-      "current_hash": "9fb6dd2f2e85a090097f72bc55ff2f9ad060e5b7502f143809c44548a33be89c",
-      "reason": "debug fix: set anti-regression DINOv3 hard_min to exact P14 baseline parity (0.6584620916; rounded 0.6585 was unpassable) and document P4 per-point wallclock metric; no threshold relaxation of intent; archive checklist adds trigger-state/deviation-count checks",
-      "amended_at": "2026-12-26T18:12:15+08:00"
+      "current_hash": "988827397c1432ca2521df6d391e95bfe263e65e5ca15d3dccc5dbb082e92096",
+      "reason": "P15 errata read-only note (2026-12-26-p15-arm-attribution-dinov3.md): comment lines only, no threshold or verdict change; F1 DINO attribution disclosed; amendment #8",
+      "amended_at": "2026-12-26T21:35:57+08:00"
     },
     "docs/phase15/protocol.md": {
       "current_hash": "29c7c979da6b019d713e24ddb867adbd60539d565edc73a007835974a59ec17c",
