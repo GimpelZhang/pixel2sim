@@ -32,7 +32,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | F1① 全量 Obj@25% ≥0.42（软 0.50） | 硬/软 | `F1.gates.obj_at_25` | P1/P2/P3 | `tools/phase15/assignment_eval.py` |
 | F1② wrong_assignment ≤20（交换≤10、中心≤10）+细分表+迁移矩阵 | 硬 | `F1.gates.wrong_assignment` | P0/P1/P2 | `tools/phase15/assignment_bucket_audit.py` |
-| F1③ 固定分母覆盖 ≥60% | 硬 | `F1.gates.closed_coverage_fixed_denominator_percent` | P3 | `tools/phase15/coverage_adjacency_eval.py` |
+| F1③ 固定分母覆盖 ≥60% | 硬 | `F1.gates.closed_coverage_fixed_denominator_percent` | P3 | `tools/phase15/assignment_eval.py` + `src/p2s/scene/coverage_adjacency_v2.py` |
 | F1④ Pair ≥0.12 且邻接 ≤8cm（降≥50%） | 硬 | `F1.gates.pair_and_adjacency` | P1/P2/P3 | `tools/phase15/assignment_eval.py` |
 | F1⑤ 防回退 OCD ≤79.95、DINOv3 ≥0.6585（全量口径） | 硬 | `F1.gates.anti_regression` | P1/P2/P3 | 同上 |
 | F1 交付臂组合与护栏（五项不劣） | 硬 | `F1.gates.delivery_arm_guardrail` | P1/P2/P3 | 同上 |
@@ -60,13 +60,14 @@
 | `src/p2s/appearance/joint_semantic_photo.py` | P4 | 已完成（12 点有界探针；floor_established；交付臂 DINO 0.6587/ΔE 24.30/lighting 9/9；F2 未达如实） |
 | `tools/phase15/real_v11_run.py`、`real_v11_eval.py`、`resolve_v11_after_solver_fix.py` | P5 | 已完成（fresh 全管线 340+10 receipts；P2 迁入 13 对象；OBB 门控 12/13；聚合缺陷修复+重解：C5 4/5、ΔE 37.63 未达、lighting 5/5） |
 | `src/p2s/scene/collision_solve.py`（P15 聚合修复） | P5 | 已完成（`_merge_object_pair_distance` 取同对象对全部 body 对最小；单测 2 passed 复现 000057 −0.0362） |
-| `configs/gate_p15.yaml`、`docs/phase15/protocol.md`、`docs/phase15/p0_freeze.json` 等 9 文件冻结 | P0 | 冻结（verify ok，9 文件 0 amended） |
+| `configs/gate_p15.yaml`、`docs/phase15/protocol.md`、`docs/phase15/p0_freeze.json` 等 9 文件冻结 | P0 | 冻结（verify ok；封存时 0 amended，调试修复期 +7 amendments 全为仪器修正/收紧，见 acceptance §9） |
 
 ## 4. 交付前（P6）
 
-- [x] `tools/phase15/verify_freeze.py` ok（9 文件，0 amended）
+- [x] `tools/phase15/verify_freeze.py` ok（9 文件；封存 0 amended → 调试修复期
+  +7 amendments，verify ok、n_amended=7）
 - [x] 重跑 `collect_gate_inputs.py` + `final_gate.py`（F1/F2/F3 硬未达如实、**F4 过**；
-  archive_checklist 22/22 全过）
+  archive_checklist 25/25 全过——调试修复后 2026-12-26T18:12:50 复跑）
 - [x] archive_checklist 全过（含最终 D1 compare ok、用户批准与合并 `c20d8bd`）
 - [x] 偏差审计附录（验收报告 §7：CP1/CP2 判读、桥表预警、护栏回退披露、P4 探针、
       P5 全管线重跑/标定采纳/聚合修复重解、P6 合并）
@@ -83,8 +84,9 @@
 - F3 硬未达（v11 fresh 全管线 C5 修复前 3/5→聚合缺陷修复重解后 4/5 回退 −1；
   lighting 5/5（0.0760）过、材质 ΔE 37.63>28 未达；规划三列/OBB 门控/全管线口径过；
   receipts 350≤1000）；
-- F4 过（归档级收官：archive_checklist 22/22、9 文件冻结 ok、最终 D1 759 passed/
-  30 skipped/0 failed compare ok、用户批准、merge `c20d8bd`、推送成功）；台账封存，
-  watchdog `state=done`。
+- F4 过（归档级收官：archive_checklist 25/25、9 文件冻结 ok（+7 amendments 调试
+  修正）、封存时 D1 759 passed/30 skipped/0 failed compare ok、用户批准、merge
+  `c20d8bd`、推送成功）；调试修复（代码审查）后 D1 `p15-debug-d1b` 784/30/0×2
+  compare ok，debug→main 合并待用户批准；台账封存，watchdog `state=done`。
 - 头条结论：档线缺口 0.0756 现范式结构性不可达（可达上界 0.3444–0.378<0.42）；
   五天花板谱系完备；Phase 16 建议封存（继续分支触发条件未触发）。

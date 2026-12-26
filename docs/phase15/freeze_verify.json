@@ -3,23 +3,27 @@
   "files": {
     "configs/gate_p15.yaml": {
       "ok": true,
-      "hash": "2f4eddd483be38e759355c80f7b7f4e6b5cfef37e3e4bcb2ee940417d5f43b47",
-      "status": "unchanged"
+      "hash": "9fb6dd2f2e85a090097f72bc55ff2f9ad060e5b7502f143809c44548a33be89c",
+      "status": "amended",
+      "reason": "debug fix: set anti-regression DINOv3 hard_min to exact P14 baseline parity (0.6584620916; rounded 0.6585 was unpassable) and document P4 per-point wallclock metric; no threshold relaxation of intent; archive checklist adds trigger-state/deviation-count checks"
     },
     "docs/phase15/protocol.md": {
       "ok": true,
-      "hash": "b25edfe03bf00968d3018b2791132735a636d471bb77cc68a3b0dee01f17c4e6",
-      "status": "unchanged"
+      "hash": "29c7c979da6b019d713e24ddb867adbd60539d565edc73a007835974a59ec17c",
+      "status": "amended",
+      "reason": "debug fix: protocol wording synchronized with exact DINOv3 baseline parity, measured five-metric guardrail, and per-point wallclock semantics"
     },
     "tools/phase15/final_gate.py": {
       "ok": true,
-      "hash": "b456bd7b74a0a0e8d50563c996b3d0e3ec56c2053a58acb49be1ddb47468babe",
-      "status": "unchanged"
+      "hash": "153d03e820f7f313fb2a89d076b5fbe89b6afa6e9ee3c4021df5e40ff3e86a44",
+      "status": "amended",
+      "reason": "debug fix: json_has_key assertion support + independent F4 evidence checks (docs/D1/manifest/completion)"
     },
     "tools/phase15/collect_gate_inputs.py": {
       "ok": true,
-      "hash": "783dbf445def467e7b2d4598c1d2fb501a7b90db1e766dcc7dc3bc4188f0f2e3",
-      "status": "unchanged"
+      "hash": "4eb2ad190f7044c31003b18671a3f83facf4888bf56ae922d892a584c61367fb",
+      "status": "amended",
+      "reason": "debug fix: stop fabricating missing F1 decomposition/bucket fields; derive phase16 recommendation flag from archive file"
     },
     "tools/phase15/verify_freeze.py": {
       "ok": true,
@@ -28,18 +32,21 @@
     },
     "tools/phase15/clean_render_audit.py": {
       "ok": true,
-      "hash": "3fb8bd8099911a1eb44f1461e9beb4bba468421cbb652e1e2dc5c7491de5d180",
-      "status": "unchanged"
+      "hash": "8ba81d83ebb99a71d5b48ee65101c70101cfef2395998408d6ba362c29f34209",
+      "status": "amended",
+      "reason": "debug fix: fifth check fails closed when appearance_params.json is missing/unparseable"
     },
     "tests/unit/metrics/test_phase15_gate.py": {
       "ok": true,
-      "hash": "ada3cc6758fc3ade9a390c57d90cf8fe4814b619b48473a9541164899ed0da6b",
-      "status": "unchanged"
+      "hash": "f9dc787ddad7a553bdf3ae8479c1fc9ea703334ae042cb3e38d5edbb2602ff22",
+      "status": "amended",
+      "reason": "debug fix: update frozen threshold assertion to exact baseline parity and add regression tests for guardrail/collector/checklist"
     },
     "tools/phase15/p0_freeze.py": {
       "ok": true,
-      "hash": "7e618556f47f2e6f5dc4d1486f7e4592d2901f9577645bf3d239f439a2afd6c5",
-      "status": "unchanged"
+      "hash": "17b6ea0a3ffb8aef0b61bc75a7a9f57ceb2880e650122ef42e23d32cda4a3985",
+      "status": "amended",
+      "reason": "debug fix: refuse to overwrite existing frozen manifest without --force"
     },
     "/mnt/E/pixel2sim/runs_p15/p0/instrument_hash.json": {
       "ok": true,
@@ -48,5 +55,5 @@
     }
   },
   "n_files": 9,
-  "n_amended": 0
+  "n_amended": 7
 }

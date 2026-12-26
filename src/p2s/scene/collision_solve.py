@@ -296,17 +296,16 @@ def solve_scene(run_dir: str | Path, *, apply: bool = True,
                     "xyz_delta": report["translations_m"].get(oid, [0.0, 0.0, 0.0]),
                     "yaw_delta_deg": report["yaw_changes_deg"].get(oid, 0.0)}
                 _write(fit_path, fit)
-            delta = np.asarray(report["translations_m"].get(oid, [0.0, 0.0, 0.0]))
-            if float(np.linalg.norm(delta)) > 1e-9:
+            pose_changed = (
+                oid in report["translations_m"] or
+                oid in report["yaw_changes_deg"])
+            if pose_changed:
                 facts_path = obj_dir / "facts.json"
                 facts = _read(facts_path)
-                bbox = facts.get("bbox") or {}
-                if bbox.get("min") is not None:
-                    lo = np.asarray(bbox["min"], dtype=float) + delta
-                    hi = np.asarray(bbox["max"], dtype=float) + delta
-                    facts["bbox"] = {"min": lo.tolist(), "max": hi.tolist(),
-                                     "center": ((lo + hi) / 2.0).tolist(),
-                                     "size": (hi - lo).tolist()}
+                new_box = world_box(o["local_lo"], o["local_hi"],
+                                    o["pose"])
+                if facts.get("bbox") is not None:
+                    facts["bbox"] = new_box
                     _write(facts_path, facts)
         integrate(run_dir)
     report_path = run_dir / "scene" / "collision_solve_report.json"
@@ -372,26 +371,14 @@ def solve_translations_lp(run_dir: str | Path, *, margin_m: float = MARGIN_M
     params = load_config()
     trust = params["trust_interval"]
     ids = sorted(objects)
-    allow = {}
-    for oid in ids:
-        obj = objects[oid]
-        allow[oid] = []
-        for axis in range(3):
-            half = float(boxes[oid]["size"][axis]) / 2.0
-            coord = float(obj["pose"]["xyz"][axis])
-            allowance = float(trust_allowance(
-                float(obj["pose0"]["xyz"][axis]) if not False else coord,
-                half, trust))
-            # allowance is relative to the current-call starting pose0
-            allow[oid].append(allowance)
     # The LP solves translations from the CURRENT pose; the trust allowance is
     # computed relative to the starting pose0 of the call.
-    for oid in ids:
-        obj = objects[oid]
-        allow[oid] = [
-            float(trust_allowance(float(obj["pose0"]["xyz"][ax]),
+    allow = {
+        oid: [
+            float(trust_allowance(float(objects[oid]["pose0"]["xyz"][ax]),
                                   float(boxes[oid]["size"][ax]) / 2.0, trust))
             for ax in range(3)]
+        for oid in ids}
     option_lists = []
     detail = []
     for pair in pairs:
@@ -581,7 +568,9 @@ def _merge_object_pair_distance(out: dict[tuple[str, str], float | None],
 
 def solve_scene_distance(run_dir: str | Path, *, apply: bool = True,
                          max_iters: int = 40,
-                         tol_m: float = 0.002) -> dict[str, Any]:
+                         tol_m: float = 0.002,
+                         trust_anchor: Mapping[str, Sequence[float]] | None = None
+                         ) -> dict[str, Any]:
     """Exact-geometry repair: separate penetrating pairs with ``mj_geomDistance``.
 
     Phase 14 P3 collision-solver parameter upgrade.  Instead of the conservative
@@ -606,11 +595,18 @@ def solve_scene_distance(run_dir: str | Path, *, apply: bool = True,
     params = load_config()
     trust = params["trust_interval"]
     allow: dict[str, list[float]] = {}
+    anchor_offset: dict[str, list[float]] = {}
     for oid, obj in objects.items():
         allow[oid] = []
+        anchor_offset[oid] = [0.0, 0.0, 0.0]
         for axis in range(3):
             half = float(start_boxes[oid]["size"][axis]) / 2.0
             coord = float(obj["pose0"]["xyz"][axis])
+            if trust_anchor is not None and oid in trust_anchor:
+                anchor = np.asarray(trust_anchor[oid], dtype=float)
+                coord = float(anchor[axis])
+                anchor_offset[oid][axis] = float(
+                    obj["pose0"]["xyz"][axis] - anchor[axis])
             allow[oid].append(float(trust_allowance(coord, half, trust)))
 
     model = mujoco.MjModel.from_xml_path(str(xml))
@@ -644,6 +640,10 @@ def solve_scene_distance(run_dir: str | Path, *, apply: bool = True,
         out: dict[tuple[str, str], float | None] = {}
         for i, na in enumerate(names):
             for nb in names[i + 1:]:
+                if na.split("__", 1)[0] == nb.split("__", 1)[0]:
+                    # intra-object designed fits are exempt (same rule as
+                    # p2s.scene.scan); the solver must not separate them.
+                    continue
                 best = None
                 for ga in groups[na]:
                     for gb in groups[nb]:
@@ -676,6 +676,8 @@ def solve_scene_distance(run_dir: str | Path, *, apply: bool = True,
     distances = evaluate(deltas)
     initial_viol = violation(distances)
     steps: list[dict[str, Any]] = []
+    fallback_events: list[dict[str, Any]] = []
+    unfixable_seen: set[tuple[str, str]] = set()
     for it in range(int(max_iters)):
         n_viol, deficit, min_d = violation(distances)
         if n_viol == 0:
@@ -686,26 +688,49 @@ def solve_scene_distance(run_dir: str | Path, *, apply: bool = True,
             key=lambda item: (item[1], item[0]))
         worst_pair = violating[0][0]
         best = None
-        for oid in worst_pair:
-            if oid not in qadr:
-                continue
-            for axis in range(3):
-                for sign in (1.0, -1.0):
-                    room = float(allow[oid][axis]) - deltas[oid][axis] * sign
-                    if room <= 1e-6:
-                        continue
-                    for frac in (1.0, 0.75, 0.5, 0.25):
-                        step = sign * room * frac
-                        trial = {k: list(v) for k, v in deltas.items()}
-                        trial[oid][axis] += step
-                        dist_t = evaluate(trial)
-                        nv, df, md = violation(dist_t)
-                        disp = abs(step)
-                        key = (nv, df, disp)
-                        if key < (n_viol, deficit, float("inf")):
-                            if best is None or key < best[0]:
-                                best = (key, oid, axis, step, trial)
-        if best is None:
+        chosen_pair = None
+        for pair_index, (pair, _depth) in enumerate(violating):
+            pair_best = None
+            for oid in pair:
+                if oid not in qadr:
+                    continue
+                for axis in range(3):
+                    for sign in (1.0, -1.0):
+                        # remaining room relative to the trust anchor (the
+                        # anchor is the pre-repair pose across re-solve rounds)
+                        current_total = (anchor_offset[oid][axis]
+                                         + deltas[oid][axis])
+                        room = float(allow[oid][axis]) - current_total * sign
+                        if room <= 1e-6:
+                            continue
+                        for frac in (1.0, 0.75, 0.5, 0.25):
+                            step = sign * room * frac
+                            trial = {k: list(v) for k, v in deltas.items()}
+                            trial[oid][axis] += step
+                            dist_t = evaluate(trial)
+                            nv, df, md = violation(dist_t)
+                            disp = abs(step)
+                            key = (nv, df, disp)
+                            # strictly reduce violations/deficit; equal
+                            # (nv, deficit) neutral moves are NOT accepted.
+                            if (nv, df) < (n_viol, deficit):
+                                if pair_best is None or key < pair_best[0]:
+                                    pair_best = (key, oid, axis, step, trial)
+            if pair_best is not None:
+                if pair_index > 0:
+                    fallback_events.append({
+                        "iter": it,
+                        "skipped_worst_pair": list(worst_pair),
+                        "chosen_pair": list(pair),
+                    })
+                    for skipped, _d in violating[:pair_index]:
+                        unfixable_seen.add(skipped)
+                best = pair_best
+                chosen_pair = pair
+                break
+            if pair_index == 0:
+                unfixable_seen.add(pair)
+        if best is None or chosen_pair is None:
             break
         _, oid, axis, step, trial = best
         deltas = trial
@@ -728,6 +753,12 @@ def solve_scene_distance(run_dir: str | Path, *, apply: bool = True,
         "n_steps": len(steps),
         "deltas": deltas,
         "trust_allowances": allow,
+        "trust_anchor_provided": trust_anchor is not None,
+        "cumulative_from_anchor_m": {
+            oid: [anchor_offset[oid][i] + deltas[oid][i] for i in range(3)]
+            for oid in deltas},
+        "pair_fallback": fallback_events,
+        "unfixable_pairs_seen": [list(p) for p in sorted(unfixable_seen)],
         "apply": bool(apply),
     }
     if apply and steps:

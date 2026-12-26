@@ -104,7 +104,9 @@ def _write_markdown(path: Path, report: dict[str, Any]) -> None:
 
 
 def validate_asset(run_dir: str | Path, gates_path: str | Path | None = None,
-                   expect_path: str | Path | None = None) -> dict[str, Any]:
+                   expect_path: str | Path | None = None,
+                   report_path: str | Path | None = None,
+                   markdown_path: str | Path | None = None) -> dict[str, Any]:
     run_dir = Path(run_dir)
     started = time.monotonic()
     spec_path = run_dir / "spec.json"
@@ -210,8 +212,11 @@ def validate_asset(run_dir: str | Path, gates_path: str | Path | None = None,
         report["expect"] = {"expect_fail": expected,
                             "missing": [c for c in expected if c not in present],
                             "met": all(c in present for c in expected)}
-    (run_dir / "report.json").write_text(
+    out_path = Path(report_path) if report_path is not None else run_dir / "report.json"
+    md_path = Path(markdown_path) if markdown_path is not None else out_path.with_suffix(".md")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(
         json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
         encoding="utf-8")
-    _write_markdown(run_dir / "report.md", report)
+    _write_markdown(md_path, report)
     return report

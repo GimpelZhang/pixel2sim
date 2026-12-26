@@ -481,7 +481,10 @@ def disambiguate_scene(run_dir: Path, p2_dir: Path, *, apply: bool = True,
                 child_entry = {
                     "object_id": child_id,
                     "category": entry.get("category"),
-                    "dependencies": list(entry.get("dependencies") or []),
+                    # secondary instance sits at its own observed location;
+                    # inheriting the parent's support dependency could pull it
+                    # toward the wrong surface in later support passes.
+                    "dependencies": [],
                     "region": entry.get("region"),
                     "free": bool(entry.get("free")),
                     "instance_of": oid,
@@ -491,6 +494,8 @@ def disambiguate_scene(run_dir: Path, p2_dir: Path, *, apply: bool = True,
                 plan_map[child_id] = child_entry
                 objects_log.append({**made, **rec})
                 materialized.append({"parent": oid, **made})
+        created = [r for r in objects_log if "skipped" not in r]
+        skipped = [r for r in objects_log if "skipped" in r]
         report["objects"][oid] = {
             "n_views": decision.get("n_views"),
             "n_clusters": decision.get("n_clusters"),
@@ -499,10 +504,11 @@ def disambiguate_scene(run_dir: Path, p2_dir: Path, *, apply: bool = True,
             "reason": decision.get("reason"),
             "primary_center_world": (decision.get("primary_cluster") or {}).get(
                 "observation_center"),
-            "materialized": objects_log,
+            "materialized": created,
+            "skipped_attempts": skipped,
         }
-        report["n_extra_instances"] += len(objects_log) if apply else len(
-            decision.get("materialize") or [])
+        report["n_extra_instances"] += (
+            len(created) if apply else len(decision.get("materialize") or []))
     if materialized and apply:
         plan["objects"] = plan_objects
         _write(plan_path, plan)

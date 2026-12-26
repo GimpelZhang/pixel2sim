@@ -15,8 +15,12 @@ import json
 from pathlib import Path
 from typing import Any, Iterable
 
-PARAM_TOL_FRACTION = 1e-4
-IOU_TOL = 1e-4
+# Phase 4 B8 frozen tolerances (see docs/phase4/regression.md and the
+# phase 4 plan): 1e-3 of the search-interval width for constants and 1e-3 for
+# Framed IoU.  (The previous 1e-4 constants contradicted the docstring and
+# the frozen B8 constants by 10x.)
+PARAM_TOL_FRACTION = 1e-3
+IOU_TOL = 1e-3
 
 
 def _read_json(path: Path) -> Any:

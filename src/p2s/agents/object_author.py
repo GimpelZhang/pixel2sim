@@ -445,10 +445,11 @@ class ObjectAuthor:
             "program": str(self.object_dir / "program.py"),
             "fit": str(self.object_dir / "fit.json"),
             "report": str(self.object_dir / "report.json"),
+            "failure_report": str(self.object_dir / "author_failure_report.json"),
             "evidence_source": self.evidence_source,
         }
         if not self.finished:
-            report = self.object_dir / "report.json"
+            report = self.object_dir / "author_failure_report.json"
             report.parent.mkdir(parents=True, exist_ok=True)
             report.write_text(json.dumps({
                 "role": "object_author", "object_id": self.object_id,

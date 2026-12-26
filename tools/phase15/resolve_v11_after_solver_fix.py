@@ -59,9 +59,16 @@ def main(argv: list[str] | None = None) -> int:
         rounds = []
         prev_viol = None
         last = {}
+        anchor = {}
+        for obj_dir in sorted(p for p in (run_dir / "objects").iterdir()
+                              if p.is_dir()):
+            fit = _read(obj_dir / "fit.json")
+            pose = (fit.get("pose") or {}).get("xyz")
+            if pose:
+                anchor[obj_dir.name] = pose
         for round_index in range(1, int(args.max_rounds) + 1):
             res = solve_scene_distance(run_dir, apply=True, max_iters=40,
-                                       tol_m=0.002)
+                                       tol_m=0.002, trust_anchor=anchor)
             last = res
             rounds.append({
                 "round": round_index,

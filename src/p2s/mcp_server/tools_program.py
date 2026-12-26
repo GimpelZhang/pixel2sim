@@ -97,6 +97,14 @@ def _read_program(ctx: ToolContext, args: ReadProgramInput) -> ToolResult:
                       helper_used=program_helpers(obj_dir))
 
 
+def _invalidate_stale_artifacts(obj_dir: Path) -> list[str]:
+    invalidated = [name for name in _STALE_ARTIFACTS
+                   if (obj_dir / name).exists()]
+    for name in invalidated:
+        (obj_dir / name).unlink()
+    return invalidated
+
+
 def _write_program(ctx: ToolContext, args: WriteProgramInput) -> ToolResult:
     try:
         admission = admit_source(args.source, execute=True)
@@ -106,12 +114,14 @@ def _write_program(ctx: ToolContext, args: WriteProgramInput) -> ToolResult:
     obj_dir = object_dir(ctx, args.object)
     path = obj_dir / "program.py"
     write_text_atomic(path, args.source)
+    invalidated = _invalidate_stale_artifacts(obj_dir)
     helpers = program_helpers(obj_dir)
     return ToolResult(data={"written": True, "path": str(path),
                             "bytes": len(args.source.encode("utf-8")),
                             "sha256": hashlib.sha256(args.source.encode()).hexdigest(),
                             "inspect": inspection,
-                            "admission": admission.stages},
+                            "admission": admission.stages,
+                            "invalidated": invalidated},
                       artifact_digest=file_digest(path),
                       helper_used=helpers)
 
@@ -136,10 +146,7 @@ def _apply_source_edit(ctx: ToolContext, requested: str | None,
     obj_dir = object_dir(ctx, requested)
     path = obj_dir / "program.py"
     write_text_atomic(path, new_source)
-    invalidated = [name for name in _STALE_ARTIFACTS
-                   if (obj_dir / name).exists()]
-    for name in invalidated:
-        (obj_dir / name).unlink()
+    invalidated = _invalidate_stale_artifacts(obj_dir)
     payload = {"written": True, "path": str(path),
                "bytes": len(new_source.encode("utf-8")),
                "sha256": source_sha256(new_source),

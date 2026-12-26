@@ -66,7 +66,14 @@ def coverage_accounting_v2(
     *,
     structure_delivered: float, structure_demand: float,
 ) -> dict[str, Any]:
-    """Corrected composite accounting + diagnostics (frozen formula kept)."""
+    """Corrected composite accounting + diagnostics.
+
+    Debug fix (design ruling): per-object delivered surface is
+    ``max(mesh_area, parts_area)`` so the same geometry is never booked twice
+    across the closed-mesh and RSI-parts channels; pooled group demand is
+    allocated across groups touching a GT element by delivered-area share so
+    no GT demand is double-counted (report-only diagnostics).
+    """
     part_areas = {str(k): float(v or 0.0)
                   for k, v in (part_area_by_object or {}).items()}
     mesh_areas = {str(k): float(v or 0.0)
@@ -74,15 +81,22 @@ def coverage_accounting_v2(
     member_to_group = dict(groups.get("member_to_group") or {})
     all_objects = sorted(set(mesh_areas) | set(part_areas))
 
-    # Book delivered area per entity group once per object (separate channels).
+    # Per-object deduplicated delivered area: never double book mesh + parts
+    # for the same oid (design ruling: max(mesh, parts)).
+    dedup_area = {oid: float(max(mesh_areas.get(oid, 0.0),
+                                 part_areas.get(oid, 0.0)))
+                  for oid in all_objects}
     group_mesh: dict[str, float] = {}
     group_parts: dict[str, float] = {}
+    group_delivered: dict[str, float] = {}
     group_members: dict[str, list[str]] = {}
     for oid in all_objects:
         eid = str(member_to_group.get(oid, f"entity::{oid}"))
         group_members.setdefault(eid, []).append(oid)
         group_mesh[eid] = group_mesh.get(eid, 0.0) + mesh_areas.get(oid, 0.0)
         group_parts[eid] = group_parts.get(eid, 0.0) + part_areas.get(oid, 0.0)
+        group_delivered[eid] = (group_delivered.get(eid, 0.0)
+                                + dedup_area.get(oid, 0.0))
 
     element_numerator = 0.0
     element_numerator_without_parts = 0.0
@@ -92,35 +106,56 @@ def coverage_accounting_v2(
         comps = [str(c) for c in (assignments.get(gid) or [])]
         mesh = float(sum(mesh_areas.get(c, 0.0) for c in comps))
         parts = float(sum(part_areas.get(c, 0.0) for c in comps))
-        delivered = mesh + parts
+        # deduplicate overlap between closed-mesh area and parts area per oid
+        delivered = float(sum(max(mesh_areas.get(c, 0.0),
+                                  part_areas.get(c, 0.0)) for c in comps))
         covered = min(delivered, float(demand)) if comps else 0.0
         covered_without = min(mesh, float(demand)) if comps else 0.0
         element_numerator += covered
         element_numerator_without_parts += covered_without
         excess_over_demand += max(0.0, delivered - float(demand))
-        comp_groups = sorted({str(member_to_group.get(c, f"entity::{c}"))
-                              for c in comps})
+        # per-group contribution of this GT's delivered area
+        contrib: dict[str, float] = {}
+        for c in comps:
+            eid = str(member_to_group.get(c, f"entity::{c}"))
+            contrib[eid] = contrib.get(eid, 0.0) + float(
+                max(mesh_areas.get(c, 0.0), part_areas.get(c, 0.0)))
+        comp_groups = sorted(contrib)
         per_gt.append({
             "gt_id": str(gid), "gt_demand": float(demand),
             "delivered_mesh_area": mesh, "delivered_parts_area": parts,
             "delivered_area": delivered, "covered": covered,
             "excess_over_demand": max(0.0, delivered - float(demand)),
             "components": comps, "entity_groups": comp_groups,
+            "_group_contribution": contrib,
         })
 
-    # Pooled composite-group booking: group delivered area is booked against
-    # the group's total GT demand (report-only, never gates).
+    # Pooled composite-group booking: allocate each GT element demand across
+    # the entity groups touching its components by delivered-area share, so
+    # total allocated demand == sum(gt_demands) (no cross-group double-count).
     group_gt: dict[str, list[str]] = {}
+    group_allocated_demand: dict[str, float] = {}
     for row in per_gt:
-        for eid in row["entity_groups"]:
-            group_gt.setdefault(eid, []).append(row["gt_id"])
+        contrib = row.pop("_group_contribution")
+        total = float(sum(contrib.values()))
+        gts = sorted(contrib)
+        if not gts:
+            continue
+        shares = ({g: (v / total if total > 0 else 1.0 / len(gts))
+                   for g, v in contrib.items()})
+        for g, share in shares.items():
+            group_gt.setdefault(g, []).append(row["gt_id"])
+            group_allocated_demand[g] = (group_allocated_demand.get(g, 0.0)
+                                         + row["gt_demand"] * share)
+        row["group_demand_allocated"] = {
+            g: row["gt_demand"] * shares[g] for g in gts}
     group_rows: list[dict[str, Any]] = []
     pooled_covered = 0.0
     pooled_demand = 0.0
     for eid in sorted(set(group_members) | set(group_gt)):
         gts = sorted(set(group_gt.get(eid) or []))
-        demand = float(sum(float(gt_demands.get(g, 0.0)) for g in gts))
-        delivered = float(group_mesh.get(eid, 0.0) + group_parts.get(eid, 0.0))
+        demand = float(group_allocated_demand.get(eid, 0.0))
+        delivered = float(group_delivered.get(eid, 0.0))
         pooled = min(delivered, demand) if gts else 0.0
         pooled_covered += pooled
         pooled_demand += demand
@@ -158,7 +193,7 @@ def coverage_accounting_v2(
             "n_groups": len(group_rows),
             "groups": group_rows,
             "delivered_closed_area_total_m2": float(
-                sum(group_mesh.values()) + sum(group_parts.values())),
+                sum(group_delivered.values())),
             "pooled_group_coverage_percent_report_only": (
                 100.0 * (pooled_covered + struct_num) / denom if denom > 0 else None),
         },

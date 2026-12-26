@@ -289,10 +289,17 @@ def main(argv: list[str] | None = None) -> int:
     audit = audit_root(delivered_root, scenes)
     clean_summary = _clean_audit_summary(audit)
 
-    cov_vals = [row.get("closed_coverage_fixed_denominator_percent")
-                for row in deliv_ev["scenes"].values()]
-    cov_vals = [float(v) for v in cov_vals if v is not None]
+    # Frozen aggregation rule: failed/missing scenes count as 0.0 coverage
+    # (never silently dropped from the mean).
     from statistics import mean
+    cov_vals: list[float] = []
+    for scene in scenes:
+        row = deliv_ev["scenes"].get(scene) or {}
+        val = row.get("closed_coverage_fixed_denominator_percent")
+        if row.get("coverage_error") or val is None:
+            cov_vals.append(0.0)
+        else:
+            cov_vals.append(float(val))
     coverage_mean = float(mean(cov_vals)) if cov_vals else None
     parts_scenes = sum(1 for row in deliv_ev["scenes"].values()
                        if int(row.get("n_objects_with_parts") or 0) > 0)
@@ -305,17 +312,22 @@ def main(argv: list[str] | None = None) -> int:
     summary = {
         "stage": "phase15_p4_delta_e_floor_probe",
         "generated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
-        "probe_completed": True,
+        "probe_completed": bool(point_evals and sweep_points_total > 0),
         "model_calls": 0,
         "after_probe_further_tuning": False,
         "sweep_points_total": sweep_points_total,
         "sweep_points_cap": MAX_SWEEP_POINTS,
         "per_point_gpu_minutes_max": per_point_gpu_minutes_max,
+        "per_point_wallclock_minutes_max": per_point_gpu_minutes_max,
+        "per_point_metric": "wallclock_minutes (diagnostic probe; cap 10.0)",
         "per_point_gpu_minutes_cap": 10.0,
         "per_point_wallclock_s": {k: round(v, 2) for k, v in point_wallclock_s.items()},
         "caps_check": caps,
         "decision_tree_branch": branch,
-        "same_arm_rule_satisfied": True,
+        "same_arm_rule_satisfied": bool(
+            deliv_agg.get("scene_dinov3") is not None
+            and deliv_agg.get("material_delta_e_synth") is not None
+            and deliv_agg.get("lighting_boundary_all_scenes_passed") is not None),
         "delivered_arm": delivered_point,
         "delivered_arm_run_root": str(delivered_root),
         "scene_dinov3": deliv_agg.get("scene_dinov3"),
@@ -328,7 +340,8 @@ def main(argv: list[str] | None = None) -> int:
         "delta_e_floor_finalized_m": floor_finalized,
         "probe_observed_min_delta_e": probe_min_de,
         "fifth_ceiling_solidified": branch == "floor_established",
-        "phase16_recommendation_recorded": False,
+        "phase16_recommendation_recorded": bool(
+            (out_root.parent / "p5" / "phase16_recommendations.json").exists()),
         "pareto_selection": pareto,
         "probe_arms": {pid: ev["aggregate"] for pid, ev in point_evals.items()},
         "sweep_points": [

@@ -18,7 +18,7 @@ def test_dedup_merges_duplicate_category_same_region():
         {"object_id": "a", "category": "Snack Box", "region": "tr",
          "segmentation_prompt": "red cracker box on the table"},
         {"object_id": "b", "category": "snack box", "region": "tr",
-         "segmentation_prompt": "tall red box in the back"},
+         "segmentation_prompt": "red cracker box on the table"},
         {"object_id": "c", "category": "bottle", "region": "br",
          "segmentation_prompt": "yellow mustard bottle"},
     ]
@@ -27,6 +27,18 @@ def test_dedup_merges_duplicate_category_same_region():
     assert len(merged) == 1
     assert merged[0]["dropped_object_id"] == "b"
     assert merged[0]["merged_into"] == "a"
+
+
+def test_dedup_keeps_distinct_same_region_objects_with_disjoint_prompts():
+    objects = [
+        {"object_id": "a", "category": "mug", "region": "tr",
+         "segmentation_prompt": "a red ceramic mug"},
+        {"object_id": "b", "category": "mug", "region": "tr",
+         "segmentation_prompt": "a blue stainless tumbler"},
+    ]
+    kept, merged = dedup_plan_objects(objects)
+    assert [e["object_id"] for e in kept] == ["a", "b"]
+    assert merged == []
 
 
 def test_prompt_similarity_and_jaccard():

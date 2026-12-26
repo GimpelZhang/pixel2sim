@@ -51,8 +51,8 @@ SCENE_RUNS = [
     DATA_ROOT / "runs_p3" / "p8_scenes_relax79" / "robocasa_layout09_style09",
 ]
 FIT_TIME_LIMIT_S = 30.0
-B8_PARAM_TOL_FRACTION = 1e-3   # of the search-interval width
-B8_IOU_TOL = 1e-3
+# B8 tolerances are owned by tests/regression/compare.py (PARAM_TOL_FRACTION
+# and IOU_TOL, both 1e-3 of the search-interval width / IoU).
 
 LAYER_NAMES = ("unit", "benchmark", "scenes", "objects")
 
@@ -104,9 +104,22 @@ def _load_interaction_module():
 # --------------------------------------------------------------------------
 # layer 1: unit tests
 # --------------------------------------------------------------------------
-_PYTEST_RE = re.compile(
-    r"(?P<passed>\d+) passed(?:, (?P<skipped>\d+) skipped)?(?:, (?P<failed>\d+) failed)?"
-    r"(?:, (?P<errors>\d+) errors?)?")
+def parse_pytest_counts(stdout: str) -> dict[str, int]:
+    """Parse pytest's summary line regardless of item order.
+
+    pytest prints e.g. "2 failed, 757 passed, 30 skipped in 12.3s" (failures
+    first), so each count must be matched independently.
+    """
+    text = " ".join(str(stdout or "").split())
+    counts: dict[str, int] = {}
+    for key, pattern in (
+            ("passed", r"(\d+) passed"),
+            ("skipped", r"(\d+) skipped"),
+            ("failed", r"(\d+) failed"),
+            ("errors", r"(\d+) errors?")):
+        match = re.search(pattern, text)
+        counts[key] = int(match.group(1)) if match else 0
+    return counts
 
 
 def layer_unit(out: Path) -> dict[str, Any]:
@@ -123,13 +136,7 @@ def layer_unit(out: Path) -> dict[str, Any]:
         [sys.executable, "-m", "pytest", "-q", "tests/unit"],
         cwd=ROOT, capture_output=True, text=True, timeout=3600)
     (layer / "pytest.out").write_text(proc.stdout + proc.stderr, encoding="utf-8")
-    match = _PYTEST_RE.search(proc.stdout.replace("\n", " "))
-    counts = {
-        "passed": int(match.group("passed")) if match else None,
-        "skipped": int(match.group("skipped") or 0) if match else None,
-        "failed": int(match.group("failed") or 0) if match else None,
-        "errors": int(match.group("errors") or 0) if match else None,
-    }
+    counts = parse_pytest_counts(proc.stdout)
     return {"returncode": proc.returncode, "counts": counts,
             "collected": len(test_ids),
             "duration_s": round(time.monotonic() - started, 3),

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -20,10 +22,24 @@ def _run_worker(module: str, request: dict[str, Any], timeout: float) -> dict[st
     with tempfile.TemporaryDirectory(prefix="p2s_perceive_") as tmp:
         request_path = Path(tmp) / "request.json"
         request_path.write_text(json.dumps(request, indent=2), encoding="utf-8")
-        proc = subprocess.run(
-            [sys.executable, "-m", module, "--request", str(request_path)],
-            capture_output=True, text=True, timeout=timeout,
-            start_new_session=True)
+        cmd = [sys.executable, "-m", module, "--request",
+               str(request_path)]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True,
+                                start_new_session=True)
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                proc.communicate(timeout=5.0)
+            except Exception:
+                pass
+            raise
+        proc = subprocess.CompletedProcess(cmd, proc.returncode, out, err)
     if proc.returncode != 0:
         tail = ((proc.stdout or "") + (proc.stderr or ""))[-4000:]
         raise PerceptionError(f"{module} failed (exit {proc.returncode}):\n{tail}")

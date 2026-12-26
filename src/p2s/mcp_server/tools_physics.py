@@ -24,9 +24,10 @@ def _validate_physics(ctx: ToolContext, args: ValidatePhysicsInput) -> ToolResul
         report = backend(ctx).validate(obj_dir)
     except BackendError as exc:
         raise ToolFailure("execution_error", str(exc)) from exc
+    report_path = obj_dir / "physics_report.json"
     return ToolResult(data={"physics": report,
-                            "path": str(obj_dir / "report.json")},
-                      artifact_digest=file_digest(obj_dir / "report.json"),
+                            "path": str(report_path)},
+                      artifact_digest=file_digest(report_path),
                       helper_used=program_helpers(obj_dir))
 
 

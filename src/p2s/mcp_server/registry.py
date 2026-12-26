@@ -322,6 +322,9 @@ class ToolRegistry:
                                  f"(limit {ctx.max_record_bytes})"),
                      "detail": {"record_bytes": record_bytes,
                                 "limit": ctx.max_record_bytes}}
+            # Never return the oversized payload to the model when refused.
+            data = {"truncated": True, "record_bytes": record_bytes,
+                    "limit": int(ctx.max_record_bytes)}
         receipt = Receipt(
             ordinal=ordinal,
             verb=verb,
@@ -337,7 +340,11 @@ class ToolRegistry:
             context_tokens=(result.context_tokens if result.context_tokens is not None
                             else ctx.context_tokens),
         )
-        ctx.append_trace(receipt)
+        trace_warning = None
+        try:
+            ctx.append_trace(receipt)
+        except Exception as exc:  # trace failure must never escape call()
+            trace_warning = f"{type(exc).__name__}: {exc}"
         payload: dict[str, Any] = {
             "ok": error is None,
             "verb": verb,
@@ -349,6 +356,8 @@ class ToolRegistry:
             # image content blocks and the mock loop ignores them.
             "_images": list(result.images),
         }
+        if trace_warning is not None:
+            payload["trace_warning"] = trace_warning
         return payload, receipt
 
     def describe(self, role: str | None = None) -> list[dict[str, Any]]:

@@ -1186,7 +1186,9 @@ class SceneCoordinator:
         (object_dir / "fit.json").write_text(
             json.dumps({"pose": pose, "source": "colour_seed_bbox_centre"},
                        indent=2) + "\n", encoding="utf-8")
-        for stale in ("object.xml", "spec.json", "report.json"):
+        for stale in ("object.xml", "spec.json", "build_status.json",
+                      "object.urdf", "physics.json", "physics_report.json",
+                      "report.json", "export_findings.json"):
             path = object_dir / stale
             if path.exists():
                 path.unlink()
@@ -1211,13 +1213,29 @@ class SceneCoordinator:
             size = [float(b) - float(a) for a, b in zip(lo, hi)]
             center = [(float(a) + float(b)) / 2.0 for a, b in zip(lo, hi)]
         size = [max(0.01, float(v)) for v in size]
+        # Keep the fallback geometry local (base at z=0) and carry the measured
+        # world placement in fit.json; embedding world-centre coordinates in
+        # the program while an old fit.json pose still exists would double
+        # apply the offset.
         source = (
             'from p2s.dsl import Program\n\n'
             f'p = Program("{object_dir.name}")\n'
             f'p.link("body").box(size=({size[0]:.6g}, {size[1]:.6g}, {size[2]:.6g}), '
-            f'center=({center[0]:.6g}, {center[1]:.6g}, {center[2]:.6g}))\n'
+            f'center=(0, 0, {size[2] / 2.0:.6g}))\n'
             'p.build()\n')
         (object_dir / "program.py").write_text(source, encoding="utf-8")
+        cx, cy, cz = [float(v) for v in center]
+        (object_dir / "fit.json").write_text(json.dumps({
+            "pose": {"xyz": [cx, cy, cz - size[2] / 2.0],
+                     "rpy": [0.0, 0.0, 0.0]},
+            "source": "phase15_measured_box_fallback"}, indent=2) + "\n",
+            encoding="utf-8")
+        for stale in ("object.xml", "spec.json", "build_status.json",
+                      "object.urdf", "physics.json", "physics_report.json",
+                      "report.json", "export_findings.json"):
+            path = object_dir / stale
+            if path.exists():
+                path.unlink()
         print(f"[coordinator] wrote a measured-box fallback program for "
               f"{object_dir.name}", flush=True)
 

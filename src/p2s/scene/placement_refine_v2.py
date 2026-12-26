@@ -36,7 +36,9 @@ import numpy as np
 
 DEFAULT_MAX_SHIFT_M = 0.10
 DEFAULT_MIN_VIEWS = 3
-DEFAULT_MIN_SCORE = 50.0
+# max score is 1.25 * n_views**3 (33.75 at n=3), so 50 made the documented
+# 3-view consensus unreachable; 25 keeps 3-view consensus achievable.
+DEFAULT_MIN_SCORE = 25.0
 DEFAULT_MAX_GAP_M = 0.12
 DEFAULT_CONTACT_MARGIN_M = 0.002
 
@@ -77,9 +79,18 @@ def support_gap_m(object_facts: Mapping[str, Any], support_facts: Mapping[str, A
         return None
     up = np.asarray(basis, dtype=float)[2]
     up = up / max(float(np.linalg.norm(up)), 1e-9)
-    obj_bottom = float(np.min(np.stack([ob[0], ob[1]]) @ up))
-    sup_top = float(np.max(np.stack([sb[0], sb[1]]) @ up))
-    return obj_bottom - sup_top
+    # Project the FULL 8-corner AABB: min/max over corners is center*up -/+
+    # sum(half_i * |up_i|).  Projecting only the lo/hi diagonal vectors is
+    # wrong whenever up has mixed-sign components (camera tilt).
+    def _axis_bounds(box: tuple[np.ndarray, np.ndarray]) -> tuple[float, float]:
+        centre = (box[0] + box[1]) / 2.0
+        half = (box[1] - box[0]) / 2.0
+        mid = float(centre @ up)
+        radius = float(np.abs(half) @ np.abs(up))
+        return mid - radius, mid + radius
+    obj_lo, _ = _axis_bounds(ob)
+    _, sup_hi = _axis_bounds(sb)
+    return obj_lo - sup_hi
 
 
 def recheck_object(object_dir: Path, *,
@@ -156,20 +167,32 @@ def refine_scene(run_dir: str | Path, p2_dir: str | Path | None = None, *,
     plan = _read(run_dir / "scene" / "plan.json")
     plan_objects = list(plan.get("objects") or [])
     plan_map = {str(e.get("object_id")): e for e in plan_objects}
-    del plan_map
     cameras: dict[str, Any] = {}
+    cameras_file: Path | None = None
     if p2_dir is not None:
-        cameras = _read(Path(p2_dir) / "runtime_input" / "cameras.json")
+        candidate = Path(p2_dir) / "runtime_input" / "cameras.json"
+        if candidate.exists():
+            cameras_file = candidate
+            cameras = _read(candidate)
     if not cameras and cameras_path is not None:
-        cameras = _read(Path(cameras_path))
+        candidate = Path(cameras_path)
+        if candidate.exists():
+            cameras_file = candidate
+            cameras = _read(candidate)
     if not cameras:
-        cameras = _read(run_dir / "cameras.json")
+        candidate = run_dir / "cameras.json"
+        if candidate.exists():
+            cameras_file = candidate
+            cameras = _read(candidate)
     if not cameras:
         for entry in plan_objects:
-            cameras = _read(run_dir / "objects" / str(entry.get("object_id"))
-                            / "cameras.json")
-            if cameras:
-                break
+            candidate = (run_dir / "objects" / str(entry.get("object_id"))
+                         / "cameras.json")
+            if candidate.exists():
+                cameras_file = candidate
+                cameras = _read(candidate)
+                if cameras:
+                    break
     basis = (upright_basis_from_cameras(cameras) if cameras
              else np.eye(3))
     report: dict[str, Any] = {
@@ -177,6 +200,7 @@ def refine_scene(run_dir: str | Path, p2_dir: str | Path | None = None, *,
         "run_dir": str(run_dir),
         "enabled": {"measurement_recheck": bool(enable_recheck),
                     "support_contact": bool(enable_support)},
+        "basis_source": "cameras" if cameras else "identity_fallback",
         "bounds": {"max_shift_m": max_shift_m, "min_views": min_views,
                    "min_score": min_score, "max_gap_m": max_gap_m,
                    "contact_margin_m": contact_margin_m},
@@ -184,16 +208,24 @@ def refine_scene(run_dir: str | Path, p2_dir: str | Path | None = None, *,
         "n_adopted": 0,
         "model_calls": 0,
     }
+    if not cameras:
+        # identity fallback is unsafe for tilted scenes; skip support rules
+        enable_support = False
+        report["support_contact_skipped"] = "no_cameras_identity_fallback"
+    decisions_by_oid: dict[str, list[dict[str, Any]]] = {
+        str(entry.get("object_id")): [] for entry in plan_objects}
     applied_any = False
+    # Phase 1: all measurement rechecks first (data-only, no cross-object
+    # coupling), so support contacts are computed against settled boxes.
     for entry in sorted(plan_objects, key=lambda e: str(e.get("object_id"))):
         oid = str(entry.get("object_id"))
         object_dir = run_dir / "objects" / oid
         if not (object_dir / "facts.json").exists():
             continue
-        decisions: list[dict[str, Any]] = []
+        decisions = decisions_by_oid[oid]
         if enable_recheck:
             decision = recheck_object(
-                object_dir, cameras_path=cameras_path,
+                object_dir, cameras_path=cameras_file,
                 max_shift_m=max_shift_m, min_views=min_views,
                 min_score=min_score)
             if decision.get("adopted") and apply:
@@ -210,7 +242,37 @@ def refine_scene(run_dir: str | Path, p2_dir: str | Path | None = None, *,
                               **{k: decision.get(k) for k in (
                                   "adopted", "reason", "shift_m", "n_views",
                                   "score", "selected_mode", "delta")}})
-        if enable_support:
+    # Phase 2: support contacts in dependency-first topological order.
+    def _support_order() -> list[dict[str, Any]]:
+        by_id = {str(e.get("object_id")): e for e in plan_objects}
+        order: list[dict[str, Any]] = []
+        state: dict[str, int] = {}
+
+        def visit(oid: str) -> None:
+            if state.get(oid, 0):
+                return
+            state[oid] = 1
+            entry = by_id.get(oid)
+            if entry is None:
+                return
+            for dep in entry.get("dependencies") or []:
+                dep_id = str(dep)
+                if dep_id in by_id and state.get(dep_id, 0) == 0:
+                    visit(dep_id)
+            state[oid] = 2
+            order.append(entry)
+
+        for entry in sorted(plan_objects, key=lambda e: str(e.get("object_id"))):
+            visit(str(entry.get("object_id")))
+        return order
+
+    if enable_support:
+        for entry in _support_order():
+            oid = str(entry.get("object_id"))
+            object_dir = run_dir / "objects" / oid
+            if not (object_dir / "facts.json").exists():
+                continue
+            decisions = decisions_by_oid[oid]
             deps = [str(d) for d in (entry.get("dependencies") or [])]
             support_facts = None
             support_id = None
@@ -230,12 +292,14 @@ def refine_scene(run_dir: str | Path, p2_dir: str | Path | None = None, *,
                     "no_gap" if gap is not None and abs(gap) <= contact_margin_m
                     else "gap_exceeds_bound" if gap is not None
                     else "no_gap_result"))
-                if adopted and apply:
+                delta_vec = None
+                if adopted:
                     up = np.asarray(basis, dtype=float)[2]
                     up = up / max(float(np.linalg.norm(up)), 1e-9)
-                    delta = -float(gap) * up
+                    delta_vec = -float(gap) * up
+                if adopted and apply:
                     _shift_facts_and_pose(
-                        object_dir, new_bbox=None, delta=delta,
+                        object_dir, new_bbox=None, delta=delta_vec,
                         method="phase15_p2_support_contact",
                         extra={"support_object_id": support_id,
                                "gap_m": float(gap),
@@ -246,12 +310,13 @@ def refine_scene(run_dir: str | Path, p2_dir: str | Path | None = None, *,
                                   "support_object_id": support_id,
                                   "gap_m": gap, "adopted": adopted,
                                   "reason": reason,
-                                  "delta": (-float(gap) * basis[2]).tolist()
-                                  if (adopted and gap is not None) else None})
+                                  "delta": (delta_vec.tolist()
+                                            if (adopted and delta_vec is not None)
+                                            else None)})
             else:
                 decisions.append({"mechanism": "support_contact",
                                   "adopted": False, "reason": "no_support_dependency"})
-        report["objects"][oid] = decisions
+    report["objects"] = decisions_by_oid
     if applied_any and apply:
         from p2s.scene.assembly import integrate
         integrate(run_dir)

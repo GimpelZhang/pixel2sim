@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import uuid
 from dataclasses import dataclass, field
@@ -39,6 +40,30 @@ class BuildResult:
     spec_path: Path
     links: dict[str, Any] = field(default_factory=dict)
     log: str = ""
+
+
+def _run_process_group(cmd, *, timeout: float):
+    """Run a command in its own process group; kill the group on timeout."""
+    proc = subprocess.Popen(list(cmd), stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(list(cmd), proc.returncode, out, err)
+    except subprocess.TimeoutExpired as exc:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except OSError:
+            pass
+        try:
+            out, err = proc.communicate(timeout=5.0)
+        except Exception:
+            out, err = "", ""
+        raise subprocess.TimeoutExpired(
+            list(cmd), timeout,
+            output=out.encode() if isinstance(out, str) else out,
+            stderr=err.encode() if isinstance(err, str) else err) from exc
+
 
 
 def _tail(text: str, limit: int = 4000) -> str:
@@ -100,8 +125,7 @@ def build(program_path: str | Path, out_dir: str | Path,
         cmd = [blender_bin, "--background", "--python", str(entry_py), "--",
                "--request", str(request_path)]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True,
-                                  timeout=timeout, start_new_session=True)
+            proc = _run_process_group(cmd, timeout=timeout)
         except subprocess.TimeoutExpired as exc:
             raise BlenderError(f"Blender timed out after {timeout:g}s",
                                _tail(str(exc))) from exc
@@ -141,8 +165,13 @@ def build(program_path: str | Path, out_dir: str | Path,
         except FileNotFoundError as exc:
             raise BlenderError(f"docker not found: {exc}") from exc
         finally:
-            subprocess.run([docker, "rm", "-f", container_name],
-                           capture_output=True, text=True)
+            # Cleanup must never mask the original BlenderError (e.g. when
+            # docker itself is missing).
+            try:
+                subprocess.run([docker, "rm", "-f", container_name],
+                               capture_output=True, text=True, timeout=30)
+            except Exception:
+                pass
 
     log = (proc.stdout or "") + (proc.stderr or "")
     result_path = out_dir / "result.json"

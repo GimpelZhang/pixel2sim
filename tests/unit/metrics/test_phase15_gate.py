@@ -65,7 +65,7 @@ def test_gate_config_frozen_thresholds_and_cp0_budget():
     assert f1["pair_and_adjacency"]["adjacency_pair_offset_median_m"]["hard_max"] == 0.08
     assert f1["pair_and_adjacency"]["adjacency_pair_offset_median_m"]["unit"] == "m"
     assert f1["anti_regression"]["ocd_cm_full"]["hard_max"] == 79.95
-    assert f1["anti_regression"]["delivered_arm_dinov3"]["hard_min"] == 0.6585
+    assert f1["anti_regression"]["delivered_arm_dinov3"]["hard_min"] == pytest.approx(0.6584620916108925)
     assert f1["anti_regression"]["delivered_arm_dinov3"]["same_set_applicable"] is False
     assert f1["delivery_arm_guardrail"]["components"] == [
         "instance_fingerprint", "placement_refine_v2", "coverage_adjacency_v2"]
@@ -86,6 +86,7 @@ def test_gate_config_frozen_thresholds_and_cp0_budget():
     assert f3["full_pipeline_rerun"]["budget_starts_at_receipts"] == 332
     assert cfg["F4"]["closeout_paper_tier_rule"] == (
         "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65")
+    assert cfg["F2"]["prereg"]["per_point_metric"] == "wallclock_minutes"
     assert cfg["budget"]["table"]["total"]["typical"] == 562
     assert cfg["budget"]["table"]["total"]["worst_case_max"] == 1000
     assert cfg["baseline"]["wrong_assignment_total"] == 56
@@ -227,7 +228,9 @@ def _make_checklist_tree(tmp_path: Path) -> tuple[Path, Path]:
         (ROOT / "configs" / "gate_p15.yaml").read_text(encoding="utf-8"),
         encoding="utf-8")
     for rel in ("docs/phase15/acceptance_report.md",
-                "docs/phase15/closeout_assessment.md"):
+                "docs/phase15/closeout_assessment.md",
+                "docs/phase15/phase16_handoff.md",
+                "docs/phase15/plan_conformance_checklist.md"):
         p = repo / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("三列终表；执行偏差与补正；Phase 8–14 封存判定不追溯改判；"
@@ -244,7 +247,8 @@ def _make_checklist_tree(tmp_path: Path) -> tuple[Path, Path]:
             "buckets": {"exchange_consumed": {"rows": [{"bucket": "exchange"}]}}},
         "runs_p15/p5/negative_results_index.json": {
             "all_linked_to_deviations_or_corrections": True, "entries": [1]},
-        "runs_p15/p5/execution_deviations.json": {"entries": [1]},
+        "runs_p15/p5/execution_deviations.json": {
+            "entries": [1] * 12, "n_entries": 12},
         "runs_p15/p5/budget_receipts.json": {
             "total_receipts": 12, "entries": [1]},
         "runs_p15/p5/inheritance_matrix.json": {"rows": [1]},
@@ -252,8 +256,11 @@ def _make_checklist_tree(tmp_path: Path) -> tuple[Path, Path]:
             "clean_render_audit": {"five_check_passed": True, "pass_scenes": 9}},
         "regression_p15/final/comparison.json": {"ok": True},
         "runs_p15/p5/phase16_recommendations.json": {
-            "continue": {"trigger": "repairable>=15", "resource_estimate": "x"},
-            "archive": {"trigger": "tier gap", "resource_estimate": "y"}},
+            "continue": {"trigger": "repairable>=15",
+                         "resource_estimate": "x",
+                         "trigger_met_after_p15": False},
+            "archive": {"trigger": "tier gap", "resource_estimate": "y",
+                        "trigger_met_after_p15": True}},
         "runs_p15/p5/closeout_summary.json": {
             "fifth_ceiling_entry_consistent": True,
             "user_approval_before_merge": True, "merged_to_main": True},
@@ -412,6 +419,32 @@ def test_f4_archive_checklist_machine_readable_and_tier_consistency(tmp_path):
     assert any("budget_receipts" in r for r in out["reasons"])
 
 
+def test_guardrail_dino_requires_candidate_measurement():
+    from tools.phase15 import assignment_eval as ae
+    base = dict(ae.BASELINE_METRICS)
+    cand = {"full_obj_at_25": 0.34, "full_pair_at_10cm": 0.06,
+            "closed_coverage_fixed_denominator_percent": 48.0,
+            "full_ocd_cm": 79.0}
+    assert ae._guardrail(cand, base)["passed"] is False
+    cand_ok = dict(cand, delivered_arm_dinov3=base["delivered_arm_dinov3"])
+    assert ae._guardrail(cand_ok, base)["passed"] is True
+    cand_bad = dict(cand, delivered_arm_dinov3=base["delivered_arm_dinov3"] - 0.01)
+    assert "delivered_arm_dinov3" in ae._guardrail(cand_bad, base)["failed_metrics"]
+
+
+def test_collect_does_not_fabricate_missing_f1_fields(tmp_path):
+    from tools.phase15.collect_gate_inputs import collect
+    runs = tmp_path / "runs"
+    (runs / "p0").mkdir(parents=True)
+    (runs / "p0" / "assignment_bucket_audit.json").write_text(json.dumps({
+        "wrong_assignment_total": 56,
+        "buckets": {"exchange_consumed": {"count": 30},
+                    "center_error": {"count": 26}}}))
+    (runs / "p0" / "baseline.json").write_text(json.dumps({"obj_at_25_full": 0.33}))
+    inputs = collect(runs)
+    assert inputs["F1"] == {}
+
+
 def test_archive_checklist_resolver_assertions(tmp_path):
     from tools.phase15.final_gate import resolve_check
     root = tmp_path
@@ -424,6 +457,8 @@ def test_archive_checklist_resolver_assertions(tmp_path):
         ({"check": {"path": "a.txt", "assert": "contains", "value": "missing"}}, False),
         ({"check": {"path": "b.json", "assert": "json_truthy", "value": "x.y"}}, True),
         ({"check": {"path": "b.json", "assert": "json_truthy", "value": "x.z"}}, False),
+        ({"check": {"path": "b.json", "assert": "json_has_key", "value": "x.y"}}, True),
+        ({"check": {"path": "b.json", "assert": "json_has_key", "value": "x.z"}}, False),
         ({"check": {"path": "b.json", "assert": "json_equals", "value": "s", "equals": "v"}}, True),
         ({"check": {"path": "b.json", "assert": "json_equals", "value": "s", "equals": "w"}}, False),
         ({"check": {"path": "b.json", "assert": "json_le", "value": "n", "limit": 5}}, True),
@@ -524,3 +559,17 @@ def test_clean_audit_fifth_check_rejects_fingerprint_leak_into_render(tmp_path):
         json.dumps({"fingerprint": [0.1, 0.2, 0.3]}), encoding="utf-8")
     audit3 = audit_run(run3)
     assert audit3["five_check_passed"] is True
+
+
+def test_fifth_check_fails_when_appearance_params_missing_or_broken(tmp_path):
+    from tools.phase15.clean_render_audit import audit_run
+    run = _write_run(tmp_path / "a")
+    (run / "appearance_params.json").unlink()
+    audit = audit_run(run)
+    assert audit["five_check_passed"] is False
+    assert audit["fingerprint_boundary_assertions"][
+        "fingerprint_features_absent_from_material_params"] is False
+    run2 = _write_run(tmp_path / "b")
+    (run2 / "appearance_params.json").write_text("{not json", encoding="utf-8")
+    audit2 = audit_run(run2)
+    assert audit2["five_check_passed"] is False

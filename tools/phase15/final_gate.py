@@ -93,6 +93,25 @@ def _load_doc(path: Path) -> Any:
         return yaml.safe_load(text)
 
 
+def _dotted_has(doc: Any, dotted_path: str) -> bool:
+    cur = doc
+    for key in (dotted_path or "").split("."):
+        if not key:
+            continue
+        if isinstance(cur, dict):
+            if key not in cur:
+                return False
+            cur = cur[key]
+        elif isinstance(cur, list):
+            try:
+                cur = cur[int(key)]
+            except (ValueError, IndexError):
+                return False
+        else:
+            return False
+    return True
+
+
 def _resolve_path(raw: str, repo_root: Path | None = None,
                   data_root: Path | None = None) -> Path:
     repo_root = Path(repo_root or ROOT)
@@ -135,6 +154,9 @@ def resolve_check(item: dict[str, Any], *, repo_root: Path | None = None,
         if assertion == "json_truthy":
             ok = bool(value)
             return ok, ("" if ok else f"{path}::{check.get('value')} is falsy ({value!r})")
+        if assertion == "json_has_key":
+            ok = _dotted_has(doc, str(check.get("value") or ""))
+            return ok, ("" if ok else f"{path}::{check.get('value')} key missing")
         if assertion == "json_equals":
             expected = check.get("equals")
             ok = value == expected
@@ -504,6 +526,37 @@ def evaluate_f4(m: dict[str, Any], cfg: dict[str, Any], *,
                                f"frozen tier rule ({expected})")
     if m.get("merge_required", True) and m.get("merged_to_main") is not True:
         reasons.append("merge to main not completed")
+    # Independent evidence checks (do not trust self-attested booleans alone)
+    repo_root = Path(repo_root or ROOT)
+    data_root = Path(data_root or DATA_ROOT)
+    required_docs = {
+        "closeout_assessment_v5_recorded": repo_root / "docs" / "phase15" / "closeout_assessment.md",
+        "acceptance_report_recorded": repo_root / "docs" / "phase15" / "acceptance_report.md",
+        "phase16_handoff_recorded": repo_root / "docs" / "phase15" / "phase16_handoff.md",
+        "consistency_checklist_recorded": repo_root / "docs" / "phase15" / "plan_conformance_checklist.md",
+    }
+    for field, path in required_docs.items():
+        if m.get(field) is True and not path.exists():
+            reasons.append(f"{field} claims true but {path} is missing")
+    d1_path = data_root / "regression_p15" / "final" / "comparison.json"
+    if m.get("final_d1_run1_run2_compare_ok") is True:
+        try:
+            d1_doc = json.loads(d1_path.read_text(encoding="utf-8"))
+            if d1_doc.get("ok") is not True:
+                reasons.append("final D1 comparison.json is not ok=true")
+        except (OSError, ValueError):
+            reasons.append(f"final D1 comparison missing/unreadable: {d1_path}")
+    freeze_path = repo_root / "docs" / "phase15" / "p0_freeze.json"
+    try:
+        freeze_doc = json.loads(freeze_path.read_text(encoding="utf-8"))
+        n_frozen = len(freeze_doc.get("files") or {})
+    except (OSError, ValueError):
+        n_frozen = None
+    if n_frozen is not None and m.get("frozen_files_checked") != n_frozen:
+        reasons.append(f"frozen_files_checked {m.get('frozen_files_checked')} != "
+                       f"manifest count {n_frozen}")
+    if m.get("archive_checklist_all_passed") is True and not checklist["passed"]:
+        reasons.append("archive_checklist_all_passed true but checklist failed")
     values = dict(m)
     values["archive_checklist_passed"] = checklist["passed"]
     values["archive_checklist_failed"] = checklist["failed"]

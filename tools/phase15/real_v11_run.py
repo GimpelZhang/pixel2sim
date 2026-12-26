@@ -262,11 +262,26 @@ def stage_spacing(scenes: list[str]) -> dict[str, Any]:
     report: dict[str, Any] = {"stage": "phase15_p5_plan_spacing",
                               "scenes": {}}
     for scene in scenes:
-        plan_path = RUN_ROOT / scene / "scene" / "plan.json"
+        run_dir = RUN_ROOT / scene
+        plan_path = run_dir / "scene" / "plan.json"
         plan = _read(plan_path)
         clean, rep = enforce_plan_spacing(plan)
         _write(plan_path, clean)
-        _write(RUN_ROOT / scene / "scene" / "plan_spacing_report.json", rep)
+        dropped = [str(m.get("dropped_object_id"))
+                   for m in (rep.get("merged") or [])
+                   if m.get("dropped_object_id")]
+        if dropped:
+            # keep scene.xml / objects in sync with the governed plan
+            stash = RUN_ROOT / "_merged_duplicates" / scene
+            stash.mkdir(parents=True, exist_ok=True)
+            for oid in dropped:
+                obj_dir = run_dir / "objects" / oid
+                if obj_dir.is_dir():
+                    shutil.move(str(obj_dir), str(stash / oid))
+            from p2s.scene.assembly import integrate
+            integrate(run_dir)
+            rep["objects_stashed"] = dropped
+        _write(run_dir / "scene" / "plan_spacing_report.json", rep)
         report["scenes"][scene] = rep
         print(f"[v11-spacing] {scene}: input={rep.get('n_input')} "
               f"kept={rep.get('n_kept')} merged={rep.get('n_merged')} "
@@ -306,6 +321,7 @@ def stage_repair(scenes: list[str]) -> dict[str, Any]:
 
     report: dict[str, Any] = {
         "stage": "phase15_p5_collision_solver_repair_chain",
+        "solver_impl": "phase15_object_pair_min_aggregation",
         "repair_rounds_max": 3, "scenes": {}, "model_calls": 0}
     for scene in scenes:
         run_dir = RUN_ROOT / scene
@@ -316,9 +332,18 @@ def stage_repair(scenes: list[str]) -> dict[str, Any]:
         rounds = []
         last = {}
         prev_viol = None
+        # freeze one trust anchor for the whole repair chain (the pre-repair
+        # pose); re-anchoring per round would compound the trust interval.
+        anchor = {}
+        for obj_dir in sorted(p for p in (run_dir / "objects").iterdir()
+                              if p.is_dir()):
+            fit = _read(obj_dir / "fit.json")
+            pose = (fit.get("pose") or {}).get("xyz")
+            if pose:
+                anchor[obj_dir.name] = pose
         for round_index in range(1, 4):
             res = solve_scene_distance(run_dir, apply=True, max_iters=40,
-                                       tol_m=0.002)
+                                       tol_m=0.002, trust_anchor=anchor)
             last = res
             rounds.append({
                 "round": round_index,
@@ -326,6 +351,9 @@ def stage_repair(scenes: list[str]) -> dict[str, Any]:
                 "final_violations": res.get("final_violations"),
                 "n_steps": res.get("n_steps"),
                 "deltas": res.get("deltas"),
+                "pair_fallback": res.get("pair_fallback"),
+                "unfixable_pairs_seen": res.get("unfixable_pairs_seen"),
+                "cumulative_from_anchor_m": res.get("cumulative_from_anchor_m"),
             })
             final_viol = res.get("final_violations")
             if final_viol in (0, None) or final_viol == prev_viol:
@@ -366,7 +394,10 @@ def stage_score(scenes: list[str], out_name: str = "score_report.json"
             archive = run_dir / "scene" / (
                 "scene_report.before_" + out_name.replace(".json", "") + ".json")
             if archive.exists():
-                archive.unlink()
+                # preserve the original pre-score snapshot; subsequent
+                # re-scores get a timestamped archive instead of overwriting it
+                archive = archive.with_name(
+                    archive.stem + f".rerun_{int(time.time() * 1000)}" + archive.suffix)
             sr.replace(archive)
         scene_input = ADAPTED / scene
         truth_path = ADAPTED.parent / f"{scene}_gt" / "truth.json"
@@ -437,7 +468,8 @@ def stage_appearance(scenes: list[str]) -> dict[str, Any]:
             err = None
             init = res.get("initial_metrics") or {}
             final = res.get("final_metrics") or {}
-        report["scenes_swept"] += 1
+        if err is None:
+            report["scenes_swept"] += 1
         lighting_ok = bool(
             (final.get("rel_median_diff") is not None
              and final["rel_median_diff"] <= 0.35)
@@ -522,16 +554,23 @@ def stage_stability(scenes: list[str]) -> dict[str, Any]:
     def _run_with_retry(name: str, extra: list[str], attempts: int = 4) -> None:
         out_path = P5_OUT / name
         for attempt in range(1, attempts + 1):
+            started = time.time()
             ps.main(["--scenes", ",".join(scenes), "--out", str(out_path),
                      "--out-name", name] + extra)
             payload = _read(out_path)
             rows = payload.get("scenes") or {}
-            bad = [k for k, v in rows.items()
-                   if not isinstance(v, dict) or v.get("status") != "ok"]
-            if not bad:
+            fresh = out_path.exists() and out_path.stat().st_mtime >= started - 1.0
+            bad = [s for s in scenes
+                   if not isinstance(rows.get(s), dict)
+                   or rows[s].get("status") != "ok"]
+            if fresh and rows and not bad:
                 return
-            print(f"[v11-stability] {name} attempt {attempt}/{attempts} "
-                  f"failed scenes={bad}", flush=True)
+            if not fresh:
+                print(f"[v11-stability] {name} attempt {attempt}/{attempts} "
+                      "did not write a fresh payload", flush=True)
+            else:
+                print(f"[v11-stability] {name} attempt {attempt}/{attempts} "
+                      f"failed scenes={bad}", flush=True)
             time.sleep(45 * attempt)
 
     _run_with_retry("plan_stability.json",

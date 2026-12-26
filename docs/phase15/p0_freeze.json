@@ -35,5 +35,41 @@
     "tools/phase15/p0_freeze.py": "plan_snapshot",
     "/mnt/E/pixel2sim/runs_p15/p0/instrument_hash.json": "instrument_hash"
   },
-  "amendments": {}
+  "amendments": {
+    "configs/gate_p15.yaml": {
+      "current_hash": "9fb6dd2f2e85a090097f72bc55ff2f9ad060e5b7502f143809c44548a33be89c",
+      "reason": "debug fix: set anti-regression DINOv3 hard_min to exact P14 baseline parity (0.6584620916; rounded 0.6585 was unpassable) and document P4 per-point wallclock metric; no threshold relaxation of intent; archive checklist adds trigger-state/deviation-count checks",
+      "amended_at": "2026-12-26T18:12:15+08:00"
+    },
+    "docs/phase15/protocol.md": {
+      "current_hash": "29c7c979da6b019d713e24ddb867adbd60539d565edc73a007835974a59ec17c",
+      "reason": "debug fix: protocol wording synchronized with exact DINOv3 baseline parity, measured five-metric guardrail, and per-point wallclock semantics",
+      "amended_at": "2026-12-26T18:12:15+08:00"
+    },
+    "tools/phase15/final_gate.py": {
+      "current_hash": "153d03e820f7f313fb2a89d076b5fbe89b6afa6e9ee3c4021df5e40ff3e86a44",
+      "reason": "debug fix: json_has_key assertion support + independent F4 evidence checks (docs/D1/manifest/completion)",
+      "amended_at": "2026-12-26T18:12:15+08:00"
+    },
+    "tools/phase15/collect_gate_inputs.py": {
+      "current_hash": "4eb2ad190f7044c31003b18671a3f83facf4888bf56ae922d892a584c61367fb",
+      "reason": "debug fix: stop fabricating missing F1 decomposition/bucket fields; derive phase16 recommendation flag from archive file",
+      "amended_at": "2026-12-26T18:12:15+08:00"
+    },
+    "tools/phase15/clean_render_audit.py": {
+      "current_hash": "8ba81d83ebb99a71d5b48ee65101c70101cfef2395998408d6ba362c29f34209",
+      "reason": "debug fix: fifth check fails closed when appearance_params.json is missing/unparseable",
+      "amended_at": "2026-12-26T18:12:15+08:00"
+    },
+    "tests/unit/metrics/test_phase15_gate.py": {
+      "current_hash": "f9dc787ddad7a553bdf3ae8479c1fc9ea703334ae042cb3e38d5edbb2602ff22",
+      "reason": "debug fix: update frozen threshold assertion to exact baseline parity and add regression tests for guardrail/collector/checklist",
+      "amended_at": "2026-12-26T18:12:15+08:00"
+    },
+    "tools/phase15/p0_freeze.py": {
+      "current_hash": "17b6ea0a3ffb8aef0b61bc75a7a9f57ceb2880e650122ef42e23d32cda4a3985",
+      "reason": "debug fix: refuse to overwrite existing frozen manifest without --force",
+      "amended_at": "2026-12-26T18:12:15+08:00"
+    }
+  }
 }

@@ -39,7 +39,7 @@ F1① 全量列 Obj@25% ≥ **0.42** **且** 交付臂 Scene DINOv3 ≥ **0.65**
 | Scene DINOv3 | 0.6585（`sweep_it3`） | **0.6587**（`joint_light_tight_it3`） | — | 0.761 / 0.863 |
 | 合成 ΔE / lighting | 24.3037 / 9/9 | **24.3037 / 9/9**（P4 交付臂） | — | ≤20 / 全过 |
 | 真实域 YCB C5 | 5/5 | **4/5**（修复前 3/5；聚合缺陷修复后 000057 恢复；回退 −1） | — | ≥3/5 |
-| 真实域 lighting | 5/5 all-pass | **5/5 all-pass（0.0825）** | — | all-pass |
+| 真实域 lighting | 5/5 all-pass | **5/5 all-pass（0.0760）** | — | all-pass |
 | 真实域材质 ΔE | 34.8504 | **37.6273**（回退 +2.78） | — | ≤28 |
 | 规划三列（管线/冷启动/裸） | 1.0 / 0.4833 / 0.352 | **1.0 / 0.5417 / 0.352** | — | 管线 ≥0.9；裸披露 |
 | wrong_assignment（主桶） | 56/90（交换 30+中心 26） | **55/90（交换 29+中心 26）** | — | ≤20（硬） |
@@ -132,17 +132,26 @@ F1 终值、F2 判定树、F3 v11 终值。偏差补正链：
 ## 6. 终评、D1、封存与合并证据
 
 - `runs_p15/final_gate.json`：**F1 未达、F2 未达、F3 未达（硬，如实）、F4 过**
-  （archive_checklist 22/22 全过；user_approval_before_merge=true；
-  merged_to_main=true；merge_commit=`c20d8bd7f205aecb365f1664dbe148e3020181d3`；
-  frozen_files_checked=9；closeout_paper_tier=not_achieved）。
-- 冻结校验 `docs/phase15/freeze_verify.json`：ok（9 文件，0 amended）。
+  （archive_checklist 25/25 全过——终评 2026-12-26T18:12:50 于调试修复后复跑，
+  含时序/偏差计数检查；user_approval_before_merge=true；merged_to_main=true；
+  merge_commit=`c20d8bd7f205aecb365f1664dbe148e3020181d3`；frozen_files_checked=9；
+  frozen_amendments=7；closeout_paper_tier=not_achieved）。
+- 冻结校验 `docs/phase15/freeze_verify.json`：ok（9 文件；**封存时 0 amended，
+  调试修复期 +7 amendments**，全部为仪器修正/收紧、无阈值放宽，理由与原哈希见
+  `docs/phase15/p0_freeze.json::amendments`。其中 DINO 防回退 hard_min
+  0.6585→0.6584620916108925 为取整奇偶修正（= P14 基线等值原值，原字面 0.6585
+  反超基线 3.8e-5 致持平永不可达；F1 判定不依赖该条）。详见
+  `docs/phase15/acceptance_report.md §9`）。
 - 合并：`phase15` → `main` `--no-ff` merge commit **`c20d8bd`**（author
   `GimpelZhang`）；推送 `main` 与 `phase15` 成功（凭证取自
   `user_access_methods.txt`，未落盘打印）。
-- D1：基线 744 passed/30 skipped/0 failed（compare ok）；最终 D1 **759 passed /
-  30 skipped / 0 failed，compare ok=true**（commit `f9b68a6`；空闲机器重跑
-  `p15-d1-final2`；首次尝试 tire_inflator fit 漂移 attempt1 留痕，详见
-  `docs/phase15/acceptance_report.md §6`）。
+- D1：基线 744 passed/30 skipped/0 failed（compare ok）；封存时最终 D1 **759
+  passed / 30 skipped / 0 failed，compare ok=true**（commit `f9b68a6`；空闲机器
+  重跑 `p15-d1-final2`；首次尝试 tire_inflator fit 漂移 attempt1 留痕，详见
+  `docs/phase15/acceptance_report.md §6`）；**调试修复后全量 D1
+  （`p15-debug-d1b`，commit `c8c805e`，watchdog rc=0、3399.6 s）：run1/run2 各
+  784 passed / 30 skipped / 0 failed**，benchmark 30/30、scenes 5/5、objects
+  20/20，compare ok=true（补记见 `acceptance_report.md §9`）。
 - Phase 8–14 封存判定不追溯改判声明：本阶段不改变 P8–P14 任何既有判定与终值；
   P15 发现的求解器聚合缺陷与 P1/P2/P3/P4/P5 回退/未达均仅入 P15 记录与 Phase 16
   建议。

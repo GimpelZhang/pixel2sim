@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import os
+import sys
 import time
 from pathlib import Path
 from typing import Any, Iterator
@@ -26,7 +27,12 @@ def gpu_serial(label: str = "") -> Iterator[None]:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         handle = open(path, "a+")
-    except OSError:
+    except OSError as exc:
+        msg = (f"[gpu_lock] GPU serialize lock unavailable ({path}: "
+               f"{type(exc).__name__}: {exc}); running WITHOUT GPU lock")
+        if os.environ.get("P2S_GPU_SERIAL_STRICT", "0") in ("1", "true", "True"):
+            raise RuntimeError(msg) from exc
+        print(msg, file=sys.stderr, flush=True)
         yield
         return
     try:
