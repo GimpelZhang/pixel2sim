@@ -160,6 +160,8 @@ def extract_object_view_fingerprints(run_dir: Path, object_id: str,
     from PIL import Image
     from p2s.measurement.carving import _view_lookup, backproject_view
 
+    if p2_dir is None:
+        return []
     od = Path(run_dir) / "objects" / object_id
     mask_dir = od / "evidence" / "mask"
     depth_dir = od / "evidence" / "depth"

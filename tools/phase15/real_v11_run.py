@@ -56,6 +56,7 @@ RUN_ID = "ycb_v11"
 RUN_ROOT = WORK_ROOT / RUN_ID
 PLAN_CACHE_V11 = WORK_ROOT / "plan_cache_v11"
 P5_OUT = DATA_ROOT / "runs_p15" / "p5"
+APPEARANCE_FIT = P5_OUT / "appearance_v11_materials"
 APPEARANCE_RAW = P5_OUT / "appearance_v11_raw"
 APPEARANCE_V11 = P5_OUT / "appearance_v11"
 P14_SUMMARY = DATA_ROOT / "runs_p14" / "p3" / "real_v10_summary.json"
@@ -146,6 +147,160 @@ def stage_migrate(scenes: list[str]) -> dict[str, Any]:
     return report
 
 
+
+def stage_obb_gate(scenes: list[str]) -> dict[str, Any]:
+    """Carried Phase 13 OBB trust-gate matrix applied to the v11 runs."""
+    from p2s.measurement.obb_fit import aabb_from_obb, fit_obb_from_evidence
+    from p2s.measurement.prior_calibration import is_high_confidence
+    from p2s.scene.assembly import integrate
+    from p2s.scene.obb_gate import (build_gate_log, gate_summary,
+                                    write_gate_log)
+    from p2s.scene.placement_refine import _shift_facts_and_pose
+    from tools.phase12.real_v8_run import _evidence_union_box
+
+    calibrated = _read(DATA_ROOT / "runs_p12" / "p5" /
+                       "prior_calibration.json").get("priors") or {}
+    logs = []
+    report: dict[str, Any] = {"stage": "phase15_p5_obb_gate_carried",
+                              "scenes": {}, "model_calls": 0}
+    for scene in scenes:
+        run_dir = RUN_ROOT / scene
+        if not (run_dir / "scene" / "scene.xml").exists():
+            report["scenes"][scene] = {"error": "missing run"}
+            continue
+        plan = _read(run_dir / "scene" / "plan.json")
+        plan_map = {str(e.get("object_id")): e
+                    for e in plan.get("objects") or []}
+        objects_out = []
+        adopted = 0
+        for obj_dir in sorted(p for p in (run_dir / "objects").iterdir()
+                              if p.is_dir()):
+            oid = obj_dir.name
+            facts = _read(obj_dir / "facts.json")
+            box = facts.get("bbox") or {}
+            if box.get("center") is None:
+                continue
+            conf = facts.get("confidence") or {}
+            high_conf = is_high_confidence(conf, min_views=2)
+            cat = ((plan_map.get(oid) or {}).get("category")
+                   or facts.get("category") or "")
+            obb = fit_obb_from_evidence(obj_dir, category=cat or None,
+                                        priors=calibrated,
+                                        constrain=high_conf)
+            candidates = []
+            applied = None
+            if obb:
+                ub = _evidence_union_box(obj_dir)
+                n_views = int(obb.get("n_views") or 0)
+                n_avail = int((ub or {}).get("n_available_views") or n_views)
+                view_fraction = (float(n_views) / float(n_avail)
+                                 if n_avail > 0 else 0.0)
+                delta = (np.asarray(obb["aabb_center"], dtype=float)
+                         - np.asarray(box["center"], dtype=float))
+                shift = float(np.linalg.norm(delta))
+                candidates.append({
+                    "candidate": "accept", "replacement": "obb_box_fit",
+                    "n_views": n_views, "view_fraction": view_fraction,
+                    "center_shift_m": shift,
+                    "center_dispersion_m": float(
+                        (ub or {}).get("center_dispersion_m")
+                        or obb.get("center_dispersion_m") or 0.0),
+                    "obb_size": obb.get("size"),
+                    "facts_size": box.get("size"),
+                    "delta": delta.tolist(), "obb": obb,
+                })
+            else:
+                candidates.append({"candidate": "not_applicable",
+                                   "replacement": "obb_box_fit",
+                                   "n_views": 0})
+            objects_out.append({"object_id": oid, "candidates": candidates,
+                                "_obb": obb,
+                                "_delta": (candidates[0].get("delta")
+                                           if candidates else None)})
+        log = build_gate_log(scene, "real_ycb", [
+            {"object_id": o["object_id"],
+             "candidates": [{k: v for k, v in c.items()
+                             if k not in ("delta", "obb")}
+                            for c in o["candidates"]]}
+            for o in objects_out])
+        for obj, logged in zip(objects_out, log["objects"]):
+            for cand, dec in zip(obj["candidates"], logged["candidates"]):
+                if dec["decision"] == "accept" and obj.get("_obb") and \
+                        obj.get("_delta") is not None:
+                    oid = obj["object_id"]
+                    obj_dir = run_dir / "objects" / oid
+                    delta = np.asarray(obj["_delta"], dtype=float)
+                    new_bbox = aabb_from_obb(obj["_obb"])
+                    _shift_facts_and_pose(
+                        obj_dir, new_bbox=new_bbox, delta=delta,
+                        method="phase15_obb_gate_carried",
+                        extra={"n_views": cand.get("n_views"),
+                               "view_fraction": cand.get("view_fraction"),
+                               "center_shift_m": cand.get("center_shift_m")})
+                    applied = {"object_id": oid, **dec}
+                    adopted += 1
+        if adopted:
+            integrate(run_dir)
+        write_gate_log(run_dir, log)
+        logs.append(log)
+        report["scenes"][scene] = {
+            "n_candidates": log["summary"]["n_candidates"],
+            "n_accepted": log["summary"]["n_accepted"],
+            "n_rejected": log["summary"]["n_rejected"],
+            "log_coverage_fraction": log["summary"]["log_coverage_fraction"],
+        }
+        print(f"[v11-gate] {scene}: candidates={log['summary']['n_candidates']} "
+              f"accepted={log['summary']['n_accepted']}", flush=True)
+    report["gate_summary"] = gate_summary(logs)
+    _write(P5_OUT / "obb_gate_summary.json", report)
+    return report
+
+
+def stage_spacing(scenes: list[str]) -> dict[str, Any]:
+    from p2s.agents.plan_spacing import enforce_plan_spacing
+
+    report: dict[str, Any] = {"stage": "phase15_p5_plan_spacing",
+                              "scenes": {}}
+    for scene in scenes:
+        plan_path = RUN_ROOT / scene / "scene" / "plan.json"
+        plan = _read(plan_path)
+        clean, rep = enforce_plan_spacing(plan)
+        _write(plan_path, clean)
+        _write(RUN_ROOT / scene / "scene" / "plan_spacing_report.json", rep)
+        report["scenes"][scene] = rep
+        print(f"[v11-spacing] {scene}: input={rep.get('n_input')} "
+              f"kept={rep.get('n_kept')} merged={rep.get('n_merged')} "
+              f"dup={rep.get('duplicate_or_stacking_new')}", flush=True)
+    report["duplicate_or_stacking_new_total"] = int(sum(
+        v.get("duplicate_or_stacking_new") or 0
+        for v in report["scenes"].values()))
+    _write(P5_OUT / "plan_spacing_summary.json", report)
+    return report
+
+
+def stage_collision(scenes: list[str]) -> dict[str, Any]:
+    from p2s.scene.collision_solve import solve_scene
+
+    report: dict[str, Any] = {"stage": "phase15_p5_collision_solve",
+                              "scenes": {}}
+    for scene in scenes:
+        run_dir = RUN_ROOT / scene
+        if not (run_dir / "scene" / "scene.xml").exists():
+            report["scenes"][scene] = {"error": "missing scene"}
+            continue
+        res = solve_scene(run_dir, apply=True)
+        report["scenes"][scene] = {
+            "before": res.get("before"), "after": res.get("after"),
+            "yaw_changes_deg": res.get("yaw_changes_deg"),
+            "translations_m": res.get("translations_m"),
+        }
+        print(f"[v11-collision] {scene}: pairs "
+              f"{(res.get('before') or {}).get('n_pairs')} -> "
+              f"{(res.get('after') or {}).get('n_pairs')}", flush=True)
+    _write(P5_OUT / "collision_solve_summary.json", report)
+    return report
+
+
 def stage_repair(scenes: list[str]) -> dict[str, Any]:
     from p2s.scene.collision_solve import solve_scene_distance
 
@@ -158,23 +313,39 @@ def stage_repair(scenes: list[str]) -> dict[str, Any]:
             report["scenes"][scene] = {"error": "missing run"}
             continue
         before = _read(run_dir / "real_summary.json")
-        res = solve_scene_distance(run_dir, apply=True, max_iters=40,
-                                   tol_m=0.002)
+        rounds = []
+        last = {}
+        prev_viol = None
+        for round_index in range(1, 4):
+            res = solve_scene_distance(run_dir, apply=True, max_iters=40,
+                                       tol_m=0.002)
+            last = res
+            rounds.append({
+                "round": round_index,
+                "initial_violations": res.get("initial_violations"),
+                "final_violations": res.get("final_violations"),
+                "n_steps": res.get("n_steps"),
+                "deltas": res.get("deltas"),
+            })
+            final_viol = res.get("final_violations")
+            if final_viol in (0, None) or final_viol == prev_viol:
+                break
+            prev_viol = final_viol
         report["scenes"][scene] = {
-            "rounds": 1,
-            "initial_violations": res.get("initial_violations"),
-            "final_violations": res.get("final_violations"),
-            "initial_min_distance_m": res.get("initial_min_distance_m"),
-            "final_min_distance_m": res.get("final_min_distance_m"),
-            "n_steps": res.get("n_steps"),
-            "steps": res.get("steps"),
-            "deltas": res.get("deltas"),
+            "rounds": len(rounds),
+            "initial_violations": rounds[0].get("initial_violations")
+            if rounds else None,
+            "final_violations": last.get("final_violations"),
+            "initial_min_distance_m": last.get("initial_min_distance_m"),
+            "final_min_distance_m": last.get("final_min_distance_m"),
+            "round_log": rounds,
             "before_summary": {k: before.get(k) for k in (
                 "ppen_percent", "max_penetration_m", "c5_ok")},
         }
         print(f"[v11-repair] {scene}: violations "
-              f"{res.get('initial_violations')} -> {res.get('final_violations')} "
-              f"steps={res.get('n_steps')}", flush=True)
+              f"{report['scenes'][scene]['initial_violations']} -> "
+              f"{report['scenes'][scene]['final_violations']} "
+              f"rounds={len(rounds)}", flush=True)
     _write(P5_OUT / "repair_report.json", report)
     return report
 
@@ -243,8 +414,8 @@ def stage_appearance(scenes: list[str]) -> dict[str, Any]:
         if not (src / "scene" / "scene.xml").exists():
             report["scenes"][scene] = {"adopted": False, "error": "missing run"}
             continue
-        fit_run_v2(src, cameras, ADAPTED / scene, APPEARANCE_RAW / scene)
-        fit_scene(APPEARANCE_RAW / scene, cameras, ADAPTED / scene,
+        fit_run_v2(src, cameras, ADAPTED / scene, APPEARANCE_FIT / scene)
+        fit_scene(APPEARANCE_FIT / scene, cameras, ADAPTED / scene,
                   APPEARANCE_RAW / scene, fit_structure=False,
                   fit_objects=False, fit_lighting=True,
                   lighting_iterations=4, lighting_gain_mode="balanced")
@@ -393,7 +564,8 @@ def stage_stability(scenes: list[str]) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stage", default="all",
-                        choices=["run", "migrate", "repair", "score",
+                        choices=["run", "migrate", "gate", "spacing",
+                                 "collision", "repair", "score",
                                  "appearance", "boundary", "stability",
                                  "summary", "all"])
     parser.add_argument("--scenes", default=",".join(SCENES))
@@ -407,6 +579,12 @@ def main(argv: list[str] | None = None) -> int:
             return rc
     if args.stage in ("migrate", "all"):
         stage_migrate(scenes)
+    if args.stage in ("gate", "all"):
+        stage_obb_gate(scenes)
+    if args.stage in ("spacing", "all"):
+        stage_spacing(scenes)
+    if args.stage in ("collision", "all"):
+        stage_collision(scenes)
     if args.stage in ("repair", "all"):
         stage_repair(scenes)
     if args.stage in ("score", "all") or args.stage == "repair":

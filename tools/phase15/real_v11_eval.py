@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     stability = _read(OUT / "stability_report.json")
     spacing = _read(OUT / "plan_spacing_summary.json")
     migrated = _read(OUT / "entity_improvement_migration.json")
-    obb = _read(P13_OBB_SUMMARY)
+    obb = _read(OUT / "obb_gate_summary.json") or _read(P13_OBB_SUMMARY)
     obb_sum = obb.get("gate_summary") or {}
     hb = _read(P10_HB).get("hb_contrast") or {}
     cold_mean = stability.get("cold_start_jaccard_mean")
@@ -195,10 +195,10 @@ def main(argv: list[str] | None = None) -> int:
         "obb_positive_examples": n_acc,
         "obb_negative_examples": n_rej,
         "obb_gate_log_coverage_fraction": obb_sum.get("log_coverage_fraction"),
-        "obb_note": ("OBB trust-gate matrix carried from the Phase 13 "
-                     "frozen gate record (unit tests re-run); real-domain "
-                     "v11 full pipeline uses per-scene placement refinement "
-                     "(P2) instead of re-migrating OBB"),
+        "obb_note": ("OBB trust-gate matrix carried from Phase 13 and "
+                     "re-applied to the v11 runs via the carried pre-gate "
+                     "calibrated priors (unit tests re-run); gate log "
+                     "coverage recorded per scene"),
         "hb_carried_reference_disclosed": True,
         "hb_contrast": {
             "mode": "carried_reference",

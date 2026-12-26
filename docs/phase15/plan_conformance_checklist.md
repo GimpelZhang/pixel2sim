@@ -18,6 +18,9 @@
 - [x] CP0 预算/交付物与 `gate_p15.yaml::budget` 一致（典型 562 / 最坏 ≤1,000；
       receipts 口径；P4 扫掠 ≤12 点、单点 ≤10 min、零模型调用；P5 v11 全管线重跑
       预算按 332 起）。
+- [x] CP1（p2s_design 2026-12-26/27）：P0 细分/桥表通过；P1 严格 3 视图共识采纳、
+      2 视图变体拒绝（「可分辨≠可物化」入档）；P2/P3 回退确认；组合交付臂
+      `p15_combination` 确认；结构性结论固化（档线缺口现范式不可闭合）。
 
 ## 2. §1 验收项 → 门禁字段映射
 
@@ -47,10 +50,10 @@
 | 路径 | 任务 | 状态 |
 | :--- | :--- | :--- |
 | `tools/phase15/assignment_bucket_audit.py` | P0 | 已完成（56 桶机读表：交换 30/中心 26，逐对象可追溯+证据链接+迁移衔接） |
-| `src/p2s/measurement/instance_fingerprint.py` | P1 | 待完成 |
-| `src/p2s/scene/placement_refine_v2.py` | P2 | 待完成 |
-| `src/p2s/scene/coverage_adjacency_v2.py` | P3 | 待完成 |
-| `src/p2s/appearance/joint_semantic_photo.py` | P4 | 待完成 |
+| `src/p2s/measurement/instance_fingerprint.py` | P1 | 已完成（采纳：+1 Obj、OCD −0.65cm、覆盖 47.9124%；五查 9/9；2 视图变体拒绝） |
+| `src/p2s/scene/placement_refine_v2.py` | P2 | 已完成（三变体 OCD 劣化→护栏拒绝，已实现未采纳；中心桶 26 残留） |
+| `src/p2s/scene/coverage_adjacency_v2.py` | P3 | 已完成（覆盖记账 v2 等值修正；邻接重试拒绝；Pair/邻接/覆盖未达如实） |
+| `src/p2s/appearance/joint_semantic_photo.py` | P4 | 已实现（待运行：12 点有界联合探针） |
 | `configs/gate_p15.yaml`、`docs/phase15/protocol.md`、`docs/phase15/p0_freeze.json` 等 9 文件冻结 | P0 | 冻结（verify ok，9 文件 0 amended） |
 
 ## 4. 交付前（P6）
