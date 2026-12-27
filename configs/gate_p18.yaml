@@ -1,0 +1,390 @@
+# Phase 18 frozen gate configuration (plan v2, P0 2026-12-27).
+# Measurement-reconstruction paradigm change; perception inputs / instrument /
+# model configuration unchanged.  Thresholds / aggregation / denominators /
+# comparison sets / failure rules / budget / archive checklist are frozen.
+version: phase18_gate_v1
+protocol_version: phase18_protocol_v1
+written: "2026-12-27"
+plan_version: phase18_plan_v2
+plan_path: /home/junchuan/robot/pixel2sim_phase18_plan.md
+plan_sha256: 1e12526b1f079663bf9b8d00f0a3cac237e8df9bc86ef6b387299b64e965c7fb
+plan_size_bytes: 28362
+worker_started_at: "2026-12-27T15:33:24+08:00"
+baseline_source_commit: 635156c
+baseline_runs_root: /mnt/E/pixel2sim/runs_p17
+runs_root: /mnt/E/pixel2sim/runs_p18
+regression_root: /mnt/E/pixel2sim/regression_p18
+
+instrument:
+  assignment_primary: semantic_v2
+  alignment_primary: umeyama
+  frozen: true
+  implementation_hash_file: /mnt/E/pixel2sim/runs_p18/p0/instrument_hash.json
+  combined_sha256: 5d4983dc8a8cc1971c2346caef8e8924cc4ec72290fa8050b5ec5b572d26d181
+  zero_switch: true
+
+method_deviation:
+  disclosed: true
+  paper_baseline: "A.2.1 box lift + carving"
+  this_phase: "multi-view depth fusion + reconstruction + shape completion; program fitted to geometry"
+  statement: "方法偏离论文的显式标注：以性能为纲的刻意偏离，如实入档不冒充论文机制"
+
+scenes:
+  synthetic:
+    - robocasa_layout02_style01
+    - robocasa_layout03_style01
+    - robocasa_layout04_style03
+    - robocasa_layout05_style05
+    - robocasa_layout06_style01
+    - robocasa_layout07_style07
+    - robocasa_layout08_style01
+    - robocasa_layout09_style09
+    - robocasa_layout10_style01
+
+matched_set:
+  metadata_only: true
+  same_set_frozen_file: runs_p18/p0/matched_set_frozen.json
+  file_sha256: 1db3d2a70c0d74e355d9252657db8a2079a3e9e2c9f702ac45160d1b39df5c41
+  objects_count: 57
+  pairs_count: 58
+
+coverage_denominator:
+  file: runs_p18/p0/gt_composites_frozen.json
+  payload_sha256: 95a845dbae27427478fd2c2d140293616e96cc465a3ae9caa8f91aa8e558fa72
+  denominator_m2: 2041.2063780542849
+
+baseline:
+  obj_at_25_full: 0.34444444444444444
+  obj_at_25_passed_full: 31
+  gt_objects_total: 90
+  obj_at_25_same_set: 0.5263157894736842
+  pair_at_10cm_full: 0.05759123805100816
+  pair_at_10cm_same_set: 0.10344827586206896
+  ocd_cm_full: 79.29250922750487
+  ocd_cm_same_set: 81.7817580348386
+  adjacency_pair_offset_median_m: 1.2898217212280234
+  measurement_residual_share: 0.8192703268828632
+  closed_coverage_fixed_denominator_percent: 47.912415341920315
+  wrong_assignment_total: 55
+  delivered_arm_dinov3_floor: 0.6584620916108925
+  delivered_arm_dinov3_measured: 0.661369156758015
+  ycb_c5_passed: 4
+  ycb_c5_total: 5
+  real_lighting_value: 0.07600044300325771
+  material_delta_e_real: 37.62726844777205
+
+aggregation:
+  equal_weight_scenes: 9
+  placement_failed_fill: 0.0
+  ocd_failed_fill: worst_observed
+  same_set_and_full_dual_column_required: true
+
+guardrail:
+  five_metrics:
+    - obj_at_25_full
+    - pair_at_10cm_full
+    - closed_coverage_fixed_denominator_percent
+    - ocd_cm_full
+    - delivered_arm_dinov3
+  higher_is_better: [obj_at_25_full, pair_at_10cm_full,
+                     closed_coverage_fixed_denominator_percent,
+                     delivered_arm_dinov3]
+  lower_is_better: [ocd_cm_full]
+  eps: 1.0e-9
+  off_arm: /mnt/E/pixel2sim/runs_p17/p0/off_arm_repaired
+  off_arm_reproduction_tolerance: 1.0e-3
+  off_arm_reproduction_dinov3_baseline: 0.661369156758015
+  off_arm_reproduction_geometry_exact_zero: true
+  absolute_floor_dinov3: 0.6584620916108925
+  two_state_baseline:
+    obj_at_25_full: 0.34444444444444444
+    pair_at_10cm_full: 0.05759123805100816
+    closed_coverage_fixed_denominator_percent: 47.912415341920315
+    ocd_cm_full: 79.29250922750487
+    delivered_arm_dinov3: 0.661369156758015
+  required_delta_fields:
+    - obj_at_25_full
+    - pair_at_10cm_full
+    - ocd_cm_full
+    - closed_coverage_fixed_denominator_percent
+    - delivered_arm_dinov3
+    - measurement_residual_share
+  incremental_two_state:
+    P1: {off: base, on: P1}
+    P2: {off: P1_on, on: P1_plus_P2}
+    P3: {off: P1_plus_P2_on, on: P1_plus_P2_plus_P3}
+    full_stack_vs_base: true
+  independent_switches: [P2S_GEOMETRY_RECON, P2S_FACTS_FROM_GEOMETRY, P2S_PROGRAM_FROM_GEOMETRY]
+
+geometry_observation_gates:
+  visible_surface_reprojection_iou_min: 0.90
+  area_growth_max: 1.5
+  hidden_inner_shell_count: 0
+  duplicate_faces: 0
+  self_intersections: 0
+  completion_fraction_max_per_object: 0.35
+
+camera_self_consistency_spec:
+  objective: cross_view_depth_consistency_only
+  rotation_bound_deg: 1.0
+  translation_bound_m: 0.015
+  scale_fixed: true
+  no_silhouette_term: true
+  no_shape_term: true
+  no_constant_term: true
+  no_pose_term: true
+  eval_side_camera_error_diagnostic: true
+  rollback_on_any_degradation: true
+  p16_joint_fit_not_reopened: true
+
+gt_free_runtime:
+  all_mechanisms: true
+  category_prior_source: fixture_priors_unsupervised_calibration
+  gt_size_table_forbidden: true
+  p0_diag_eval_side_only: true
+  gt_artifacts_never_feed_runtime: true
+
+F1:
+  task: instance_geometry_reconstruction
+  mechanism: p1_geometry_reconstruction
+  acceptance: F1
+  prereg:
+    coverage_a_min: 0.70
+    coverage_b_min: 0.60
+    coverage_b_covered_threshold: 0.50
+    eligible_min_gt_visible_views: 2
+    eligible_min_visible_rate: 0.20
+    reprojection_depth_residual_median_max_m: 0.05
+    completion_fraction_max_per_object: 0.35
+    prototype_gate_cp0b:
+      coverage_min: 0.50
+      residual_median_max_m: 0.08
+      wall_seconds_max_per_scene: 1200
+  gates:
+    implementation:
+      flags:
+        - tsdf_2cm_visibility_weighted
+        - scale_alignment_le_2pct
+        - marching_cubes_largest_component
+        - completion_labelled_and_capped
+        - camera_micro_correction_depth_consistency_only
+        - untrusted_keeps_original_measurement
+    positive_gates:
+      coverage_a: {min: 0.70}
+      coverage_b: {min: 0.60}
+      reprojection_depth_residual_median_m: {max: 0.05}
+      completion_fraction_per_object: {max: 0.35}
+    two_state: {arms: [off, on], off_arm: base, on_arm: P1, model_calls_max: 0, scenes_total: 9}
+    honest_reporting:
+      required_delta_fields:
+        - obj_at_25_full
+        - pair_at_10cm_full
+        - ocd_cm_full
+        - closed_coverage_fixed_denominator_percent
+        - delivered_arm_dinov3
+        - measurement_residual_share
+
+F2:
+  task: facts_from_geometry_and_delivery_chain
+  mechanism: p2_facts_from_geometry
+  acceptance: F2
+  prereg:
+    facts_source: visibility_weighted_aabb_obb_of_reconstructed_geometry
+    fact_source_consistency_audit: no_gt_leak
+    delivery_chain_conditional_repair:
+      trigger: "three_way_error delivery_damage_count>0.2m >= 10"
+      triggered: true
+      off_arm: base
+      on_arm: base_plus_delivery_chain_repair
+    incremental_off: P1_on
+    incremental_on: P1_plus_P2
+  gates:
+    implementation:
+      flags:
+        - facts_center_size_from_geometry
+        - fitted_facts_harness_only
+        - delivery_chain_repair_two_state
+    two_state: {arms: [off, on], model_calls_max: 0, scenes_total: 9}
+    honest_reporting:
+      required_delta_fields:
+        - obj_at_25_full
+        - pair_at_10cm_full
+        - ocd_cm_full
+        - closed_coverage_fixed_denominator_percent
+        - delivered_arm_dinov3
+        - measurement_residual_share
+
+F3:
+  task: program_induction_observation_constrained
+  mechanism: p3_program_from_geometry
+  acceptance: F3
+  prereg:
+    fit_loss: chamfer_plus_multiview_silhouette_iou_plus_depth_residual
+    parity:
+      bbox_delta_m_max: 0.005
+      silhouette_iou_min: 0.97
+    anti_inflation:
+      visible_surface_reprojection_iou_min: 0.90
+      area_growth_max: 1.5
+      hidden_inner_shell: 0
+      duplicate_faces: 0
+      self_intersections: 0
+      completion_fraction_max: 0.35
+  gates:
+    implementation:
+      flags:
+        - program_fit_to_geometry
+        - blender_parity
+        - anti_inflation_four_assertions
+    two_state: {arms: [off, on], off_arm: P1_plus_P2_on, on_arm: P1_plus_P2_plus_P3, model_calls_max: 100, scenes_total: 9}
+    honest_reporting:
+      required_delta_fields:
+        - obj_at_25_full
+        - pair_at_10cm_full
+        - ocd_cm_full
+        - closed_coverage_fixed_denominator_percent
+        - delivered_arm_dinov3
+        - measurement_residual_share
+
+F4:
+  task: final_evaluation_and_closeout_v8
+  closeout_paper_tier_rule: "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65"
+  tier_formula_check:
+    path: configs/gate_p18.yaml
+    json_path: F4.closeout_paper_tier_rule
+    equals: "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65"
+  delivery_arm_combination:
+    hard: true
+    guardrail_five_metrics: true
+    independent_switches_two_state_table: true
+    reject_mechanism_on_any_degradation: true
+    disclose_realized_not_adopted: true
+    neutral_not_adopted_separate_list: true
+  real_domain_non_regression:
+    hard: true
+    ycb_c5_hard_min: 4
+    ycb_c5_total: 5
+    lighting_all_scenes_passed: true
+    material_delta_e_real_hard_max: 37.63
+    rerun_if_delivery_arm_changed: true
+  closeout_v8:
+    required_records:
+      - tier_formula_and_verdict
+      - three_column_final_table
+      - incremental_two_state_table
+      - paradigm_change_argument
+      - five_ceiling_lineage
+      - phase19_dual_recommendations
+  d1_final:
+    compare_ok_required: true
+    path: regression_p18/final/comparison.json
+  freeze_required:
+    file_level_count: 9
+    categories: [gate, protocol, final_gate, collect_gate_inputs, verify_freeze,
+                 audit, unit_test, plan_snapshot, instrument_hash]
+    manifest: docs/phase18/p0_freeze.json
+  archive_checklist:
+    - id: mechanism_results_final_table
+      check: {path: docs/phase18/closeout_assessment_v8.md, assert: contains, value: "三列终表"}
+    - id: bridge_table_prereg
+      check: {path: runs_p18/p0/bridge_table.json, assert: json_truthy, value: "sensitivity_rows"}
+    - id: extent_attribution
+      check: {path: runs_p18/p0/extent_attribution.json, assert: json_truthy, value: "n_extent"}
+    - id: three_way_error_audit
+      check: {path: runs_p18/p0/three_way_error.json, assert: json_truthy, value: "aggregate"}
+    - id: oracle_arm_audit_real_flaws
+      check: {path: runs_p18/p0/oracle_arm_audit.json, assert: json_truthy, value: "flaw_1_runtime_mask_fallback"}
+    - id: perception_ceiling_wording_note
+      check: {path: docs/phase13/perception_ceiling.md, assert: contains, value: "Phase 18 P0 只读注记"}
+    - id: off_arm_repro_check
+      check: {path: runs_p18/p0/off_arm_reproduction.json, assert: json_truthy, value: "passed"}
+    - id: prototype_gate_cp0b
+      check: {path: runs_p18/p0/prototype_gate/prototype_gate.json, assert: json_truthy, value: "aggregate"}
+    - id: geometry_observation_consistency_gates
+      check: {path: configs/gate_p18.yaml, assert: json_truthy, value: "geometry_observation_gates"}
+    - id: anti_inflation_assertions
+      check: {path: runs_p18/p3/program_from_geometry_summary.json, assert: json_has_key, value: "anti_inflation_audit"}
+    - id: camera_self_consistency_spec
+      check: {path: runs_p18/p1/geometry_reconstruction_summary.json, assert: json_has_key, value: "camera_micro_correction"}
+    - id: method_divergence_disclosed
+      check: {path: docs/phase18/protocol.md, assert: contains, value: "方法偏离论文"}
+    - id: gt_free_scans
+      check: {path: runs_p18/p1/geometry_reconstruction_summary.json, assert: json_truthy, value: "gt_free_verified"}
+    - id: category_prior_gt_free_source
+      check: {path: runs_p18/p1/geometry_reconstruction_summary.json, assert: json_truthy, value: "category_prior_source"}
+    - id: untrusted_view_wiring
+      check: {path: runs_p18/p1/geometry_reconstruction_summary.json, assert: json_truthy, value: "untrusted_wiring"}
+    - id: arm_build_symlink_guard
+      check: {path: runs_p18/p5/arm_build_symlink_guard.json, assert: json_truthy, value: "passed"}
+    - id: incremental_two_state_table
+      check: {path: docs/phase18/closeout_assessment_v8.md, assert: contains, value: "增量两态"}
+    - id: guardrail_adoption_log
+      check: {path: runs_p18/p5/mechanism_summary.json, assert: json_truthy, value: "guardrail_adoption_log"}
+    - id: neutral_not_adopted_list
+      check: {path: runs_p18/p5/mechanism_summary.json, assert: json_has_key, value: "neutral_not_adopted_list"}
+    - id: negative_results_index
+      check: {path: runs_p18/p5/negative_results_index.json, assert: json_truthy, value: "all_linked"}
+    - id: tier_rule_formula_frozen
+      check: {path: configs/gate_p18.yaml, assert: json_equals, value: "F4.closeout_paper_tier_rule", equals: "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65"}
+    - id: five_ceiling_lineage
+      check:
+        assert: all_files_exist
+        values:
+          - docs/phase9/deep_orchestration.md
+          - docs/phase10/model_critic_pilot.md
+          - docs/phase10/room_structure.md
+          - docs/phase11/appearance_closure.md
+          - docs/phase13/perception_ceiling.md
+          - docs/phase14/photometric.md
+          - docs/phase15/delta_e_probe.md
+          - docs/phase16/closeout_assessment_v6.md
+    - id: ceiling4_maintained
+      check: {path: runs_p18/p5/mechanism_summary.json, assert: json_truthy, value: "ceiling4_maintained"}
+    - id: clean_sixth_check
+      check: {path: runs_p18/p5/clean_sixth_check.json, assert: json_truthy, value: "passed"}
+    - id: p16_rejected_not_reopened
+      check: {path: runs_p18/p5/mechanism_summary.json, assert: json_truthy, value: "p16_rejected_not_reopened"}
+    - id: budget_receipts
+      check: {path: runs_p18/p5/budget_receipts.json, assert: json_le, value: "total_receipts", limit: 1000}
+    - id: migration_matrix_updated
+      check: {path: runs_p18/p5/migration_matrix.json, assert: json_truthy, value: "mechanisms"}
+    - id: consistency_checklist_recorded
+      check: {path: docs/phase18/plan_conformance_checklist.md, assert: exists}
+    - id: d1_final_compare_ok
+      check: {path: regression_p18/final/comparison.json, assert: json_truthy, value: "ok"}
+    - id: freeze_verify_ok
+      check: {path: docs/phase18/freeze_verify.json, assert: json_truthy, value: "ok"}
+    - id: phase19_dual_recommendation
+      check: {path: runs_p18/p5/phase19_recommendations.json, assert: json_truthy, value: "continue.resource_estimate"}
+    - id: user_approval_and_merge
+      check: {path: runs_p18/p5/closeout_summary.json, assert: json_truthy, value: "merged_to_main"}
+
+budget:
+  counting_unit: receipts
+  table:
+    deterministic_p0_p1_p2: {typical: 0, worst_case_max: 0}
+    p3_program_induction: {typical: 0, worst_case_max: 100}
+    p4_real_domain_conditional_rerun: {typical: 0, worst_case_max: 700}
+    spare: {typical: 50, worst_case_max: 50}
+    total: {typical_no_rerun: 50, typical_with_rerun: 390, worst_case_max: 1000}
+  fuse_rule: "budget fuse: stop and report consumption"
+
+discipline:
+  gate_tightening_only: true
+  no_threshold_change_mid_phase: true
+  no_trust_drop: true
+  no_score_inflation: true
+  instrument_zero_switch: true
+  semantic_v2_evaluator_frozen: true
+  texture_discipline_v2: true
+  clean_audit_five_check: true
+  arm_build_symlink_guard: true
+  arm_build_materialized_no_symlinks: true
+  gt_free_runtime: true
+  prereg_ranges_unrevisable: true
+  sealed_phases_8_to_17_no_retroactive_rejudging: true
+  p13_verdict_not_rejudged: true
+  p16_rejected_mechanisms_not_reopened: true
+  p17_recommendation_record_not_rewritten: true
+  five_ceiling_lineage_maintained: true
+  ceiling4_maintained: true

@@ -1,0 +1,79 @@
+{
+  "ok": true,
+  "files": {
+    "configs/gate_p18.yaml": {
+      "ok": true,
+      "hash": "8341f60d59928f02cd4fddcf393facce466336a12fdc1b3e92d8f1f7438a6927",
+      "status": "unchanged"
+    },
+    "docs/phase18/protocol.md": {
+      "ok": true,
+      "hash": "6776d7d9dec286d4390778a90bef091ff727bc45e9c115fdd35c28f108684cfa",
+      "status": "unchanged"
+    },
+    "tools/phase18/final_gate.py": {
+      "ok": true,
+      "hash": "6d3242f862303ff7bab5832cae7979e5c07f97b0063559c2e6f6afea862cf223",
+      "status": "amended",
+      "reason": "amendment #1 (tightening/clarification): F1/F2/F3 gates require five-metric guardrail_passed true per plan \"\u4e24\u6001+\u62a4\u680f\" acceptance; no threshold change"
+    },
+    "tools/phase18/collect_gate_inputs.py": {
+      "ok": true,
+      "hash": "f2ae796c69d40f4e1e578401204371fa2d37dbdf5abab5925ed8315ec0314fb5",
+      "status": "unchanged"
+    },
+    "tools/phase18/verify_freeze.py": {
+      "ok": true,
+      "hash": "913a2498612fbf441df7cd5ef1c380a64314129cd84cda0ab3cc40606d6a4eb3",
+      "status": "amended",
+      "reason": "amendment #1: honor amendments for attached files too (no threshold change)"
+    },
+    "tools/phase18/clean_render_audit.py": {
+      "ok": true,
+      "hash": "b3185ba01f87d1619e60ab81f5df38c3b5e595dbb36654275cb438b867a08945",
+      "status": "amended",
+      "reason": "amendment #1: add repo/src sys.path bootstrap so the audit runs in the container (no threshold change)"
+    },
+    "tests/unit/metrics/test_phase18_gate.py": {
+      "ok": true,
+      "hash": "df1b162e5fab4e391832783e2a56099ec43c56aa33e709a1e1edf73b37bb194e",
+      "status": "unchanged"
+    },
+    "tools/phase18/p0_freeze.py": {
+      "ok": true,
+      "hash": "bb2acaafcb50198c3edcb832698574c4362750c917714a82d7f27f1b4fcd7cbf",
+      "status": "unchanged"
+    },
+    "/mnt/E/pixel2sim/runs_p18/p0/instrument_hash.json": {
+      "ok": true,
+      "hash": "cfaa2d44ebd9de2db995afc227644bac9997ef78c7cc7c47b746b342d927a24d",
+      "status": "unchanged"
+    }
+  },
+  "attached_files": {
+    "docs/phase18/bridge_table.md": {
+      "ok": true,
+      "hash": "8930cfc692a4ee0ad604bb8194e1e9e5ffd8a0a804d8ec16c3759118ebe4bf86",
+      "status": "unchanged"
+    },
+    "/mnt/E/pixel2sim/runs_p18/p0/bridge_table.json": {
+      "ok": true,
+      "hash": "7ec362d077a1e633cb31ee8c74b15d25f1ee2486e85d48576b1d19fae7ee28ae",
+      "status": "amended",
+      "reason": "amendment #1 (sensitivity row): attribution_disambiguation summary per p2s_design ruling 2026-12-27"
+    },
+    "docs/phase18/specs.md": {
+      "ok": true,
+      "hash": "bb4cdca1c23bfd8a4a4565ddddb06aacd74d5333f13165892e6dad3456eb380f",
+      "status": "unchanged"
+    },
+    "/mnt/E/pixel2sim/runs_p18/p0/specs.json": {
+      "ok": true,
+      "hash": "afe0db31d8ce4c3559c6c615011e49f343d6a26488ef43e41f6b314bf7ca505b",
+      "status": "amended",
+      "reason": "amendment #1: regenerated with >=5% component spec + same frozen gates (no threshold change)"
+    }
+  },
+  "n_files": 9,
+  "n_amended": 3
+}
