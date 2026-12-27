@@ -1,0 +1,74 @@
+{
+  "ok": true,
+  "files": {
+    "configs/gate_p17.yaml": {
+      "ok": true,
+      "hash": "545e5f49885a52588b8e0409ed4f1bf36eadb03c87d6caa2645ba76e31a1af85",
+      "status": "amended",
+      "reason": "amendment #2 (clarification, no threshold relaxation): archive_checklist p3b_geometry_anti_inflation checks anti_inflation_audit_recorded (audit recorded, not pass) and neutral_not_adopted_list checks key presence (empty neutral list is valid); honest rejected mechanisms can still archive; thresholds unchanged"
+    },
+    "docs/phase17/protocol.md": {
+      "ok": true,
+      "hash": "696d7eecefe7421f3c7a4652bc248b87a52404a8d291dd842ec88dbe8ca4b04a",
+      "status": "amended",
+      "reason": "amendment #1 (incident recovery): off-arm path updated to runs_p17/p0/off_arm_repaired; incident disclosure and arm-build symlink guard discipline added; baselines unchanged"
+    },
+    "tools/phase17/final_gate.py": {
+      "ok": true,
+      "hash": "fc14fe46ec2008f3e9569535ffeaee8350fee54a4b7031619ea26262477b7088",
+      "status": "unchanged"
+    },
+    "tools/phase17/collect_gate_inputs.py": {
+      "ok": true,
+      "hash": "384415798f73f217ecd6a93b4da7191121004647befeaed094e2132d3cb763a4",
+      "status": "unchanged"
+    },
+    "tools/phase17/verify_freeze.py": {
+      "ok": true,
+      "hash": "7924df577db394a035de9747b435276614bf056a224ffce22bd2fa28f9ec9503",
+      "status": "unchanged"
+    },
+    "tools/phase17/clean_render_audit.py": {
+      "ok": true,
+      "hash": "b4ee387ef5d2d1d31b027094c109356bba24776598a7c94e053a006795a14d47",
+      "status": "amended",
+      "reason": "amendment #1 (incident recovery / tightening): added arm tree symlink-free assertion (arm_build_symlink_free) to the clean audit pass condition"
+    },
+    "tests/unit/metrics/test_phase17_gate.py": {
+      "ok": true,
+      "hash": "491b095583c1d698e608cecf825d6b6c21be92960354c862ab6e96c42deff86e",
+      "status": "amended",
+      "reason": "amendment #1 (incident recovery): archive_checklist count 24 -> 25 (arm_build_symlink_guard) and id assertion updated"
+    },
+    "tools/phase17/p0_freeze.py": {
+      "ok": true,
+      "hash": "061ab2ebddda90e8fe63bb6a54faf85d3ca56607dfeac9b31c496b0ec02e7d75",
+      "status": "unchanged"
+    },
+    "/mnt/E/pixel2sim/runs_p17/p0/instrument_hash.json": {
+      "ok": true,
+      "hash": "cfaa2d44ebd9de2db995afc227644bac9997ef78c7cc7c47b746b342d927a24d",
+      "status": "unchanged"
+    }
+  },
+  "attached_files": {
+    "docs/phase17/bridge_table.md": {
+      "ok": true,
+      "hash": "b196df1d23e5002715b554643ca90fd36d324cb7fe6bc94609caa50a52e89632"
+    },
+    "/mnt/E/pixel2sim/runs_p17/p0/bridge_table.json": {
+      "ok": true,
+      "hash": "a730fbf92ded14f5fbd10f64401ba66b1b032be3623638bb87adbfb1ab1e2c73"
+    },
+    "docs/phase17/specs.md": {
+      "ok": true,
+      "hash": "55d41221d9d33c842af67998ebfcdd39cf1a2e37ff99726fbd4e56a80d846237"
+    },
+    "/mnt/E/pixel2sim/runs_p17/p0/specs.json": {
+      "ok": true,
+      "hash": "959c860eba048583ecab790fb87a5c3f52b148668d8ec55ce1dbeccf8fa8b5b9"
+    }
+  },
+  "n_files": 9,
+  "n_amended": 4
+}

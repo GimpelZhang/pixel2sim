@@ -92,3 +92,14 @@ Obj 缺口（实测 ΔObj ≤0，最乐观上界不可相加；务实区间 0.34
   （硬，如实）、**F4 过**（archive_checklist 20/20）。
 - 遗留（非档线）：P15 勘误记录为已知限制（F1 几何臂 DINO 维度假过已披露，不追溯
   改判）；P16 四机制代码保留默认关供后续范式参考。
+
+## 只读勘正注记（2026-12-27，Phase 17 P0 事故勘误）
+
+- 数据完整性事故（不改判定/不改阈值/不追溯改判）：Phase 16 P2 臂构建经 symlink
+  写穿污染 `runs_p14/p1/arms/combination`（33 实例/294 文件）与 `runs_p16/base_arm`
+  工件，导致二者自 2026-12-26 23:29 起不可字节复现；P16 封存数值与判定为当时实测、
+  维持不追溯改判；P16 P2 两态数字存在源头污染不确定性（方向未知），不重开，记已知
+  限制。
+- 勘误全文：`docs/corrections/2026-12-27-p16-symlink-writeback-incident.md`；
+  恢复与 P17 off 臂：`docs/phase17/p0_off_arm_repair.md`、
+  `runs_p17/p0/off_arm_repaired`（manifest sha256）。
