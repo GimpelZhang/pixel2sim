@@ -100,7 +100,12 @@ P16 交付臂 = 组合 P15 终态基臂（无 P16 机制通过护栏）：全量
     compare **ok=true**（notes 空）。
 - 冻结校验：`docs/phase16/freeze_verify.json` → ok=true，9 文件，5 amended
   （amendment #1：双基线语义澄清/收紧 + F3 collector 接线 + 单测同步；无阈值放宽）。
-- 用户批准与合并：见台账 P6 记录；合并 commit 与推送证据入台账与 closeout 记录。
+- 用户批准与合并（2026-12-27）：AskUserQuestion 用户选择「批准合并并推送」；
+  `phase16` → `main` `--no-ff` merge commit **`648cba2`**（author GimpelZhang）；
+  推送 `origin/main`（`0f17c34..648cba2`）与 `origin/phase16` 成功。
+- 终评结果（`runs_p16/final_gate.json`）：**F1 未达、F2 未达、F3 未达（硬，如实）、
+  F4 过**（archive_checklist 20/20 全过；closeout_paper_tier=not_achieved；
+  user_approval_before_merge=true；merged_to_main=true）。
 - P15 记录勘误（用户裁定只读勘正注记）：`docs/corrections/2026-12-26-p15-arm-attribution-dinov3.md`；
   P15 closeout/acceptance/gate_p15 只追加只读注记；P15 判定/档线不变。
 - **Phase 8–15 封存判定不追溯改判**：本阶段不改变 P8–P15 任何既有判定与终值；

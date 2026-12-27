@@ -87,5 +87,8 @@ Obj 缺口（实测 ΔObj ≤0，最乐观上界不可相加；务实区间 0.34
 | **封存** | 档线差距仍在且五天花板谱系 + 论文机制补漏结果完备 | **是**（缺口 0.0756 + 五天花板 + 四机制实测负结果） | **建议以 Phase 16 终态归档封存** | 0 模型调用 |
 
 - 机读：`runs_p16/p5/phase17_recommendations.json`。
+- 合并与终评：用户批准后 `phase16` → `main`（merge commit `648cba2`，author
+  GimpelZhang），推送 main + phase16；`runs_p16/final_gate.json`：F1/F2/F3 未达
+  （硬，如实）、**F4 过**（archive_checklist 20/20）。
 - 遗留（非档线）：P15 勘误记录为已知限制（F1 几何臂 DINO 维度假过已披露，不追溯
   改判）；P16 四机制代码保留默认关供后续范式参考。

@@ -57,12 +57,9 @@ def main(argv: list[str] | None = None) -> int:
     from tools.phase16.final_gate import evaluate_archive_checklist
     checklist = evaluate_archive_checklist(cfg)
 
-    f1m = ((mech.get("mechanisms") or {}).get("p1_camera_correction")
-           or mech.get("F1") or {})
-    on_obj = (((f1m.get("two_state_arms") or {}).get("on") or {})
-              .get("metrics") or {}).get("obj_at_25_full")
-    on_dino = (((f1m.get("two_state_arms") or {}).get("on") or {})
-               .get("metrics") or {}).get("delivered_arm_dinov3")
+    dm = mech.get("delivery_arm_metrics") or {}
+    on_obj = dm.get("obj_at_25_full")
+    on_dino = dm.get("delivered_arm_dinov3")
     if on_obj is not None and on_dino is not None:
         tier = "achieved" if (float(on_obj) >= 0.42 and float(on_dino) >= 0.65) \
             else "not_achieved"
@@ -84,12 +81,15 @@ def main(argv: list[str] | None = None) -> int:
         "acceptance_report_recorded": (docs / "acceptance_report.md").exists(),
         "phase17_handoff_recorded": (docs / "phase17_handoff.md").exists(),
         "closeout_paper_tier": tier,
+        "mechanism_fill_in_results_recorded": bool(
+            mech.get("result_table")),
         "archive_checklist_passed": checklist["passed"],
         "archive_checklist_all_passed": checklist["passed"],
         "archive_checklist_failed": checklist["failed"],
         "archive_checklist_n_items": checklist["n_items"],
         "delivery_arm_guardrail_passed": bool(
-            mech.get("delivery_arm_guardrail_passed") is True),
+            mech.get("delivered_arm_guardrail_passed") is True
+            or mech.get("delivery_arm_guardrail_passed") is True),
         "delivered_arm": mech.get("delivered_arm"),
         "rejected_mechanisms_disclosed": bool(
             mech.get("rejected_mechanisms_disclosed") is True),

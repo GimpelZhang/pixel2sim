@@ -68,8 +68,10 @@
 - [x] P5 产物全备（mechanism_summary/negative_results_index/execution_deviations/
       inheritance_matrix/budget_receipts/real_domain_non_regression/
       phase17_recommendations）
-- [x] 用户批准合并后合并 `phase16` → `main`（--no-ff）并推送；台账机读项全勾选；
-      watchdog `state=done`
+- [x] 用户批准（AskUserQuestion「批准合并并推送」）后合并 `phase16` → `main`
+      （--no-ff，merge commit `648cba2`，author GimpelZhang）并推送 main+phase16；
+      终评 `runs_p16/final_gate.json`：F1/F2/F3 未达、F4 过、archive_checklist 20/20；
+      台账机读项全勾选；watchdog `state=done`
 
 ## 5. 交付状态摘要（P6）
 

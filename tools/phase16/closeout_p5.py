@@ -140,6 +140,17 @@ def build_mechanism_summary(*, delivery_arm_eval: dict[str, Any] | None = None,
     components = (delivery_components if delivery_components is not None
                   else default_components)
     delivery_metrics = ((delivery_arm_eval or {}).get("metrics") or {})
+    from tools.phase16.mechanism_eval import (BASELINE, TWO_STATE_BASELINE,
+                                              five_metric_guardrail)
+    if delivery_arm_eval and delivery_arm_eval.get("guardrail"):
+        delivery_guard = delivery_arm_eval["guardrail"]
+    elif delivery_metrics:
+        guard_baseline = dict(BASELINE)
+        guard_baseline.update(TWO_STATE_BASELINE)
+        delivery_guard = five_metric_guardrail(delivery_metrics,
+                                               guard_baseline)
+    else:
+        delivery_guard = {"passed": False, "failed_metrics": []}
     summary = {
         "stage": "phase16_p5_mechanism_summary",
         "generated_at": _now(),
@@ -152,8 +163,8 @@ def build_mechanism_summary(*, delivery_arm_eval: dict[str, Any] | None = None,
         "delivery_arm_components": components,
         "delivery_arm_metrics": delivery_metrics,
         "delivered_arm_guardrail_passed": bool(
-            (delivery_arm_eval or {}).get("guardrail", {}).get("passed",
-                                                                bool(components))),
+            delivery_guard.get("passed")),
+        "delivery_arm_guardrail": delivery_guard,
         "tier_rule": ("F1(1) obj_at_25_full >= 0.42 AND "
                       "delivered_arm_dinov3 >= 0.65"),
         "tier_achieved": bool(
