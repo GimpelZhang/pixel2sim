@@ -49,44 +49,43 @@ def _write_json(path: Path, payload: Any) -> None:
 
 
 def copy_run_hardlink(src: str | Path, dst: str | Path) -> None:
-    """Clone a run directory for refinement without touching the frozen run.
+    """Clone a run directory into an independent materialized copy.
 
-    Heavy read-only evidence directories (meshes / evidence / observations)
-    are symlinked; mutable metadata (facts/fit/plan/object.xml/scene files) is
-    copied so all rewrites stay inside ``dst``.
+    Phase 17 incident fix (2026-12-27): the old implementation symlinked
+    ``meshes`` / ``evidence`` / ``observations`` into the source tree.  Arm
+    builders that wrote those files (e.g. the Phase 16 P2 fitted-facts
+    materialization) wrote *through* the symlinks and mutated the frozen
+    source arm and its ancestors.  All files and directories are now copied
+    as real files (new inodes, symlinks dereferenced) so every rewrite stays
+    inside ``dst``; the function name is kept for caller compatibility.
     """
     src, dst = Path(src), Path(dst)
     if dst.exists():
         shutil.rmtree(dst)
     dst.mkdir(parents=True, exist_ok=True)
-    symlink_dirs = {"meshes", "evidence", "observations"}
     skip_top = {"derived", "evaluation", "traces"}
     for item in src.iterdir():
         if item.name in skip_top:
             continue
         target = dst / item.name
-        if item.is_dir():
-            _copy_tree_links(item, target, symlink_dirs)
-        else:
-            shutil.copy2(item, target)
+        _copy_tree_materialized(item, target, set())
 
 
-def _copy_tree_links(src: Path, dst: Path, symlink_dirs: set[str]) -> None:
-    dst.mkdir(parents=True, exist_ok=True)
-    for item in src.iterdir():
-        target = dst / item.name
-        if item.is_dir() and item.name in symlink_dirs:
-            if target.exists() or target.is_symlink():
-                target.unlink()
-            os.symlink(item.resolve(), target, target_is_directory=True)
-        elif item.is_symlink():
-            if target.exists() or target.is_symlink():
-                target.unlink()
-            os.symlink(os.readlink(item), target)
-        elif item.is_dir():
-            _copy_tree_links(item, target, symlink_dirs)
-        else:
-            shutil.copy2(item, target)
+def _copy_tree_materialized(src: Path, dst: Path, seen: set[Path]) -> None:
+    """Recursively copy dereferencing symlinks into real files/dirs."""
+    if src.is_symlink():
+        resolved = src.resolve()
+        if resolved in seen:
+            raise RuntimeError(f"symlink cycle detected at {src}")
+        seen = set(seen) | {resolved}
+        src = resolved
+    if src.is_dir():
+        dst.mkdir(parents=True, exist_ok=True)
+        for item in sorted(src.iterdir()):
+            _copy_tree_materialized(item, dst / item.name, seen)
+    else:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
 
 
 def _shift_facts_and_pose(object_dir: Path, *, new_bbox: dict[str, Any] | None,

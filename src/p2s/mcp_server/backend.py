@@ -466,9 +466,19 @@ class RealBackend:
                         features[name] = feature
             except Exception:
                 features = {}
-            association = associate_measure(
-                masks, depths, cameras, features=features or None,
-                allow_single_view=True)
+            from p2s.measurement.identity_binding import (
+                bind_cross_view_identities, identity_binding_enabled)
+            if identity_binding_enabled():
+                # Phase 17 P1: cross-view 2-D identity binding precedes 3-D
+                # lifting/carving; no reference-view prior is used.
+                association = bind_cross_view_identities(
+                    masks, depths, cameras, features=features or None,
+                    instance_id=str(object_dir.name),
+                    allow_single_view=True)
+            else:
+                association = associate_measure(
+                    masks, depths, cameras, features=features or None,
+                    allow_single_view=True)
             if not association.get("trusted"):
                 raise BackendError(
                     "multi-view instance association untrusted: "
@@ -476,12 +486,42 @@ class RealBackend:
             carved = dict(association["carving"])
             carved.update({
                 "association": {
-                    "reference_view": association["reference_view"],
+                    "reference_view": association.get("reference_view"),
                     "trusted_views": association["trusted_views"],
                     "untrusted_views": association["untrusted_views"],
                     "mode": association.get("mode", "multi_view"),
                 },
             })
+            if association.get("identity") is not None:
+                from p2s.measurement.identity_binding import (
+                    scene_identity_record)
+                identity = dict(association["identity"])
+                identity_file = object_dir / "identity_binding.json"
+                identity_file.write_text(
+                    json.dumps({"stage": "phase17_identity_binding",
+                                "instances": {str(object_dir.name): identity}},
+                               indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8")
+                carved["identity_binding"] = {
+                    k: identity.get(k) for k in (
+                        "views", "masks", "binding_score",
+                        "untrusted_reason", "untrusted_binding",
+                        "untrusted_measurement",
+                        "measurement_loss_fraction")}
+                scene_dir = object_dir.parent.parent / "scene"
+                if scene_dir.is_dir():
+                    scene_identity_path = scene_dir / "identity_binding.json"
+                    try:
+                        existing = json.loads(scene_identity_path.read_text(
+                            encoding="utf-8")) if scene_identity_path.exists() else {}
+                    except (OSError, ValueError):
+                        existing = {}
+                    instances = dict(existing.get("instances") or {})
+                    instances[str(object_dir.name)] = identity
+                    scene_identity_path.write_text(
+                        json.dumps(scene_identity_record(instances), indent=2,
+                                   ensure_ascii=False) + "\n",
+                        encoding="utf-8")
         sources = {
             "kind": source_kind,
             "method": ("multi_view_instance_association" if association is not None

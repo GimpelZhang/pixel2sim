@@ -1,0 +1,577 @@
+# Phase 17 frozen gate configuration (plan v2, P0 2026-12-27).
+# All thresholds / aggregation / denominators / comparison sets / failure
+# rules / budget / archive checklist are frozen here; tools/phase17/final_gate.py
+# reads this file and never changes aggregation mid-phase.
+version: phase17_gate_v1
+protocol_version: phase17_protocol_v1
+written: "2026-12-27"
+plan_version: phase17_plan_v2
+plan_path: /home/junchuan/robot/pixel2sim_phase17_plan.md
+plan_sha256: 16bbd12645cdad20848b462c49d19aea07249bf616dfc5995de81b756b56f56e
+plan_mtime: "2026-12-27 10:52:28 +0800"
+plan_size_bytes: 28105
+worker_started_at: "2026-12-27T10:59:30+08:00"
+baseline_source_commit: 17cf7de
+baseline_runs_root: /mnt/E/pixel2sim/runs_p16
+runs_root: /mnt/E/pixel2sim/runs_p17
+regression_root: /mnt/E/pixel2sim/regression_p17
+
+instrument:
+  assignment_primary: semantic_v2
+  alignment_primary: umeyama
+  frozen: true
+  implementation_hash_file: /mnt/E/pixel2sim/runs_p17/p0/instrument_hash.json
+  note: >-
+    semantic_v2 evaluator is frozen and never modified (hard discipline).
+    P13 oracle is diagnostic only. Zero instrument switch.
+
+scenes:
+  synthetic:
+    - robocasa_layout02_style01
+    - robocasa_layout03_style01
+    - robocasa_layout04_style03
+    - robocasa_layout05_style05
+    - robocasa_layout06_style01
+    - robocasa_layout07_style07
+    - robocasa_layout08_style01
+    - robocasa_layout09_style09
+    - robocasa_layout10_style01
+  ycb: [000050, 000055, 000049, 000057, 000051]
+
+matched_set:
+  metadata_only: true
+  same_set_frozen_file: /mnt/E/pixel2sim/runs_p17/p0/matched_set_frozen.json
+  file_sha256: 1db3d2a70c0d74e355d9252657db8a2079a3e9e2c9f702ac45160d1b39df5c41
+  source: runs_p16/p0/matched_set_frozen.json (reused verbatim; P12 57 objects / 58 pairs)
+  objects_count: 57
+  pairs_count: 58
+  objects_sha256: b7041019d60161670e98d33c0d9ce0eb88106fad4a8b5dbadbc94fb7827b99ff
+  pairs_sha256: 88494ff4452871a1afc08d47b1e0bb9f9281ea0f6930cdccc280c6f3561886e5
+  gt_objects_full: 90
+  gt_pairs_full: 134
+  decision_column_rule: >-
+    Absolute hard thresholds are decided on the FULL denominator column
+    (Obj/share = 90 GT objects; Pair/adjacency = 134 GT pairs; paper
+    denominator).  The same-set frozen column (P12 57 objects / 58 pairs) is
+    used for before/after comparison and no-regression; both columns are
+    disclosed in the same table.  DINOv3 uses the full delivered-arm column
+    only.  Entity merge/split matching-set changes all enter the migration
+    matrix.
+
+coverage_denominator:
+  file: /mnt/E/pixel2sim/runs_p17/p0/gt_composites_frozen.json
+  file_sha256: c1fa758805ceebc72d4b41c1580731b0f5380278eca5c221343e9d9069c5a4ee
+  payload_sha256: 95a845dbae27427478fd2c2d140293616e96cc465a3ae9caa8f91aa8e558fa72
+  denominator_m2: 2041.2063780542849
+  formula: >-
+    sum over GT composite elements (GT objects + GT structure) of
+    min(passing closed delivered area matched to the element, GT element area
+    demand) / sum over GT elements of GT element area demand; delivered-area-
+    weighted never gates.  Post-P13/P14/P15 composite list frozen verbatim.
+
+baseline:
+  # ---- Phase 16 terminal values (commit 17cf7de; runs_p16/final_gate.json) ----
+  obj_at_25_full: 0.34444444444444444
+  obj_at_25_passed_full: 31
+  gt_objects_total: 90
+  obj_at_25_same_set: 0.5263157894736842
+  pair_at_10cm_full: 0.05759123805100816
+  pair_at_10cm_same_set: 0.10344827586206896
+  ocd_cm_full: 79.29250922750487
+  ocd_cm_same_set: 81.7817580348386
+  adjacency_pair_offset_median_m: 1.2898217212280234
+  measurement_residual_share: 0.8192703268828632
+  closed_coverage_fixed_denominator_percent: 47.912415341920315
+  wrong_assignment_total: 55
+  wrong_assignment_exchange: 29
+  wrong_assignment_center: 26
+  wrong_assignment_center_median_m: 1.1109
+  delivered_arm: p16_base_arm
+  delivered_arm_root: /mnt/E/pixel2sim/runs_p16/base_arm
+  delivered_arm_components: []
+  delivered_arm_dinov3: 0.6584620916108925  # absolute floor (unchanged)
+  delivered_arm_dinov3_measured: 0.661369156758015
+  delivered_arm_f2: joint_light_tight_it3
+  scene_dinov3_f2: 0.6587149024144138
+  material_delta_e_synth: 24.303651019661924
+  lighting_scenes_passed: 9
+  lighting_total_scenes: 9
+  ycb_c5_passed: 4
+  ycb_c5_total: 5
+  real_lighting_value: 0.07600044300325771
+  material_delta_e_real: 37.62726844777205
+  plan_stability_pipeline_jaccard: 1.0
+  plan_stability_cold_start_jaccard: 0.5416666666666666
+  plan_stability_bare_llm_jaccard_mean: 0.352
+  executability_percent: 100.0
+  method_arm_net_gain_full_obj_at_25: 0.0
+  oracle_perception_obj_upper_bound_gain: 0.0444
+  delta_e_floor_m: 24.3
+
+aggregation:
+  equal_weight_scenes: 9
+  placement_failed_fill: 0.0
+  ocd_failed_fill: worst_observed
+  visual_policy: valid_scene_equal_weight
+  same_set_and_full_dual_column_required: true
+  call_count:
+    unit: model_api_calls_from_tool_receipts
+    receipts_file: traces/tool_receipts.jsonl
+    counted: [planner, judge, scorer, critic, object_author, scene_coordinator]
+    excluded_not_counted_but_wallclock: [embedding, perception_inference]
+
+guardrail:
+  five_metrics:
+    - obj_at_25_full
+    - pair_at_10cm_full
+    - closed_coverage_fixed_denominator_percent
+    - ocd_cm_full
+    - delivered_arm_dinov3
+  higher_is_better: [obj_at_25_full, pair_at_10cm_full,
+                     closed_coverage_fixed_denominator_percent,
+                     delivered_arm_dinov3]
+  lower_is_better: [ocd_cm_full]
+  eps: 1.0e-9
+  rule: >-
+    Every mechanism (P1/P2a/P2b/P3b) is independently switched on/off and
+    measured on the 9 synthetic scenes full column; all five guardrail
+    metrics must be not worse than the off-arm measured baseline before
+    adoption.  Any degradation on any metric rolls the mechanism back,
+    records "realized-not-adopted".  Zero net increment neutral mechanism is
+    listed separately as "neutral_not_adopted".
+  independent_switches: true
+  two_state_required: true
+  full_column_required: true
+  no_degradation_vs_baseline: true
+  reject_mechanism_on_any_degradation: true
+  disclose_realized_not_adopted: true
+  off_arm: /mnt/E/pixel2sim/runs_p17/p0/off_arm_repaired
+  off_arm_manifest: /mnt/E/pixel2sim/runs_p17/p0/off_arm_manifest.json
+  off_arm_note: >-
+    Off arm is the fully materialized repaired copy (zero symlinks) of the
+    Phase 16 terminal base arm; P16 P2 arm-build write-through contamination
+    of runs_p14/p1/arms/combination and runs_p16/base_arm is documented in
+    docs/corrections/2026-12-27-p16-symlink-writeback-incident.md and
+    docs/phase17/p0_off_arm_repair.md.  Fresh off-arm reproduction is exact
+    on all 9 non-DINO metrics and DINO delta=0 (P16 frozen values unchanged;
+    no threshold relaxation).
+  off_arm_fresh_retest_required: true
+  off_arm_reproduction_tolerance: 1.0e-3
+  off_arm_reproduction_dinov3_baseline: 0.661369156758015
+  off_arm_reproduction_geometry_metrics:
+    - obj_at_25_full
+    - obj_at_25_same_set
+    - pair_at_10cm_full
+    - pair_at_10cm_same_set
+    - ocd_cm_full
+    - ocd_cm_same_set
+    - adjacency_pair_offset_median_m
+    - measurement_residual_share
+    - closed_coverage_fixed_denominator_percent
+  off_arm_reproduction_geometry_exact_zero: true
+  off_arm_reproduction_failure_action: stop_and_report_design_det_guard_path
+  dinov3_measured_on_candidate_arm: true
+  dinov3_missing_fail_closed: true
+  judgement_two_layers: true
+  mechanism_deltas_reported_separately: [obj_at_25_full, pair_at_10cm_full,
+                                         ocd_cm_full,
+                                         measurement_residual_share,
+                                         closed_coverage_fixed_denominator_percent,
+                                         delivered_arm_dinov3]
+  # Dual baseline semantics (plan §1, hard): absolute DINOv3 floor vs
+  # two-state comparison baseline = off-arm measured (runs_p16/base_arm).
+  absolute_floor_dinov3: 0.6584620916108925
+  two_state_baseline:
+    obj_at_25_full: 0.34444444444444444
+    pair_at_10cm_full: 0.05759123805100816
+    closed_coverage_fixed_denominator_percent: 47.912415341920315
+    ocd_cm_full: 79.29250922750487
+    delivered_arm_dinov3: 0.661369156758015
+  two_state_baseline_note: >-
+    Off arm = runs_p16/base_arm (combined P15 terminal base arm). Geometry
+    metrics reproduce P15 terminal delta=0; DINOv3 measured 0.661369156758015
+    (above the unchanged floor 0.6584620916108925).  Using 0.658462 as the
+    five-metric comparison baseline is FORBIDDEN (relaxation).
+
+F1:
+  task: identity_binding_rebuild
+  mechanism: p1_identity_binding
+  acceptance: F1
+  paper_clause: "§3.1 / A.2.1"
+  gravitation_prereg_checks:
+    audit_file: runs_p17/p0/identity_binding_audit.json
+    go_field: go_no_go.p1_identity_binding.go
+    negative_if_false: true
+  prereg:
+    exchange_bucket_delta_range: [-10, -3]
+    obj_gain_range: [0.02, 0.08]
+    upper_bound_obj_gain: 0.08
+    untrusted_measurement_loss_fraction: 0.40
+    failure_criteria: >-
+      (1) any degradation on the five guardrail metrics -> rollback
+      realized-not-adopted; (2) P0 audit binding error rate < 5% -> negative
+      result, P1 removed from delivery arm and excluded from combination
+      ranges; (3) untrusted/measurement-loss semantics separated (binding
+      untrusted vs 40% box loss); no silent trust-drop.
+  gates:
+    implementation:
+      required: true
+      flags:
+        - cross_view_2d_identity_binding_before_3d
+        - reference_view_prior_disabled
+        - identity_binding_json_contract
+        - untrusted_binding_recorded_separately
+    two_state:
+      arms: [off, on]
+      off_arm: p16_base_arm
+      on_arm_origin: deterministic_from_p16_base_zero_model_calls
+      model_calls_max: 0
+      scenes_total: 9
+      full_column: true
+      guardrail_metrics_required: 5
+    honest_reporting:
+      required_delta_fields:
+        - obj_at_25_full
+        - pair_at_10cm_full
+        - ocd_cm_full
+        - measurement_residual_share
+        - closed_coverage_fixed_denominator_percent
+        - delivered_arm_dinov3
+      upper_bound_obj_gain_required: 0.08
+
+F2a:
+  task: local_pose_refine
+  mechanism: p2a_local_pose
+  acceptance: F2a
+  paper_clause: "A.2.2 / A.3.3"
+  gravitation_prereg_checks:
+    audit_file: runs_p17/p0/identity_binding_audit.json
+    go_field: go_no_go.p2a_local_pose.go
+    negative_if_false: true
+  prereg:
+    pose_translation_bound_m: 0.2
+    pose_rotation_bound_deg: 20.0
+    max_rounds: 3
+    strict_improvement_required: true
+    objective: silhouette_iou_and_depth_residual
+    never_move_beyond_bound: true
+    center_bucket_delta_range: [-5, -2]
+    ocd_cm_delta_range: [-18, -5]
+    ocd_math_upper_bound_cm: -20.0
+    obj_gain_range: [0.02, 0.05]
+    upper_bound_obj_gain: 0.05
+    failure_criteria: >-
+      (1) any degradation on the five guardrail metrics -> rollback
+      realized-not-adopted; (2) center bucket decrease < 2 within +-0.2 m ->
+      record "range_not_achieved" (mechanism pass/unmet still per guardrail);
+      (3) P0 audit placement error rate < 5% -> negative result, P2a removed.
+  gates:
+    implementation:
+      required: true
+      flags:
+        - scene_twin_render_compare_local_pose_search
+        - pose_bounds_preregistered_0p2m_20deg
+        - strict_improve_accept_only
+        - max_3_rounds
+        - never_move_beyond_0p2m
+    two_state:
+      arms: [off, on]
+      off_arm: p16_base_arm
+      on_arm_origin: deterministic_from_p16_base_zero_model_calls
+      model_calls_max: 0
+      scenes_total: 9
+      full_column: true
+      guardrail_metrics_required: 5
+    honest_reporting:
+      required_delta_fields:
+        - obj_at_25_full
+        - pair_at_10cm_full
+        - ocd_cm_full
+        - measurement_residual_share
+        - closed_coverage_fixed_denominator_percent
+        - delivered_arm_dinov3
+      upper_bound_obj_gain_required: 0.05
+
+F2b:
+  task: recorrespondence_relocalization
+  mechanism: p2b_recorrespondence
+  acceptance: F2b
+  paper_clause: "§3.1 / A.2.1"
+  prereg:
+    candidates_observed_masks_only: true
+    pose_to_new_candidate_3d_box: true
+    scene_scale_displacement_allowed: true
+    anti_trust_drop:
+      no_delete_instances: true
+      no_duplicate_instances: true
+      no_merge_distinct_identities: true
+      failure_untrusted_keep_original: true
+    exchange_plus_center_bucket_delta_range: [-15, -5]
+    obj_gain_range: [0.04, 0.12]
+    upper_bound_obj_gain: 0.12
+    failure_criteria: >-
+      (1) any degradation on the five guardrail metrics -> rollback
+      realized-not-adopted; (2) any instance deletion/copy/silent merge or
+      trust-drop violation -> immediate rollback of the mechanism and a
+      violation record.
+  gates:
+    implementation:
+      required: true
+      flags:
+        - observed_mask_candidate_rebinding
+        - pose_to_new_candidate_3d_box
+        - anti_trust_drop_no_delete_no_duplicate_no_merge
+        - binding_failure_untrusted_keep_original
+        - migration_matrix_recorded
+    two_state:
+      arms: [off, on]
+      off_arm: p16_base_arm
+      on_arm_origin: deterministic_from_p16_base_zero_model_calls
+      model_calls_max: 0
+      scenes_total: 9
+      full_column: true
+      guardrail_metrics_required: 5
+    honest_reporting:
+      required_delta_fields:
+        - obj_at_25_full
+        - pair_at_10cm_full
+        - ocd_cm_full
+        - measurement_residual_share
+        - closed_coverage_fixed_denominator_percent
+        - delivered_arm_dinov3
+      upper_bound_obj_gain_required: 0.12
+
+F3:
+  task: blender_native_geometry_richness
+  mechanism: p3b_blender_native
+  acceptance: F3
+  paper_clause: "A.2.1 / A.2.2"
+  prereg:
+    parity:
+      bbox_delta_m_max: 0.005
+      silhouette_iou_min: 0.97
+      pass_rate_min: 0.60
+      pass_rate_denominator: this_phase_rematerialized_objects
+    geometry_richness:
+      selection_rule: runtime_observed_evidence_plus_deterministic_coverage_accounting
+      gt_missing_list_forbidden: true
+      per_object_budget_receipts_max: 15
+      target_objects_range: [12, 25]
+      total_receipts_range: [100, 250]
+    anti_inflation:
+      geometry_richness_no_hidden_shell: true
+      mesh_integrity_check: true
+      surface_area_increase_observation_consistency: true
+      closed_visible_surface_only: true
+      forbidden: [hidden_inner_shell, duplicate_face_inflation, self_intersection]
+    coverage_pp_range: [10, 25]
+    dinov3_gain_range: [0.05, 0.10]
+    obj_gain_range: [0.0, 0.03]
+    upper_bound_obj_gain: 0.03
+    failure_criteria: >-
+      (1) any degradation on the five guardrail metrics -> rollback
+      realized-not-adopted; (2) parity pass rate < 60% (denominator =
+      objects re-materialized this phase) -> rollback; (3) any anti-inflation
+      assertion failure -> rollback.
+  gates:
+    implementation:
+      required: true
+      flags:
+        - blender_native_materialization
+        - parity_bbox_5mm_iou_0p97
+        - geometry_richness_gt_free_selection
+        - geometry_richness_no_hidden_shell
+        - mesh_integrity_check
+        - geometry_surface_area_observation_consistency
+        - appearance_layer_reinjected
+    two_state:
+      arms: [off, on]
+      off_arm: p16_base_arm
+      on_arm_origin: deterministic_from_p16_base_plus_author_calls
+      model_calls_max: 250
+      scenes_total: 9
+      full_column: true
+      guardrail_metrics_required: 5
+    honest_reporting:
+      required_delta_fields:
+        - obj_at_25_full
+        - pair_at_10cm_full
+        - ocd_cm_full
+        - measurement_residual_share
+        - closed_coverage_fixed_denominator_percent
+        - delivered_arm_dinov3
+      upper_bound_obj_gain_required: 0.03
+
+F4:
+  task: final_evaluation_and_closeout_v7
+  closeout_paper_tier_rule: "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65"
+  tier_formula_check:
+    path: configs/gate_p17.yaml
+    json_path: F4.closeout_paper_tier_rule
+    equals: "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65"
+  delivery_arm_combination:
+    hard: true
+    guardrail_five_metrics: true
+    independent_switches_two_state_table: true
+    reject_mechanism_on_any_degradation: true
+    disclose_realized_not_adopted: true
+    include_only_positive_net_increment_or_strict_guardrail_improvement: true
+    neutral_not_adopted_separate_list: true
+  real_domain_non_regression:
+    hard: true
+    ycb_c5_hard_min: 4
+    ycb_c5_total: 5
+    lighting_all_scenes_passed: true
+    material_delta_e_real_hard_max: 37.63
+    material_delta_e_real_baseline: 37.62726844777205
+    rerun_if_delivery_arm_changed: true
+    rerun_budget_typical: 340
+    rerun_budget_worst: 700
+  closeout_v7:
+    required_records:
+      - tier_formula_and_verdict
+      - five_ceiling_lineage
+      - mechanism_results_final_table
+      - negative_results_index_with_p16_and_p15_erratum
+      - budget_receipts
+      - migration_matrix
+      - inheritance_matrix
+      - phase8_to_16_no_retro_statement
+      - ceiling3_rewrite_obligation_judged
+      - phase18_dual_recommendations_with_trigger_and_resources
+  d1_final:
+    compare_ok_required: true
+    path: regression_p17/final/comparison.json
+  freeze_required:
+    file_level_count: 9
+    categories: [gate, protocol, final_gate, collect_gate_inputs, verify_freeze,
+                 audit, unit_test, plan_snapshot, instrument_hash]
+    manifest: docs/phase17/p0_freeze.json
+  archive_checklist:
+    - id: mechanism_results_final_table
+      check: {path: docs/phase17/acceptance_report.md, assert: contains, value: "三列终表"}
+    - id: bridge_table_prereg
+      check: {path: runs_p17/p0/bridge_table.json, assert: json_truthy, value: "mechanisms"}
+    - id: identity_audit_root_cause
+      check: {path: runs_p17/p0/identity_binding_audit.json, assert: json_truthy, value: "cause_counts"}
+    - id: off_arm_repro_check
+      check: {path: runs_p17/p0/off_arm_reproduction.json, assert: json_truthy, value: "passed"}
+    - id: identity_binding_gt_free
+      check: {path: runs_p17/p1/identity_binding_summary.json, assert: json_truthy, value: "gt_free_verified"}
+    - id: global_opt_gt_free
+      check: {path: runs_p17/p2a/local_pose_summary.json, assert: json_truthy, value: "gt_free_verified"}
+    - id: p3b_gt_free_selection
+      check: {path: runs_p17/p3b/blender_native_summary.json, assert: json_truthy, value: "selection_gt_free_verified"}
+    - id: p3b_geometry_anti_inflation
+      check: {path: runs_p17/p3b/blender_native_summary.json, assert: json_truthy, value: "anti_inflation_passed"}
+    - id: untrusted_binding_wiring
+      check: {path: runs_p17/p1/identity_binding_summary.json, assert: json_truthy, value: "untrusted_binding_wiring"}
+    - id: guardrail_adoption_log
+      check: {path: runs_p17/p5/mechanism_summary.json, assert: json_truthy, value: "guardrail_adoption_log"}
+    - id: neutral_not_adopted_list
+      check: {path: runs_p17/p5/mechanism_summary.json, assert: json_truthy, value: "neutral_not_adopted_list"}
+    - id: negative_results_index
+      check: {path: runs_p17/p5/negative_results_index.json, assert: json_truthy, value: "all_linked_to_deviations_or_corrections"}
+    - id: tier_rule_formula_frozen
+      check: {path: configs/gate_p17.yaml, assert: json_equals, value: "F4.closeout_paper_tier_rule", equals: "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65"}
+    - id: five_ceiling_lineage
+      check:
+        assert: all_files_exist
+        values:
+          - docs/phase9/deep_orchestration.md
+          - docs/phase10/model_critic_pilot.md
+          - docs/phase10/room_structure.md
+          - docs/phase11/appearance_closure.md
+          - docs/phase13/perception_ceiling.md
+          - docs/phase14/photometric.md
+          - docs/phase15/delta_e_probe.md
+          - docs/phase16/closeout_assessment_v6.md
+    - id: ceiling3_rewrite_obligation_judged
+      check: {path: runs_p17/p5/mechanism_summary.json, assert: json_has_key, value: "ceiling3_rewrite_obligation_judged"}
+    - id: budget_receipts
+      check: {path: runs_p17/p5/budget_receipts.json, assert: json_le, value: "total_receipts", limit: 1000}
+    - id: migration_matrix_updated
+      check: {path: runs_p17/p5/migration_matrix.json, assert: json_truthy, value: "mechanism_migration_matrices"}
+    - id: consistency_checklist_recorded
+      check: {path: docs/phase17/plan_conformance_checklist.md, assert: exists}
+    - id: clean_sixth_check
+      check: {path: runs_p17/p5/clean_sixth_check.json, assert: json_truthy, value: "passed"}
+    - id: p16_rejected_not_reopened
+      check: {path: runs_p17/p5/mechanism_summary.json, assert: json_truthy, value: "p16_rejected_not_reopened"}
+    - id: arm_build_symlink_guard
+      check: {path: runs_p17/p5/arm_build_symlink_guard.json, assert: json_truthy, value: "passed"}
+    - id: d1_final_compare_ok
+      check: {path: regression_p17/final/comparison.json, assert: json_truthy, value: "ok"}
+    - id: freeze_verify_ok
+      check: {path: docs/phase17/freeze_verify.json, assert: json_truthy, value: "ok"}
+    - id: phase18_dual_recommendation
+      check: {path: runs_p17/p5/phase18_recommendations.json, assert: json_truthy, value: "continue.resource_estimate"}
+    - id: user_approval_and_merge
+      check: {path: runs_p17/p5/closeout_summary.json, assert: json_truthy, value: "merged_to_main"}
+  completion_checks:
+    mechanism_results_recorded: true
+    acceptance_report_recorded: true
+    closeout_assessment_v7_recorded: true
+    phase18_handoff_recorded: true
+    final_d1_run1_run2_compare_ok: true
+    frozen_files_hash_verified: true
+    consistency_checklist_recorded: true
+    user_approval_before_merge: true
+    merged_to_main: true
+    archive_checklist_all_passed: true
+
+budget:
+  counting_unit: receipts
+  note: >-
+    receipts = planner/judge/scorer/critic/author/coordinator receipts;
+    embedding/perception inference not counted (wall-clock disclosed).
+  table:
+    deterministic_tasks_p0_p1_p2a_p2b: {typical: 0, worst_case_max: 0, note: "deterministic measurement/pose/recorrespondence reruns"}
+    p3b_geometry_richness: {typical: 200, worst_case_max: 250, note: "per-object <=15 receipts; 12-25 objects; 100-250"}
+    p4_real_domain_conditional_rerun: {typical: 0, worst_case_max: 700, note: "0 if delivery arm unchanged (v11 reuse); 340 typical rerun / 700 worst"}
+    spare: {typical: 50, worst_case_max: 50, note: "bounded contingency"}
+    total: {typical_typical_no_rerun: 250, typical_with_rerun: 590, worst_case_max: 1000}
+  fuse_rule: "repair rounds > 3 per scene OR rerun > 1 batch OR p3b per-object > 15 receipts -> stop and report consumption"
+
+discipline:
+  gate_tightening_only: true
+  no_threshold_change_mid_phase: true
+  no_trust_drop: true
+  anti_trust_drop_hard_rule: true
+  no_score_inflation: true
+  geometry_anti_inflation_hard_rule: true
+  three_segment_attribution: true
+  instrument_zero_switch: true
+  semantic_v2_evaluator_frozen: true
+  texture_discipline_v2:
+    allowed_sources: [procedural_params, public_dataset_fitted_statistical_or_procedural_params]
+    public_images_into_fitter_only: true
+    pixels_never_entered_renderer: true
+    forbid_target_observation_images: true
+  clean_audit_five_check: true
+  arm_build_symlink_guard: true
+  arm_build_materialized_no_symlinks: true
+  arm_build_source_unchanged_asserted: true
+  clean_sixth_check:
+    name: binding_key_boundary
+    rule: "identity binding keys / per-view mask ownership keys never enter scene.xml, appearance_params.json or render textures"
+  gt_free_runtime:
+    all_mechanisms: true
+    runtime_inputs: [runtime_rgb, runtime_depth, evidence_masks, estimated_cameras, runtime_plan, existing_runtime_artifacts]
+    gt_eval_side_only: true
+    gt_never_into: [plan, facts, program, scene, appearance]
+    gt_artifacts_must_not_feed_runtime: true
+  pose_mechanism_split:
+    local_pose_refine_bounds: {translation_m: 0.2, rotation_deg: 20.0}
+    constante_trust_interval_not_pose_bound: true
+    recorrespondence_independent_mechanism: true
+    recorrespondence_scene_scale_displacement_allowed: true
+    not_counted_as_a33_pose_reuse: true
+  prereg_ranges_unrevisable: true
+  guardrail_adoption_rule: "every mechanism independently switched on/off; all five metrics not worse than off-arm measured baseline -> adopted; any degradation -> rollback and disclose realized-not-adopted; zero net increment neutral not adopted"
+  delivery_arm_combination: "final delivery arm = guarded combination of adopted sub-mechanisms with net increment >0 or strict guardrail improvement"
+  archive_checklist_machine_readable: true
+  sealed_phases_8_to_16_no_retroactive_rejudging: true
+  p15_p2_local_center_variants_not_reopened: true
+  p16_rejected_mechanisms_not_reopened: true
+  p16_trigger_record_not_rewritten: true
