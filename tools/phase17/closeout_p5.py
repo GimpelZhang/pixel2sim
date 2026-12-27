@@ -201,7 +201,22 @@ def build_p5_artifacts(summary: dict[str, Any], *,
                        p4_rerun_receipts: int = 0,
                        delivered_arm_root: Path | None = None) -> dict[str, Any]:
     entries = _mechanism_entries()
-    negative_entries: list[dict[str, Any]] = []
+    negative_entries: list[dict[str, Any]] = [{
+        "id": "p1_identity_binding_v1_arm_builder_defect_attribution",
+        "mechanism": "p1_identity_binding",
+        "kind": "implementation_defect_attribution",
+        "detail": ("P1 v1 arm builder overwrote refined base facts/pose "
+                   "with raw carve boxes (22 same-view objects, 10 shifted "
+                   ">5cm up to 0.437m; 36/36 untrusted_measurement applied; "
+                   "shared-evidence duplicate centers); one-time bug-fix "
+                   "retest v2 (delta-transplant approximation disclosed) was "
+                   "still guardrail-rejected [Obj,Pair,OCD] -> mechanism-class "
+                   "death, sealed."),
+        "linked_to": ("runs_p17/p1/identity_binding_attribution.json; "
+                      "runs_p17/p1/v1_archive/; "
+                      "execution_deviations.json::"
+                      "p1_arm_builder_downstream_bypass_bugfix_v2"),
+    }]
     for name, item in (summary.get("rejected_mechanisms") or {}).items():
         negative_entries.append({
             "id": f"{name}_guardrail_rejected",
