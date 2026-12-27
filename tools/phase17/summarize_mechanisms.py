@@ -117,6 +117,8 @@ def summarize_f1(*, off_eval: Path, on_eval: Path, build_path: Path,
             for s, info in scenes.items()},
         "n_scenes_built": len(scenes),
         "arm_build_symlink_guard": build.get("arm_build_symlink_guard"),
+        "attribution_diagnostic":
+            "runs_p17/p1/identity_binding_attribution.json",
     }
     entry = build_mechanism_entry(
         flags=flags, off_eval=off, on_eval=on, on_model_calls=0,
@@ -174,6 +176,9 @@ def summarize_f2a(*, off_eval: Path, on_eval: Path, build_path: Path,
             for s, info in scenes.items()},
         "n_scenes_built": len(scenes),
         "arm_build_symlink_guard": build.get("arm_build_symlink_guard"),
+        "light_attribution": _read(
+            RUNS_P17 / "p1" / "identity_binding_attribution.json").get(
+                "p2a_light_attribution"),
     }
     entry = build_mechanism_entry(
         flags=flags, off_eval=off, on_eval=on, on_model_calls=0,
@@ -221,6 +226,9 @@ def summarize_f2b(*, off_eval: Path, on_eval: Path, build_path: Path,
             for s, info in scenes.items()},
         "n_scenes_built": len(scenes),
         "arm_build_symlink_guard": build.get("arm_build_symlink_guard"),
+        "light_attribution": _read(
+            RUNS_P17 / "p1" / "identity_binding_attribution.json").get(
+                "p2b_light_attribution"),
     }
     entry = build_mechanism_entry(
         flags=flags, off_eval=off, on_eval=on, on_model_calls=0,

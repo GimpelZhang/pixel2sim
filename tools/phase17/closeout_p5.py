@@ -198,7 +198,8 @@ def build_mechanism_summary(*, delivery_arm_eval: dict[str, Any] | None = None,
 
 def build_p5_artifacts(summary: dict[str, Any], *,
                        p3b_receipts: int = 0,
-                       p4_rerun_receipts: int = 0) -> dict[str, Any]:
+                       p4_rerun_receipts: int = 0,
+                       delivered_arm_root: Path | None = None) -> dict[str, Any]:
     entries = _mechanism_entries()
     negative_entries: list[dict[str, Any]] = []
     for name, item in (summary.get("rejected_mechanisms") or {}).items():
@@ -473,6 +474,34 @@ def build_p5_artifacts(summary: dict[str, Any], *,
                                if branch == "middle" else "not triggered"),
         },
     })
+    # Clean sixth check (binding-key boundary + no-symlink arm audit).
+    try:
+        from tools.phase17.clean_render_audit import audit_root
+        arm_root = (Path(delivered_arm_root) if delivered_arm_root
+                    else Path("/mnt/E/pixel2sim/runs_p17/p0/off_arm_repaired"))
+        audit = audit_root(arm_root)
+        _write(RUNS / "p5" / "clean_sixth_check.json", {
+            "stage": "phase17_p5_clean_sixth_check",
+            "generated_at": _now(),
+            "arm_root": str(arm_root),
+            "passed": bool(audit.get("passed")),
+            "four_check_passed": bool(audit.get("four_check_passed")),
+            "five_check_passed": bool(audit.get("five_check_passed")),
+            "p16_boundary_ok": bool(audit.get("p16_boundary_ok")),
+            "sixth_check_binding_key_boundary_ok": bool(
+                audit.get("sixth_check_binding_key_boundary_ok")),
+            "arm_build_symlink_free": bool(
+                audit.get("arm_build_symlink_free")),
+            "n_audited": audit.get("n_audited"),
+            "pass_scenes": audit.get("pass_scenes"),
+        })
+    except Exception as exc:
+        _write(RUNS / "p5" / "clean_sixth_check.json", {
+            "stage": "phase17_p5_clean_sixth_check",
+            "generated_at": _now(),
+            "passed": False,
+            "error": f"{type(exc).__name__}: {exc}",
+        })
     # Arm-build symlink guard (incident prevention checklist item).
     build_paths = {
         "p1_identity_binding": RUNS / "p1" / "identity_binding_arm_build.json",
@@ -517,7 +546,11 @@ def main(argv: list[str] | None = None) -> int:
     delivery_eval = _read(Path(args.delivery_eval)) if args.delivery_eval else None
     summary = build_mechanism_summary(delivery_arm_eval=delivery_eval,
                                       delivery_arm=args.delivery_arm)
-    meta = build_p5_artifacts(summary)
+    meta = build_p5_artifacts(
+        summary,
+        delivered_arm_root=Path(
+            "/mnt/E/pixel2sim/runs_p17/p4/delivery_arm")
+        if (RUNS / "p4" / "delivery_arm").exists() else None)
     print(json.dumps({
         "components": summary["delivery_arm_components"],
         "rejected": list((summary.get("rejected_mechanisms") or {}).keys()),

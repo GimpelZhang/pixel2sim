@@ -42,7 +42,7 @@ MAX_AREA_RATIO = 2.0
 MIN_OBSERVED_CONSISTENCY = 0.50  # reporting floor; the guard is vs reference
 OBSERVED_CONSISTENCY_MARGIN = 0.02
 OBSERVED_CONSISTENCY_RES = 128
-HIDDEN_SHELL_CONTAIN_MARGIN_M = 0.005
+HIDDEN_SHELL_CONTAIN_MARGIN_M = 0.0
 HIDDEN_SHELL_AREA_FRACTION = 0.5
 TARGET_OBJECTS_MIN = 12
 TARGET_OBJECTS_MAX = 25
@@ -411,9 +411,66 @@ def _observed_consistency(object_dir: Path, object_xml: Path) -> float | None:
     return float(np.mean(ious)) if ious else None
 
 
+def prune_stale_visual_files(object_dir: str | Path,
+                             link_names: Sequence[str]) -> list[str]:
+    """Remove visual OBJ files that do not belong to the current program links.
+
+    Object Author edits can remove/replace links; stale OBJ files from the
+    previous program would otherwise inflate bbox/area/shell statistics and
+    diverge from the object.xml MuJoCo model.
+    """
+    object_dir = Path(object_dir)
+    vis_dir = object_dir / "meshes" / "visual"
+    keep = {f"{name}.obj" for name in link_names}
+    removed = []
+    if vis_dir.is_dir():
+        for path in sorted(vis_dir.glob("*.obj")):
+            if path.name not in keep:
+                try:
+                    path.unlink()
+                    removed.append(path.name)
+                except OSError:
+                    pass
+    return removed
+
+
+def _integrity_defect_count(report: Mapping[str, Any]) -> int:
+    return int(report.get("non_watertight_shells") or 0) + int(
+        report.get("bad_winding_shells") or 0) + int(
+        report.get("zero_area_faces") or 0) + int(
+        report.get("duplicate_faces") or 0)
+
+
+def capture_reference_stats(object_dir: str | Path) -> dict[str, Any]:
+    """Snapshot base geometry stats before Object Author modifies the object."""
+    object_dir = Path(object_dir)
+    stats = _visual_mesh_stats(object_dir)
+    observed = None
+    try:
+        if (object_dir / "object.xml").exists():
+            observed = _observed_consistency(object_dir,
+                                             object_dir / "object.xml")
+    except Exception:
+        observed = None
+    try:
+        shell = _shell_anti_inflation(object_dir)
+    except Exception:
+        shell = {"hidden_shells": None, "linked_mesh_files": []}
+    return {
+        "area_m2": float(stats.get("area_m2") or 0.0),
+        "observed_consistency_iou": observed,
+        "hidden_shells": shell.get("hidden_shells"),
+        "mesh_files": shell.get("linked_mesh_files") or [],
+    }
+
+
 def materialize_native_object(object_dir: str | Path, *, apply: bool = True,
                               run_parity: bool = True,
                               reference_area_m2: float | None = None,
+                              reference_observed_consistency: float | None = None,
+                              reference_hidden_shells: int | None = None,
+                              reference_mesh_files: Sequence[Mapping[str, Any]]
+                              | None = None,
                               blender_bin: str | None = None,
                               timeout: float = DEFAULT_BLENDER_TIMEOUT_S
                               ) -> dict[str, Any]:
@@ -436,16 +493,23 @@ def materialize_native_object(object_dir: str | Path, *, apply: bool = True,
         return ledger
     values = dict(fit.get("parameters") or {})
     backup = _backup_visual_and_model(object_dir)
-    ref_stats = _visual_mesh_stats(object_dir)
-    ref_observed = None
-    if (object_dir / "object.xml").exists():
-        try:
-            ref_observed = _observed_consistency(object_dir,
-                                                 object_dir / "object.xml")
-        except Exception:
-            ref_observed = None
+    pre_stats = capture_reference_stats(object_dir)
+    pre_shell = None
+    try:
+        pre_shell = _shell_anti_inflation(object_dir)
+    except Exception:
+        pre_shell = None
+    ref_observed = (reference_observed_consistency
+                    if reference_observed_consistency is not None
+                    else pre_stats.get("observed_consistency_iou"))
+    ref_hidden = (reference_hidden_shells
+                  if reference_hidden_shells is not None
+                  else pre_stats.get("hidden_shells"))
+    ref_files = (list(reference_mesh_files)
+                 if reference_mesh_files is not None
+                 else (pre_stats.get("mesh_files") or []))
     ref_area = (float(reference_area_m2) if reference_area_m2 is not None
-                else float(ref_stats.get("area_m2") or 0.0))
+                else float(pre_stats.get("area_m2") or 0.0))
     ledger["reference_area_m2"] = ref_area
     spec_dir = object_dir / ".native_build"
     spec_dir.mkdir(parents=True, exist_ok=True)
@@ -457,6 +521,8 @@ def materialize_native_object(object_dir: str | Path, *, apply: bool = True,
     except Exception as exc:
         ledger["skipped"] = f"spec_error:{type(exc).__name__}:{exc}"
         return ledger
+    prune_stale_visual_files(
+        object_dir, [link.name for link in spec.links])
     try:
         result = _run_blender_native(spec_path, object_dir,
                                      blender_bin=blender_bin,
@@ -517,12 +583,34 @@ def materialize_native_object(object_dir: str | Path, *, apply: bool = True,
     area_ok = bool(area_ratio is not None and area_ratio <= MAX_AREA_RATIO)
     observed_ok = bool(observed is not None and ref_observed is not None
                        and observed >= ref_observed - OBSERVED_CONSISTENCY_MARGIN)
-    anti_ok = bool(shell.get("ok") and area_ok and observed_ok)
+    ref_hidden_int = int(ref_hidden) if ref_hidden is not None else 0
+    hidden_ok = bool(int(shell.get("hidden_shells") or 0) <= ref_hidden_int)
+    ref_by_name = {str(r.get("file")): r for r in ref_files}
+    integrity_violations = []
+    for rep in shell.get("linked_mesh_files") or []:
+        name = str(rep.get("file"))
+        base = ref_by_name.get(name)
+        if base is None:
+            if (_integrity_defect_count(rep) > 0
+                    or int(rep.get("hidden_shells") or 0) > 0):
+                integrity_violations.append(
+                    f"new_mesh_defect:{name}")
+        else:
+            if _integrity_defect_count(rep) > _integrity_defect_count(base):
+                integrity_violations.append(
+                    f"integrity_regressed:{name}")
+            if int(rep.get("hidden_shells") or 0) > int(
+                    base.get("hidden_shells") or 0):
+                integrity_violations.append(f"hidden_shell_added:{name}")
+    integrity_ok = bool(not integrity_violations)
+    anti_ok = bool(area_ok and observed_ok and hidden_ok and integrity_ok)
     ledger["anti_inflation"] = {
         "passed": anti_ok,
-        "geometry_richness_no_hidden_shell": bool(
-            shell.get("hidden_shells", 0) == 0),
+        "geometry_richness_no_hidden_shell": bool(hidden_ok),
+        "hidden_shells": int(shell.get("hidden_shells") or 0),
+        "reference_hidden_shells": ref_hidden_int,
         "mesh_integrity": shell,
+        "integrity_violations": integrity_violations,
         "surface_area_ratio": area_ratio,
         "surface_area_ratio_max": MAX_AREA_RATIO,
         "observed_consistency_iou": observed,

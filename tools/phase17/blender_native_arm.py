@@ -33,6 +33,8 @@ from tools.phase17.mechanism_eval import (OFF_ARM, RUNS_P17, SCENES, _now,
                                           _read, _write)
 from tools.phase17.symlink_guard import (assert_no_symlinks, materialize_tree,
                                          tree_digest)
+from p2s.physics_export.blender_native import (capture_reference_stats,
+                                               prune_stale_visual_files)
 
 
 def _sha(path: Path) -> str | None:
@@ -54,6 +56,9 @@ def _rebuild_standard_object(object_dir: Path) -> None:
     from p2s.scene.phase8_arms import watertight_repair_enabled
 
     build(object_dir / "program.py", object_dir, values=None, timeout=180)
+    spec = _read(object_dir / "spec.json")
+    prune_stale_visual_files(
+        object_dir, [str(l.get("name")) for l in spec.get("links") or []])
     export_asset(object_dir, repair=watertight_repair_enabled())
 
 
@@ -155,16 +160,26 @@ def build_p3b_arm(src_root: Path | None = None, dst_root: Path | None = None,
                 continue
             program_path = object_dir / "program.py"
             facts_path = object_dir / "facts.json"
+            fit_path = object_dir / "fit.json"
             program_bytes_before = (program_path.read_bytes()
                                     if program_path.exists() else None)
             facts_bytes_before = (facts_path.read_bytes()
                                   if facts_path.exists() else None)
+            fit_bytes_before = (fit_path.read_bytes()
+                                if fit_path.exists() else None)
             program_sha_before = _sha(program_path)
             facts_sha_before = _sha(facts_path)
+            ref_stats = capture_reference_stats(object_dir)
             entry: dict[str, Any] = {
                 "selection_rank": row["rank"],
                 "observed_pixels": row["observed_pixels"],
                 "current_solids": row["current_solids"],
+                "reference_stats": {
+                    "area_m2": ref_stats.get("area_m2"),
+                    "observed_consistency_iou":
+                        ref_stats.get("observed_consistency_iou"),
+                    "hidden_shells": ref_stats.get("hidden_shells"),
+                },
             }
             calls = 0
             if use_author:
@@ -200,16 +215,26 @@ def build_p3b_arm(src_root: Path | None = None, dst_root: Path | None = None,
             print(f"[p3b-build] {scene}/{oid}: native materialize + parity",
                   flush=True)
             ledger = materialize_native_object(
-                object_dir, apply=apply, run_parity=True)
+                object_dir, apply=apply, run_parity=True,
+                reference_area_m2=ref_stats.get("area_m2"),
+                reference_observed_consistency=ref_stats.get(
+                    "observed_consistency_iou"),
+                reference_hidden_shells=ref_stats.get("hidden_shells"),
+                reference_mesh_files=ref_stats.get("mesh_files"))
             entry["native"] = ledger
             parity_ok = ((ledger.get("parity") or {}).get("passed") is True)
+            anti_ok = ((ledger.get("anti_inflation") or {}).get("passed") is True)
             if parity_ok:
                 scene_parity_pass += 1
-            else:
+            if not (parity_ok and anti_ok):
                 # Roll back the program change too, so the arm stays consistent.
                 entry["program_rollback"] = True
                 if program_bytes_before is not None:
                     program_path.write_bytes(program_bytes_before)
+                if facts_bytes_before is not None:
+                    facts_path.write_bytes(facts_bytes_before)
+                if fit_bytes_before is not None:
+                    fit_path.write_bytes(fit_bytes_before)
                 try:
                     _rebuild_standard_object(object_dir)
                 except Exception as exc:

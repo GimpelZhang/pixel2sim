@@ -164,6 +164,48 @@ def _shift_pose(object_dir: Path, delta: np.ndarray,
     _write(fit_path, fit)
 
 
+def _features(masks: Mapping[str, np.ndarray],
+              images: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
+    from p2s.measurement.association import mask_color_feature
+    out: dict[str, np.ndarray] = {}
+    for name, mask in masks.items():
+        if name not in images:
+            continue
+        try:
+            feature = mask_color_feature(images[name], mask)
+        except (ValueError, TypeError, IndexError):
+            feature = None
+        if feature is not None:
+            out[name] = feature
+    return out
+
+
+def _evidence_signature(object_dir: Path) -> str:
+    """Content digest of the evidence masks/depths (detect shared bundles)."""
+    import hashlib
+    h = hashlib.sha256()
+    for sub in ("mask", "depth"):
+        d = object_dir / "evidence" / sub
+        if not d.is_dir():
+            continue
+        for path in sorted(d.glob("*.npy")):
+            h.update(sub.encode())
+            h.update(path.stem.encode())
+            h.update(path.read_bytes())
+    return h.hexdigest()
+
+
+def _shifted_bbox(old_bbox: Mapping[str, Any], delta: np.ndarray
+                  ) -> dict[str, Any]:
+    size = np.asarray(old_bbox.get("size") or [0.0, 0.0, 0.0], dtype=float)
+    center = np.asarray(old_bbox.get("center") or [0.0, 0.0, 0.0],
+                        dtype=float) + delta
+    lo = center - size / 2.0
+    hi = center + size / 2.0
+    return {"min": lo.tolist(), "max": hi.tolist(),
+            "size": size.tolist(), "center": center.tolist()}
+
+
 def build_p1_arm(src_root: Path | None = None, dst_root: Path | None = None,
                  *, scenes: Sequence[str] | None = None,
                  max_seconds: float = 30.0,
@@ -182,6 +224,7 @@ def build_p1_arm(src_root: Path | None = None, dst_root: Path | None = None,
         "src_root": str(src_root), "dst_root": str(dst_root),
         "mechanism": "p1_identity_binding",
         "max_seconds": float(max_seconds),  # kept for CLI symmetry (unused)
+        "arm_builder_version": "v2_delta_transplant",
         "generated_at": _now(), "scenes": {}, "model_calls": 0,
     }
     for scene in scenes:
@@ -202,6 +245,15 @@ def build_p1_arm(src_root: Path | None = None, dst_root: Path | None = None,
         n_untrusted_binding = 0
         n_untrusted_measurement = 0
         n_moved = 0
+        n_kept_unchanged_views = 0
+        n_kept_untrusted_measurement = 0
+        n_shared_evidence = 0
+        claimed_signatures: dict[str, str] = {}
+        # Phase 17 CP1a fix v2: P1 must only change the view-mask binding and
+        # must preserve the base-arm downstream measurement refinement.  The
+        # binding effect is applied as a center-delta transplant on the refined
+        # base facts; identical bound view sets mean zero change.
+        from p2s.measurement.association import associate_measure
         for oid in object_ids:
             object_dir = arm_scene / "objects" / oid
             if not object_dir.is_dir():
@@ -209,63 +261,124 @@ def build_p1_arm(src_root: Path | None = None, dst_root: Path | None = None,
             masks, depths = _load_masks_depths(object_dir)
             cameras = _load_cameras(object_dir, scene)
             images = _load_images(object_dir, sorted(masks))
+            features = _features(masks, images)
             result = bind_cross_view_identities(
-                masks, depths, cameras, images=images or None,
+                masks, depths, cameras, features=features or None,
                 instance_id=oid, allow_single_view=True)
             identity = dict(result.get("identity") or {})
-            identities[oid] = identity
-            _write(object_dir / "identity_binding.json",
-                   {"stage": "phase17_identity_binding",
-                    "instances": {oid: identity}})
+            baseline = associate_measure(
+                masks, depths, cameras, features=features or None,
+                allow_single_view=True)
+            old_views = sorted(str(v) for v in
+                               (baseline.get("trusted_views") or []))
+            new_views = sorted(str(v) for v in identity.get("views") or [])
+            sig = _evidence_signature(object_dir)
+            duplicate_of = claimed_signatures.get(sig)
+            if sig and duplicate_of is None:
+                claimed_signatures[sig] = oid
             decision: dict[str, Any] = {
                 "trusted": bool(result.get("trusted")),
                 "mode": result.get("mode"),
                 "binding_score": identity.get("binding_score"),
-                "views": identity.get("views") or [],
+                "views": new_views,
+                "baseline_assoc_views": old_views,
+                "baseline_assoc_trusted": bool(baseline.get("trusted")),
                 "untrusted_reason": identity.get("untrusted_reason"),
                 "untrusted_binding": identity.get("untrusted_binding"),
                 "untrusted_measurement": identity.get("untrusted_measurement"),
                 "measurement_loss_fraction":
                     identity.get("measurement_loss_fraction"),
+                "binding_view_set_unchanged": bool(
+                    old_views == new_views and baseline.get("trusted")),
+                "shared_evidence_with": duplicate_of,
+                "action": "kept_original",
+                "changed": False,
             }
-            if result.get("trusted") and result.get("box") is not None:
+            facts = _read(object_dir / "facts.json")
+            old_bbox = facts.get("bbox") or {}
+            old_center = old_bbox.get("center")
+            if duplicate_of is not None:
+                # Shared evidence bundle (e.g. a split child reusing its
+                # parent's evidence): only the first deterministic claimant
+                # may bind it; others stay untrusted with original measurement.
+                identity.update({
+                    "views": [], "masks": {}, "binding_score": 0.0,
+                    "untrusted_binding": True,
+                    "untrusted_reason": f"shared_evidence_with:{duplicate_of}",
+                    "audit": {**(identity.get("audit") or {}),
+                              "shared_evidence_with": duplicate_of}})
+                n_untrusted_binding += 1
+                n_shared_evidence += 1
+                decision.update({
+                    "untrusted_binding": True,
+                    "untrusted_reason": identity["untrusted_reason"],
+                    "views": [], "action": "kept_original_untrusted_shared_evidence",
+                })
+            elif not result.get("trusted") or result.get("box") is None:
+                n_untrusted_binding += 1
+                decision["action"] = "kept_original_untrusted_binding"
+            elif identity.get("untrusted_measurement"):
                 n_trusted += 1
-                if identity.get("untrusted_measurement"):
-                    n_untrusted_measurement += 1
-                facts = _read(object_dir / "facts.json")
-                old_bbox = facts.get("bbox") or {}
-                old_center = old_bbox.get("center")
-                new_bbox = result["box"]
-                new_center = new_bbox.get("center")
-                if old_center is not None and new_center is not None:
-                    delta = (np.asarray(new_center, dtype=float)
-                             - np.asarray(old_center, dtype=float))
-                    delta_norm = float(np.linalg.norm(delta))
-                    old_size = np.asarray(old_bbox.get("size") or [1, 1, 1],
-                                          dtype=float)
-                    new_size = np.asarray(new_bbox.get("size") or [1, 1, 1],
-                                          dtype=float)
-                    size_ratio = float(np.max(np.abs(
-                        (new_size - old_size) / np.maximum(old_size, 1e-6))))
+                n_untrusted_measurement += 1
+                n_kept_untrusted_measurement += 1
+                decision["action"] = "kept_original_untrusted_measurement"
+            elif decision["binding_view_set_unchanged"]:
+                n_trusted += 1
+                n_kept_unchanged_views += 1
+                decision["action"] = "kept_original_identical_bound_views"
+            elif (baseline.get("trusted")
+                  and baseline.get("box") is not None
+                  and baseline["box"].get("center") is not None
+                  and result["box"].get("center") is not None):
+                n_trusted += 1
+                new_raw_center = np.asarray(
+                    result["box"].get("center"), dtype=float)
+                old_raw_center = np.asarray(
+                    baseline["box"].get("center"), dtype=float)
+                raw_delta = new_raw_center - old_raw_center
+                delta_norm = float(np.linalg.norm(raw_delta))
+                decision.update({
+                    "old_raw_assoc_center": old_raw_center.tolist(),
+                    "new_raw_binding_center": new_raw_center.tolist(),
+                    "raw_center_delta_m": raw_delta.tolist(),
+                    "delta_m": delta_norm,
+                })
+                if old_center is not None and delta_norm > 1e-4:
+                    new_bbox = _shifted_bbox(old_bbox, raw_delta)
                     decision.update({
                         "old_center": old_center,
-                        "new_center": new_center,
-                        "delta_m": float(delta_norm),
-                        "size_rel_change": size_ratio,
-                        "changed": bool(delta_norm > 1e-4
-                                        or size_ratio > 0.02),
+                        "new_center": new_bbox["center"],
+                        "action": "delta_transplant_on_refined_base",
+                        "changed": True,
                     })
                     if apply:
-                        _update_facts_bbox(object_dir, new_bbox, identity,
-                                           old_bbox)
-                        if delta_norm > 1e-9:
-                            _shift_pose(object_dir, delta, identity,
-                                        old_center, new_center)
-                            n_moved += 1
+                        identity_for_facts = dict(identity)
+                        _update_facts_bbox(object_dir, new_bbox,
+                                           identity_for_facts, old_bbox)
+                        _shift_pose(object_dir, raw_delta, identity_for_facts,
+                                    old_center, new_bbox["center"])
+                        n_moved += 1
+                else:
+                    decision["action"] = "kept_original_zero_delta"
             else:
                 n_untrusted_binding += 1
-                decision["changed"] = False
-                decision["kept_original"] = True
+                decision.update({
+                    "untrusted_binding": True,
+                    "untrusted_reason": "no_baseline_association",
+                    "action": "kept_original_no_baseline_association",
+                })
+                identity.update({
+                    "untrusted_binding": True,
+                    "untrusted_reason": "no_baseline_association"})
+            identity["arm_builder_decision"] = {
+                k: decision.get(k) for k in (
+                    "action", "binding_view_set_unchanged",
+                    "baseline_assoc_views", "views", "delta_m",
+                    "shared_evidence_with", "changed")}
+            identities[oid] = identity
+            _write(object_dir / "identity_binding.json",
+                   {"stage": "phase17_identity_binding",
+                    "instances": {oid: identity}})
             ledger[oid] = decision
         scene_identity_path = arm_scene / "scene" / "identity_binding.json"
         _write(scene_identity_path, scene_identity_record(identities))
@@ -285,6 +398,10 @@ def build_p1_arm(src_root: Path | None = None, dst_root: Path | None = None,
             "n_untrusted_binding": n_untrusted_binding,
             "n_untrusted_measurement": n_untrusted_measurement,
             "n_moved": n_moved,
+            "n_kept_unchanged_views": n_kept_unchanged_views,
+            "n_kept_untrusted_measurement": n_kept_untrusted_measurement,
+            "n_shared_evidence_untrusted": n_shared_evidence,
+            "arm_builder_version": "v2_delta_transplant",
             "scene_objects_updated": (pose_update or {}).get("updated_bodies"),
             "gt_free_scan": scan,
             "source_unchanged": bool(source_unchanged),
