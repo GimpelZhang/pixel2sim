@@ -188,6 +188,21 @@ def build_bridge_table() -> dict[str, Any]:
             "F1_positive_gates": "coverage A >= 0.70, coverage B >= 0.60, residual median <= 5 cm, completion <= 35%/object",
             "anti_inflation": "visible reprojection IoU >= 0.90, area growth <= 1.5x, hidden/duplicate/self-intersection = 0",
         },
+        "attribution_disambiguation": {
+            "source": str(P0_OUT / "attribution_disambiguation.json"),
+            **(lambda d: {
+                k: d.get(k) for k in (
+                    "rows_total", "n_correctly_matched", "n_mismatched",
+                    "correctly_matched_subset", "mismatched_subset",
+                    "verdict")})(
+                _read(P0_OUT / "attribution_disambiguation.json")),
+            "note": ("sensitivity disclosure per p2s_design ruling: SAM mask "
+                     "centroid error ~1 m in BOTH matched and mismatched "
+                     "subsets -> mask quality/perception layer rather than "
+                     "assignment-only; P1 expectation lowered; practical case "
+                     "anchored on P2 delivery-chain repair (22 objects, "
+                     "median |measured-delivered| 0.099 m)"),
+        },
     }
 
 

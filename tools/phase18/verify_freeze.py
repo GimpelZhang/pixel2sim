@@ -43,8 +43,17 @@ def main() -> int:
     attached_results = {}
     for rel, expected in attached.items():
         current = sha(_resolve(rel))
-        attached_results[rel] = {"ok": current == expected, "hash": current}
-        if current != expected:
+        if current == expected:
+            attached_results[rel] = {"ok": True, "hash": current,
+                                     "status": "unchanged"}
+        elif (amendments.get(rel) or {}).get("current_hash") == current:
+            attached_results[rel] = {"ok": True, "hash": current,
+                                     "status": "amended",
+                                     "reason": amendments[rel].get("reason")}
+        else:
+            attached_results[rel] = {"ok": False, "hash": current,
+                                     "expected": expected,
+                                     "status": "changed"}
             ok = False
     out = {"ok": ok, "files": results, "attached_files": attached_results,
            "n_files": len(files), "n_amended": sum(

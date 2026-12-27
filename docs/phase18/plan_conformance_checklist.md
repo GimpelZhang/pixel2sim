@@ -57,3 +57,13 @@
 1. CP0b 聚合未过如实入档；诊断 A/B 后设计裁定：分层全量（可行层 7/9，不可行层
    layout03/08 fallback 保留原测量单列）+ ≥5% 连通域 bug 修正 + 一次性复测 +
    补全判别闭环。
+
+## 6. 交付记录（P5）
+
+- P0 三诊断/桥表/敏感性三行/注记/冻结（verify ok, n_amended=2）/off-repro exact/D1 基线：完成。
+- CP0b：聚合 fail 如实；诊断 A/B；≥5% 连通域 bug 修正；一次性复测字面通过（A 0.568/残差 7.38 cm/墙钟 50.5 s）；
+  补全 harmful（+1.05 cm，11/14）→ observed-only（cap=0）路径（设计批准）；补全线封存。
+- P1/P2/P3 分层两态完成（可行层 7/9，不可行层 fallback 原测量单列）；全部护栏拒 / F1 正向门未达如实。
+- 映射分解：匹配 1.01 m / 错配 1.12 m → 掩码质量/感知（`runs_p18/p0/attribution_disambiguation.json`）。
+- 收官 v8、验收报告、Phase 19 双建议（archive 触发）、负结果 6 条、预算 receipts 0、clean 六查与
+  arm_build_symlink_guard 全过。

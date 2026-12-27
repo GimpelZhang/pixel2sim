@@ -41,5 +41,36 @@
     "tools/phase18/p0_freeze.py": "plan_snapshot",
     "/mnt/E/pixel2sim/runs_p18/p0/instrument_hash.json": "instrument_hash"
   },
-  "amendments": {}
+  "amendments": {
+    "docs/phase18/bridge_table.md": {
+      "current_hash": "8930cfc692a4ee0ad604bb8194e1e9e5ffd8a0a804d8ec16c3759118ebe4bf86",
+      "reason": "amendment #1 (sensitivity row): attribution_disambiguation summary per p2s_design ruling 2026-12-27",
+      "amended_at": "2026-12-27T17:35:00+08:00"
+    },
+    "/mnt/E/pixel2sim/runs_p18/p0/bridge_table.json": {
+      "current_hash": "7ec362d077a1e633cb31ee8c74b15d25f1ee2486e85d48576b1d19fae7ee28ae",
+      "reason": "amendment #1 (sensitivity row): attribution_disambiguation summary per p2s_design ruling 2026-12-27",
+      "amended_at": "2026-12-27T17:35:00+08:00"
+    },
+    "tools/phase18/verify_freeze.py": {
+      "current_hash": "913a2498612fbf441df7cd5ef1c380a64314129cd84cda0ab3cc40606d6a4eb3",
+      "reason": "amendment #1: honor amendments for attached files too (no threshold change)",
+      "amended_at": "2026-12-27T17:35:00+08:00"
+    },
+    "/mnt/E/pixel2sim/runs_p18/p0/specs.json": {
+      "current_hash": "afe0db31d8ce4c3559c6c615011e49f343d6a26488ef43e41f6b314bf7ca505b",
+      "reason": "amendment #1: regenerated with >=5% component spec + same frozen gates (no threshold change)",
+      "amended_at": "2026-12-27T17:35:00+08:00"
+    },
+    "tools/phase18/clean_render_audit.py": {
+      "current_hash": "b3185ba01f87d1619e60ab81f5df38c3b5e595dbb36654275cb438b867a08945",
+      "reason": "amendment #1: add repo/src sys.path bootstrap so the audit runs in the container (no threshold change)",
+      "amended_at": "2026-12-27T17:36:00+08:00"
+    },
+    "tools/phase18/final_gate.py": {
+      "current_hash": "6d3242f862303ff7bab5832cae7979e5c07f97b0063559c2e6f6afea862cf223",
+      "reason": "amendment #1 (tightening/clarification): F1/F2/F3 gates require five-metric guardrail_passed true per plan \"两态+护栏\" acceptance; no threshold change",
+      "amended_at": "2026-12-27T18:10:00+08:00"
+    }
+  }
 }

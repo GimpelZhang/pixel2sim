@@ -221,6 +221,8 @@ def evaluate_f1(summary: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
         reasons.append(f"completion fraction {comp} > 0.35")
     if not summary.get("two_state"):
         reasons.append("F1 two-state table missing")
+    if summary.get("guardrail_passed") is not True:
+        reasons.append("F1 five-metric guardrail not passed")
     delta_ok, missing = _delta_fields_ok(summary)
     if not delta_ok:
         reasons.append(f"required delta fields missing: {missing}")
@@ -245,6 +247,8 @@ def evaluate_f2(summary: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
         reasons.append("F2 conditional delivery-chain two-state missing")
     if not summary.get("two_state"):
         reasons.append("F2 two-state table missing")
+    if summary.get("guardrail_passed") is not True:
+        reasons.append("F2 five-metric guardrail not passed")
     delta_ok, missing = _delta_fields_ok(summary)
     if not delta_ok:
         reasons.append(f"required delta fields missing: {missing}")
@@ -273,6 +277,8 @@ def evaluate_f3(summary: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
         reasons.append("F3 Blender parity not passed")
     if not summary.get("two_state"):
         reasons.append("F3 two-state table missing")
+    if summary.get("guardrail_passed") is not True:
+        reasons.append("F3 five-metric guardrail not passed")
     delta_ok, missing = _delta_fields_ok(summary)
     if not delta_ok:
         reasons.append(f"required delta fields missing: {missing}")
