@@ -70,11 +70,14 @@
 - 终评 `runs_p17/final_gate.json`：F1/F2a/F2b/F3 未达如实、F4 过；archive_checklist
   25/25（含 `arm_build_symlink_guard`、`clean_sixth_check`、`p3b_geometry_anti_inflation`
   已记录语义）。
-- 最终 D1：`docs/phase17/p0_d1.md` §最终 D1（worktree@`0cbaaa7`，`p17-d1-final`，
-  `regression_p17/final/comparison.json` ok=true）。〔合并后补：commit / 推送结果〕
+- 最终 D1：`docs/phase17/p0_d1.md` §最终 D1（worktree@`0cbaaa7`，`p17-d1-final`
+  rc=0 3535.6 s；run1/run2 各 **827 passed / 30 skipped / 0 failed**，benchmark
+  30/30、scenes 5/5、objects 20/20（physics 10/20）；`regression_p17/final/
+  comparison.json` **ok=true**；最终工作树单测 831 passed 含 P3b 检测器单测 4 条）。
 - 冻结校验：`docs/phase17/freeze_verify.json` ok=true，9 文件，n_amended=4（#1 事故
   恢复/收紧 + #2 语义澄清；无阈值放宽）。
-- 用户批准合并 → `phase17` → `main` merge commit（author GimpelZhang）；推送
-  `origin/main` + `origin/phase17`。〔合并后补 commit sha〕
+- 用户批准合并（设计终审通过后转呈，2026-12-27）→ `phase17` → `main` `--no-ff`
+  merge commit **`5b285d3`**（author GimpelZhang）；推送 `origin/main`
+  （`17cf7de..5b285d3`）+ `origin/phase17` 成功。
 - 遗留（非档线）：P16 P2 源头污染不确定性（已知限制）；P14 combination 保持污染现状
   （用户裁定只披露）；P17 四机制代码保留默认关供后续参考；真实域 v11 沿用。

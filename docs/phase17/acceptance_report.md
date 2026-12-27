@@ -117,8 +117,12 @@ P17 交付臂 = 离线修复基臂 `runs_p17/p0/off_arm_repaired`（= P16 终值
   `regression_p17/final/comparison.json` ok=true）。
 - 冻结校验：`docs/phase17/freeze_verify.json` ok=true，9 文件，2 amendments
   （#1 事故恢复/收紧；#2 archive checklist anti-inflation 语义澄清；无阈值放宽）。
-- 用户批准与合并：见 `runs_p17/p5/closeout_summary.json`（`user_approval_before_merge`,
-  `merged_to_main`, `merge_commit`）。
+- 用户批准与合并：设计终审通过并转呈用户批准（2026-12-27）→ `phase17` → `main`
+  `--no-ff` merge commit **`5b285d3`**（author GimpelZhang），推送 `origin/main`
+  （`17cf7de..5b285d3`）与 `origin/phase17` 成功；`runs_p17/p5/closeout_summary.json`
+  （`user_approval_before_merge=true`, `merged_to_main=true`, `merge_commit=5b285d3`,
+  `archive_checklist 25/25`）；`runs_p17/final_gate.json`：**F1/F2a/F2b/F3 未达如实、
+  F4 PASS**。
 - **Phase 8–16 封存判定不追溯改判**：本阶段不改变 P8–P16 任何既有判定与终值；
   P16 四机制仍为已实现未采纳（不重开）；P15 勘误记录维持；P16 P2 污染不确定性仅记
   已知限制。

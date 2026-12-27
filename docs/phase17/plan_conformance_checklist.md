@@ -73,7 +73,12 @@
       archive_checklist 除 user_approval_and_merge 外全过（合并后 25/25）。
 - [x] 收官 v7（`docs/phase17/closeout_assessment_v7.md`，含证伪链四段/负结果 7 链/
       天花③改写判定）、验收报告、Phase 18 交接文档。
-- [ ] 用户批准合并 + merge commit + 推送 + 台账结项。
+- [x] 设计终审 10 项通过 → 用户批准合并（2026-12-27）→ `phase17` → `main`
+      `--no-ff` merge commit **`5b285d3`**（author GimpelZhang），推送 `origin/main`
+      （`17cf7de..5b285d3`）与 `origin/phase17` 成功。
+- [x] 终评 `runs_p17/final_gate.json`：F1/F2a/F2b/F3 未达如实、**F4 PASS**；
+      archive_checklist **25/25**；closeout_summary merged=true merge_commit=5b285d3。
+- [x] 台账结项（`~/robot/pixel2sim_phase17_Complete.md`）；设计终审结论已回执。
 
 ## 5. 偏差与外溢记录
 

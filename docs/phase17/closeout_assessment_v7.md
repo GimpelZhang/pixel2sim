@@ -129,7 +129,11 @@ Phase 17 是对「差距主因在测量绑定/对应层」假设的直接检验�
 
 ## 7. 合并与终审
 
-- 用户批准合并证据 + merge commit 记录在 `runs_p17/p5/closeout_summary.json` 与
-  `docs/phase17/phase18_handoff.md`。
+- 设计终审（10 项检查单）通过 → 用户批准「合并并推送」（2026-12-27）→
+  `phase17` → `main` `--no-ff` merge commit **`5b285d3`**（author GimpelZhang）；
+  推送 `origin/main`（`17cf7de..5b285d3`）与 `origin/phase17` 成功；终评
+  `runs_p17/final_gate.json`：F1/F2a/F2b/F3 未达如实、**F4 PASS**（archive_checklist
+  25/25）；`runs_p17/p5/closeout_summary.json` `user_approval_before_merge=true`、
+  `merged_to_main=true`、`merge_commit=5b285d3`。
 - 设计终审 10 项检查单（`~/robot/pixel2sim_phase17_closeout_verdict.md` §5）逐项通过
   （见 `docs/phase17/plan_conformance_checklist.md` §4）。
