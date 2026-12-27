@@ -218,3 +218,15 @@ main@`ae143a5`）。**不改 F1–F3 未达判定，不追溯 P8–P14 封存**�
   （项目约定）。
 - **合并**：debug → main 待用户批准（`--no-ff`）；合并提交见 `git log --merges
   main`。
+
+
+---
+
+## 勘正注记（只读，2026-12-26）
+
+- 回链：[`docs/corrections/2026-12-26-p15-arm-attribution-dinov3.md`](../corrections/2026-12-26-p15-arm-attribution-dinov3.md)。
+- 本阶段 F1 交付臂 `p15_combination` 的 `delivered_arm_dinov3` 记为 0.6584620916108925 系
+  F2 外观臂族/P14 常数（非 `p15_combination` 实测）；fresh 实测 = 0.5654023248；五个
+  机制臂护栏该维度为常数钉死假过。**F1 判定（未达）不变、档线门槛一字不动、不追溯改判**；
+  「DINO 已过 0.6587」仅适用于 F2 臂 `joint_light_tight_it3`。P16 以材料化组合臂
+  （几何 `combination_p15` + F2 room/外观层）修复该维度。正文不改。

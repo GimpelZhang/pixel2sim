@@ -61,8 +61,19 @@ def scene_world_batch(scenes: Sequence[TwinScene]) -> tuple[torch.Tensor, torch.
 def _clip_positions(verts: torch.Tensor, view: dict[str, Any]) -> torch.Tensor:
     """World vertices (B,V,3) -> clip-space (B,V,4)."""
     k = torch.tensor(view["K"], dtype=verts.dtype, device=verts.device)
-    t = torch.tensor(view["T_world_to_cam"], dtype=verts.dtype, device=verts.device)
-    cam = verts @ t[:3, :3].transpose(0, 1) + t[:3, 3]
+    t_batch = view.get("T_batch_torch")
+    if t_batch is not None:
+        # Phase 16 P1: per-batch-element camera transforms (B, 3, 4), possibly
+        # carrying gradients for camera-correction parameters.
+        t_batch = t_batch.to(device=verts.device, dtype=verts.dtype)
+        if t_batch.shape[0] == 1 and verts.shape[0] > 1:
+            t_batch = t_batch.expand(verts.shape[0], -1, -1, -1)
+        rot = t_batch[:, :, :3]
+        trans = t_batch[:, :, 3]
+        cam = torch.einsum("bvj,bij->bvi", verts, rot) + trans.unsqueeze(1)
+    else:
+        t = torch.tensor(view["T_world_to_cam"], dtype=verts.dtype, device=verts.device)
+        cam = verts @ t[:3, :3].transpose(0, 1) + t[:3, 3]
     height, width = int(view["_height"]), int(view["_width"])
     orig_w, orig_h = view.get("image_size", [width, height])
     sx, sy = width / float(orig_w), height / float(orig_h)
@@ -116,10 +127,18 @@ def rasterize(scenes: TwinScene | Sequence[TwinScene],
         view["_height"], view["_width"] = height, width
         pos = _clip_positions(verts, view).contiguous()
         rast, _ = dr.rasterize(ctx, pos, tri, (height, width))
-        transform = torch.tensor(view["T_world_to_cam"], dtype=verts.dtype,
-                                 device=verts.device)
-        cam = (verts @ transform[:3, :3].transpose(0, 1)
-               + transform[:3, 3]).contiguous()
+        t_batch = view.get("T_batch_torch")
+        if t_batch is not None:
+            t_batch = t_batch.to(device=verts.device, dtype=verts.dtype)
+            if t_batch.shape[0] == 1 and verts.shape[0] > 1:
+                t_batch = t_batch.expand(verts.shape[0], -1, -1, -1)
+            cam = (torch.einsum("bvj,bij->bvi", verts, t_batch[:, :, :3])
+                   + t_batch[:, :, 3].unsqueeze(1)).contiguous()
+        else:
+            transform = torch.tensor(view["T_world_to_cam"], dtype=verts.dtype,
+                                     device=verts.device)
+            cam = (verts @ transform[:3, :3].transpose(0, 1)
+                   + transform[:3, 3]).contiguous()
         depth = dr.interpolate(cam[..., 2:3].contiguous(), rast, tri)[0][..., 0]
         ids = dr.interpolate(link_ids.to(verts.device).float()[:, None].contiguous(),
                              rast, tri)[0][..., 0]

@@ -115,10 +115,18 @@ def search_pose(template_points: np.ndarray,
                 grid_step_m: float = DEFAULT_GRID_STEP_M,
                 grid_half_m: float = DEFAULT_GRID_HALF_M,
                 yaw_half_deg: float = DEFAULT_YAW_HALF_DEG,
-                truncation_m: float = DEFAULT_TRUNCATION_M) -> dict[str, Any]:
-    """5-degree yaw x 4 cm translation grid search around ``initial``."""
+                truncation_m: float = DEFAULT_TRUNCATION_M,
+                untrusted_views: Sequence[str] | None = None) -> dict[str, Any]:
+    """5-degree yaw x 4 cm translation grid search around ``initial``.
+
+    Phase 16 P3: views marked untrusted by the camera check are excluded
+    from the copy fit (``untrusted_views``).
+    """
+    blocked = {str(v) for v in (untrusted_views or [])}
     prepared = []
     for view in views:
+        if str(view.get("name") or "") in blocked:
+            continue
         copy = dict(view)
         if copy.get("_tree") is None and copy.get("target_points") is not None:
             copy["_tree"] = _target_tree(np.asarray(copy["target_points"]))
@@ -156,3 +164,16 @@ def pose_row(template_points: np.ndarray,
              initial_poses: Sequence[Pose], **kwargs) -> list[dict[str, Any]]:
     return [search_pose(template_points, views, initial, **kwargs)
             for views, initial in zip(views_per_copy, initial_poses)]
+
+
+def untrusted_views_for(scene_input: str | Path) -> list[str]:
+    """Untrusted views recorded by the camera check for this scene input."""
+    import json
+    path = Path(scene_input) / "camera_check.json"
+    if not path.exists():
+        return []
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8")) or {}
+    except (OSError, ValueError):
+        return []
+    return [str(v) for v in (doc.get("untrusted_views") or [])]

@@ -1,0 +1,75 @@
+{
+  "ok": true,
+  "files": {
+    "configs/gate_p16.yaml": {
+      "ok": true,
+      "hash": "25ec2cb89e3930aebe7d5c53c553f6aa4b234df663fdcc669a5b8e44cb8cff3f",
+      "status": "amended",
+      "reason": "amendment #1 (clarification/tightening, no threshold relaxation): dual baseline semantics - absolute DINOv3 floor 0.6584620916108925 unchanged + two_state_baseline (off-arm combined P15 terminal base arm; DINO 0.661369156758015); design ruling option (i) 2026-12-26"
+    },
+    "docs/phase16/protocol.md": {
+      "ok": true,
+      "hash": "9d7d22fa0ea3c13f5668d55a5471dac5da295b0d2b6a91badc0947aab204f984",
+      "status": "amended",
+      "reason": "amendment #1 (clarification/tightening): dual baseline semantics note synchronized with gate_p16.yaml; design ruling option (i) 2026-12-26"
+    },
+    "tools/phase16/final_gate.py": {
+      "ok": true,
+      "hash": "027103ffb4cf86555df3dad20d61bd64467d603491384383f56d6c1173b36ade",
+      "status": "amended",
+      "reason": "amendment #1 (clarification/tightening): F3 sub-mechanism guardrail cfg fallback; dual baseline semantics (two_state_baseline guardrail + absolute DINOv3 floor check); no threshold relaxation"
+    },
+    "tools/phase16/collect_gate_inputs.py": {
+      "ok": true,
+      "hash": "f7949524732c9e8c0b2cf3ef0dfb8f46d9c1b28709689f3f7457d09de6a11a31",
+      "status": "amended",
+      "reason": "amendment #1: F3 summary merge prefers the combined P3 two_state_arms when mechanisms are present (fixes collector wiring; no threshold change)"
+    },
+    "tools/phase16/verify_freeze.py": {
+      "ok": true,
+      "hash": "f226e0d339c1c48efb1334143b309c2848d500994c567ef5461559012b390c66",
+      "status": "unchanged"
+    },
+    "tools/phase16/clean_render_audit.py": {
+      "ok": true,
+      "hash": "a18738ecc30f5b37c725e2f47e7965fb906e32445bd6d1420b4f31dec939aa37",
+      "status": "unchanged"
+    },
+    "tests/unit/metrics/test_phase16_gate.py": {
+      "ok": true,
+      "hash": "9956f593101b9c02b7a5cf8bbf5fa486253f0669925ead0c1d243578a7fb9bea",
+      "status": "amended",
+      "reason": "amendment #1: tests updated for archive_checklist 20 items and dual baseline semantics (absolute floor + two-state baseline)"
+    },
+    "tools/phase16/p0_freeze.py": {
+      "ok": true,
+      "hash": "50a4d9c00c8a9802ad0fad4abc9983da3f10bfecd013db361b743cda37cc9e2e",
+      "status": "unchanged"
+    },
+    "/mnt/E/pixel2sim/runs_p16/p0/instrument_hash.json": {
+      "ok": true,
+      "hash": "04f40e5f6e31827ccf3e492be30eb4088179c400a79828778aa4be550997b6ee",
+      "status": "unchanged"
+    }
+  },
+  "attached_files": {
+    "docs/phase16/bridge_table.md": {
+      "ok": true,
+      "hash": "03d639257936dae9fe21617de4a7ee5efd5e2f7f49d9903e7e7634372e7895c7"
+    },
+    "/mnt/E/pixel2sim/runs_p16/p0/bridge_table.json": {
+      "ok": true,
+      "hash": "4ed75adcd9c2ffd58bdf36d40b60389524ebc9efa71e8576e6bb02dcae6f3ee7"
+    },
+    "docs/phase16/specs.md": {
+      "ok": true,
+      "hash": "b4d37e621b8c2104b47ce60682e9d4863581a8019477a8628cf291adc2d45979"
+    },
+    "/mnt/E/pixel2sim/runs_p16/p0/specs.json": {
+      "ok": true,
+      "hash": "ed78711e0b23e041c62c99d50d56dc3140023998fc5f11122fb1dbee321a803e"
+    }
+  },
+  "n_files": 9,
+  "n_amended": 5
+}
