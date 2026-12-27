@@ -40,6 +40,9 @@ from p2s.measurement.identity_binding import bind_cross_view_identities
 
 MIN_SCORE = 0.45
 REBIND_MARGIN = 0.05
+WEIGHT_SIZE = 0.50
+WEIGHT_APPEARANCE = 0.35
+WEIGHT_CONSISTENCY = 0.15
 CONSISTENCY_FLOOR = 0.6
 CONSISTENCY_SPAN = 0.4
 SOURCE = {"kind": "observed", "method": "observed_mask_recorrespondence"}
@@ -127,6 +130,42 @@ def _appearance_profile(masks: Mapping[str, np.ndarray],
     return (mean / norm).tolist() if norm > 0 else None
 
 
+def _instance_extent(object_dir: Path) -> list[float] | None:
+    """Sorted local visual-geometry extents (metres) from runtime meshes."""
+    extents = []
+    vis_dir = object_dir / "meshes" / "visual"
+    points = []
+    if vis_dir.is_dir():
+        for path in sorted(vis_dir.glob("*.obj")):
+            try:
+                with path.open("r", encoding="utf-8", errors="ignore") as fh:
+                    for line in fh:
+                        if line.startswith("v "):
+                            parts = line.split()
+                            if len(parts) >= 4:
+                                points.append([float(parts[1]), float(parts[2]),
+                                               float(parts[3])])
+            except (OSError, ValueError):
+                continue
+    if points:
+        arr = np.asarray(points, dtype=float)
+        extents = sorted((arr.max(axis=0) - arr.min(axis=0)).tolist())
+    return extents if extents else None
+
+
+def _size_similarity(instance_extent: list[float] | None,
+                     box: Mapping[str, Any]) -> float:
+    if not instance_extent:
+        return 0.5
+    cand = sorted(float(v) for v in (box.get("size") or [0.0, 0.0, 0.0]))
+    if len(cand) != 3 or len(instance_extent) != 3:
+        return 0.5
+    rel = float(np.mean([
+        abs(c - e) / max(c, e, 1e-6)
+        for c, e in zip(cand, instance_extent)]))
+    return float(np.exp(-rel))
+
+
 def build_candidates(run_dir: str | Path, plan: Mapping[str, Any]
                      ) -> list[dict[str, Any]]:
     """Collect observed-mask candidates from every plan object's evidence."""
@@ -193,9 +232,13 @@ def _match_and_decide(run_dir: Path, plan: Mapping[str, Any],
             "own_score_internal": float(identity.get("binding_score") or 0.0),
             "views": views,
         }
-    # Pair scores.
+    # Pair scores (appearance + geometry-size + candidate consistency).
+    extents: dict[str, list[float] | None] = {}
+    for oid in own:
+        extents[oid] = _instance_extent(run_dir / "objects" / oid)
     pairs: list[tuple[float, str, str]] = []
     score_table: dict[str, dict[str, float]] = {}
+    terms_table: dict[str, dict[str, dict[str, float]]] = {}
     for oid, info in own.items():
         profile = info.get("profile")
         if profile is None:
@@ -207,8 +250,16 @@ def _match_and_decide(run_dir: Path, plan: Mapping[str, Any],
             app = float(feature_similarity(profile, cprofile))
             consistency = float(np.clip(cand.get("binding_score", 0.0),
                                         0.0, 1.0))
-            score = app * (CONSISTENCY_FLOOR + CONSISTENCY_SPAN * consistency)
+            size_sim = _size_similarity(extents.get(oid), cand.get("box") or {})
+            score = (WEIGHT_SIZE * size_sim
+                     + WEIGHT_APPEARANCE * app
+                     + WEIGHT_CONSISTENCY * consistency)
             score_table.setdefault(oid, {})[cid] = float(score)
+            terms_table.setdefault(oid, {})[cid] = {
+                "size_similarity": float(size_sim),
+                "appearance_similarity": float(app),
+                "candidate_consistency": float(consistency),
+            }
             pairs.append((float(score), oid, cid))
     # Deterministic greedy one-to-one matching (no merge / no copy).
     pairs.sort(key=lambda item: (-item[0], item[1], item[2]))
@@ -271,6 +322,9 @@ def _match_and_decide(run_dir: Path, plan: Mapping[str, Any],
         "rebind_margin": REBIND_MARGIN,
         "consistency_floor": CONSISTENCY_FLOOR,
         "consistency_span": CONSISTENCY_SPAN,
+        "weights": {"size": WEIGHT_SIZE,
+                    "appearance": WEIGHT_APPEARANCE,
+                    "consistency": WEIGHT_CONSISTENCY},
     }
 
 

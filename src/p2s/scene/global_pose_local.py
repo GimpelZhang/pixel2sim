@@ -58,6 +58,18 @@ def _clamp_offsets(pose: list[float], initial: list[float], bound: float
             for p, i in zip(pose, initial)]
 
 
+def _clip_vector(pose: list[float], initial: list[float], bound: float
+                 ) -> list[float]:
+    """Clip delta vector to Euclidean norm <= bound around initial pose."""
+    p = np.asarray(pose, dtype=float)
+    i = np.asarray(initial, dtype=float)
+    delta = p - i
+    norm = float(np.linalg.norm(delta))
+    if norm > bound and norm > 1e-12:
+        p = i + delta * (bound / norm)
+    return [float(v) for v in p]
+
+
 def _targets(evidence: Path, views: Sequence[str], resolution: int,
              device: Any):
     import torch
@@ -66,13 +78,12 @@ def _targets(evidence: Path, views: Sequence[str], resolution: int,
     for name in views:
         mask = np.load(evidence / "mask" / f"{name}.npy").astype(bool)
         depth = np.load(evidence / "depth" / f"{name}.npy").astype(np.float32)
-        vd = bool(mask.any())
         masks.append(mask)
         depths.append(np.where(mask & np.isfinite(depth) & (depth > 0),
                                depth, 0.0).astype(np.float32))
-        valid.append(vd)
+        valid.append(bool(mask.any()))
     mask_t = torch.tensor(np.stack(masks), dtype=torch.float32,
-                          device=device).unsqueeze(1)
+                          device=device).unsqueeze(1)  # (V,1,H,W)
     depth_t = torch.tensor(np.stack(depths), dtype=torch.float32,
                            device=device).unsqueeze(1)
     if mask_t.shape[-1] != resolution:
@@ -80,7 +91,8 @@ def _targets(evidence: Path, views: Sequence[str], resolution: int,
             mask_t, size=(resolution, resolution), mode="nearest")
         depth_t = torch.nn.functional.interpolate(
             depth_t, size=(resolution, resolution), mode="nearest")
-    return mask_t > 0.5, depth_t[:, 0], torch.tensor(valid, device=device)
+    return mask_t[:, 0] > 0.5, depth_t[:, 0], torch.tensor(valid,
+                                                            device=device)
 
 
 def evaluate_poses(program: Any, values: Mapping[str, Any],
@@ -207,14 +219,14 @@ def local_pose_refine_object(object_dir: str | Path, *,
                 for sign in (-1.0, 1.0):
                     xyz = list(current_xyz)
                     xyz[axis] += sign * float(step["translation_m"])
-                    xyz = _clamp_offsets(xyz, init_xyz, trans_bound_m)
+                    xyz = _clip_vector(xyz, init_xyz, trans_bound_m)
                     candidates.append((xyz, list(current_rpy)))
                     labels.append(f"t{'xyz'[axis]}{'+' if sign > 0 else '-'}")
             for axis in range(3):
                 for sign in (-1.0, 1.0):
                     rpy = list(current_rpy)
                     rpy[axis] += sign * math.radians(float(step["rotation_deg"]))
-                    rpy = _clamp_offsets(rpy, init_rpy, rot_bound_rad)
+                    rpy = _clip_vector(rpy, init_rpy, rot_bound_rad)
                     candidates.append((list(current_xyz), rpy))
                     labels.append(f"r{'xyz'[axis]}{'+' if sign > 0 else '-'}")
             # Deduplicate candidates that collapsed onto the current pose.

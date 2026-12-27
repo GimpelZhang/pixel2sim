@@ -95,9 +95,9 @@ def _author_object(arm_scene: Path, oid: str, *, max_calls: int,
 
 def build_p3b_arm(src_root: Path | None = None, dst_root: Path | None = None,
                   *, scenes: Sequence[str] | None = None,
-                  target_objects: int = 12, max_per_scene: int = 2,
-                  use_author: bool = True, max_calls_per_object: int = 10,
-                  wall_seconds_per_object: float = 420.0,
+                  target_objects: int = 15, max_per_scene: int = 2,
+                  use_author: bool = True, max_calls_per_object: int = 12,
+                  wall_seconds_per_object: float = 360.0,
                   apply: bool = True) -> dict[str, Any]:
     from p2s.physics_export.blender_native import (
         materialize_native_object, scan_selection_payload_gt_free,
