@@ -1,6 +1,7 @@
 # Phase 18 收官评估 v8（测量-重建范式变更）
 
 - 日期：2026-12-27；执行：`p2s_worker18`；设计判读：`p2s_design`。
+- 合并：`phase18` → `main` `--no-ff` merge commit **`ede0f95`**（author GimpelZhang，2026-12-27；推送 origin/main + origin/phase18）；final_gate F4 PASS，archive_checklist **32/32**。
 - 结论：**未达论文基线档**；F1/F2/F3 机制层未达如实（全部护栏回退 realized-not-adopted），F4 归档级通过（待合并）；采纳集 ∅，交付臂=离线基臂 `runs_p17/p0/off_arm_repaired`。
 
 ## 双墙证伪链（收官头条）
