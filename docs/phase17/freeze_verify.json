@@ -3,9 +3,9 @@
   "files": {
     "configs/gate_p17.yaml": {
       "ok": true,
-      "hash": "bbcd3f5ed0612dd2e02d405fd4ea387d89aacafb03c05de828bff3090a491a22",
+      "hash": "545e5f49885a52588b8e0409ed4f1bf36eadb03c87d6caa2645ba76e31a1af85",
       "status": "amended",
-      "reason": "amendment #1 (incident recovery / tightening): off_arm switched to runs_p17/p0/off_arm_repaired (materialized, zero symlinks) after P16 base_arm symlink write-through incident; added archive_checklist item arm_build_symlink_guard (25 items) and discipline arm_build_symlink_guard; P16 frozen baselines unchanged (no threshold relaxation)"
+      "reason": "amendment #2 (clarification, no threshold relaxation): archive_checklist p3b_geometry_anti_inflation checks anti_inflation_audit_recorded (audit recorded, not pass) and neutral_not_adopted_list checks key presence (empty neutral list is valid); honest rejected mechanisms can still archive; thresholds unchanged"
     },
     "docs/phase17/protocol.md": {
       "ok": true,

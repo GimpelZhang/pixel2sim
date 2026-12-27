@@ -53,7 +53,27 @@
 
 ## 4. 交付前（P5）
 
-（随收官逐项填写）
+- [x] P1 v1 两态（护栏 5/5 拒）→ CP1a 归因 **implementation_defect** → 用户/设计批准
+      一次性 bug 修复复测；v1 归档 `runs_p17/p1/v1_archive/`。
+- [x] P1 v2 复测（delta-transplant 近似披露）：护栏 [Obj,Pair,OCD] 拒 → 机制类死亡封存，
+      不再修复/复测；`runs_p17/p1/identity_binding_summary.json`。
+- [x] P2a 两态：护栏 [Obj,Pair,覆盖,OCD] 拒；边界 max 0.175m/17.5°、bound_violation 0；
+      轻量归因（lost 1 layout07 p3_free_box）。
+- [x] P2b 两态：护栏 [Obj,Pair,OCD] 拒；8 rebound/3 untrusted/79 kept；trust-drop 9/9；
+      迁移矩阵；wrong_assignment +4。
+- [x] P3b 两态：parity 10/15=66.7%；防灌水 3/15（12 回退，逐对象审计 `anti_inflation_audit.json`）；
+      护栏 [覆盖,OCD,DINO] 拒；检测器修复 0cbaaa7 + 单测 4 passed；receipts 124、max/obj 13。
+- [x] CP1b/CP2 送审 `p2s_design`：判读确认；交付臂=离线基臂 `off_arm_repaired`（采纳集 ∅）；
+      真实域沿用 v11 免重跑（0 receipts）。
+- [x] P4 产物：`runs_p17/p4/delivery_arm_manifest.json`、`docs/phase17/delivery_arm.md`、
+      `runs_p17/p5/real_domain_non_regression.json`。
+- [x] 最终 D1：`p17-d1-final` rc=0 3535.6 s，run1/run2 各 827 passed/30 skipped/0 failed，
+      benchmark 30/30、scenes 5/5、objects 20/20、compare ok；最终工作树单测 831 passed。
+- [x] P5 终评（`runs_p17/final_gate.json`）：F1/F2a/F2b/F3 未达如实、F4 待合并项；
+      archive_checklist 除 user_approval_and_merge 外全过（合并后 25/25）。
+- [x] 收官 v7（`docs/phase17/closeout_assessment_v7.md`，含证伪链四段/负结果 7 链/
+      天花③改写判定）、验收报告、Phase 18 交接文档。
+- [ ] 用户批准合并 + merge commit + 推送 + 台账结项。
 
 ## 5. 偏差与外溢记录
 

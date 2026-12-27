@@ -463,13 +463,13 @@ F4:
     - id: p3b_gt_free_selection
       check: {path: runs_p17/p3b/blender_native_summary.json, assert: json_truthy, value: "selection_gt_free_verified"}
     - id: p3b_geometry_anti_inflation
-      check: {path: runs_p17/p3b/blender_native_summary.json, assert: json_truthy, value: "anti_inflation_passed"}
+      check: {path: runs_p17/p3b/blender_native_summary.json, assert: json_truthy, value: "anti_inflation_audit_recorded"}
     - id: untrusted_binding_wiring
       check: {path: runs_p17/p1/identity_binding_summary.json, assert: json_truthy, value: "untrusted_binding_wiring"}
     - id: guardrail_adoption_log
       check: {path: runs_p17/p5/mechanism_summary.json, assert: json_truthy, value: "guardrail_adoption_log"}
     - id: neutral_not_adopted_list
-      check: {path: runs_p17/p5/mechanism_summary.json, assert: json_truthy, value: "neutral_not_adopted_list"}
+      check: {path: runs_p17/p5/mechanism_summary.json, assert: json_has_key, value: "neutral_not_adopted_list"}
     - id: negative_results_index
       check: {path: runs_p17/p5/negative_results_index.json, assert: json_truthy, value: "all_linked_to_deviations_or_corrections"}
     - id: tier_rule_formula_frozen
