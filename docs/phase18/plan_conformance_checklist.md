@@ -11,11 +11,11 @@
 - [x] 记录 plan `stat` mtime 与 worker 启动时间；P0 冻结采用该版本。
 - [x] 条款 → 任务/门禁/文件 对照表（见 §2–§4）。
 - [x] 每个门禁字段写明公式/分母/聚合/双条件（`configs/gate_p18.yaml` + `docs/phase18/protocol.md`）。
-- [ ] P0 9 文件冻结（`docs/phase18/p0_freeze.json`；verify ok）。
-- [ ] P0 三诊断（extent_attribution / three_way_error / oracle_arm_audit）。
-- [ ] CP0b 原型门 + 诊断 A/B + 一次性复测；聚合 fail 如实入档。
-- [ ] off 臂复现校验（`runs_p18/p0/off_arm_reproduction.json`）通过。
-- [ ] P0 D1 基线两次 compare ok。
+- [x] P0 9 文件冻结（`docs/phase18/p0_freeze.json`；verify ok）。
+- [x] P0 三诊断（extent_attribution / three_way_error / oracle_arm_audit）。
+- [x] CP0b 原型门 + 诊断 A/B + 一次性复测；聚合 fail 如实入档。
+- [x] off 臂复现校验（`runs_p18/p0/off_arm_reproduction.json`）通过。
+- [x] P0 D1 基线两次 compare ok（attempt1 tire_inflator 漂移留痕；attempt2 ok）。
 
 ## 2. §1 验收项 → 门禁字段映射
 
@@ -49,7 +49,7 @@
 
 ## 4. 交付前（P5）
 
-- [ ] 三诊断、桥表、P1/P2/P3 两态、防灌水、D1、收官 v8、合并。
+- [ ] 三诊断、桥表、P1/P2/P3 两态、防灌水、D1、收官 v8、合并（待用户批准合并）。
 - [ ] 计划偏差与外溢记录（§5）。
 
 ## 5. 偏差与外溢记录
