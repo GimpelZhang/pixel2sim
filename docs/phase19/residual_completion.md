@@ -16,6 +16,16 @@
 - **两态**：off=P1+P2-on（P2 arm）；on=full stack（P3 arm）；增量归因 + 护栏。
 - 条件未触发时如实记 `triggered=false`（F3 未达，不伪造）。
 
-## 2. 结果
+## 2. 结果（2026-12-28）
 
-（P3 条件判定与结果填入。）
+- **条件未触发，不运行机制**（预注册触发口径不改）：P1 adopted=false、P2 adopted=false
+  → `triggered=false`（residual_center_bucket=20≥8 阈值已武装，但 P1/P2 采纳前提不满足）。
+- `runs_p19/p3/residual_completion_summary.json` 记：
+  `triggered=false`，trigger 原文 "P1/P2 adopted AND residual_center_bucket >= 8"，
+  `implementation_flags={conditional_trigger_checked, fixture_priors_gt_free,
+  residual_completion_module}=true`，`anti_inflation_audit={passed:false,
+  reason:"conditional_trigger_not_met"}`，`two_state=null`，`adopted=false`，
+  `delivery_arm_inclusion="not_applicable_condition_untriggered"`。
+- 模块 `src/p2s/measurement/residual_completion.py` 已实现零可见点判定 + `fixture_priors`
+  先验盒 + 防灌水四断言审计函数（条件触发时使用）；本阶段未调用机制改动交付。
+- F3 判定：条件未触发如实记（机制层未达），未伪造 deltas/两态。

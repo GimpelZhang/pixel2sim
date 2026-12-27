@@ -139,18 +139,35 @@ def main(argv: list[str] | None = None) -> int:
     if p1 and not p1.get("adopted"):
         negatives.append({
             "id": "p1_prompt_regen_not_adopted",
-            "finding": (f"P1 adopted=false inclusion="
-                        f"{p1.get('delivery_arm_inclusion')}; "
-                        f"deltas={p1.get('deltas_vs_baseline')}"),
+            "finding": (
+                "P1 mechanism_unmet + realized_not_adopted: mask gates fail "
+                "(bleed P90 0.431>0.35, consistency 0.650<0.80, recall 9/37 "
+                "regressed); guardrail failed [obj,pair,ocd,dinov3] (Obj "
+                "-0.1444/-13, OCD +47.47cm); three-way attribution: "
+                "(1) mechanism ineffective evidence (direction sanity "
+                "0.341<=0.5 warning, non-shifted group also regressed, "
+                "bleed P90 worsened); (2) partial application evidence "
+                "(regen views 38.7%, 87/91 mixed fallback, only 4 all-regen); "
+                "(3) first-order approximation boundary (size_shift 42/91, "
+                "delta median 1.45m); full-strength test deferred future line"),
             "link": "runs_p19/p1/prompt_regen_summary.json"})
+        negatives.append({
+            "id": "p1_subset_decomposition",
+            "finding": (
+                "P1 subset decomposition: all_regen 4 objects raw Obj pass "
+                "2/4->2/4 (delta 0), zero_regen 8 control delta 0, mixed 79 "
+                "raw Obj pass +3 but delivered -19"),
+            "link": "runs_p19/p1/subset_decomposition.json"})
     if p2 and not p2.get("adopted"):
         negatives.append({
             "id": "p2_evidence_adaptive_not_adopted",
-            "finding": (f"P2 adopted=false inclusion="
-                        f"{p2.get('delivery_arm_inclusion')}; "
-                        f"deltas_vs_p1_on={p2.get('deltas_vs_off_p1_on')}; "
-                        f"misjudgment passed="
-                        f"{(p2.get('misjudgment') or {}).get('passed')}"),
+            "finding": (f"P2 mechanism_unmet + realized_not_adopted: "
+                        f"misjudgment fp=0.490 fn=0.600 both >0.20; guardrail "
+                        f"failed={((p2.get('guardrail') or {}).get('failed_metrics'))}; "
+                        f"Obj {p2.get('deltas_vs_baseline', {}).get('obj_at_25_full')}; "
+                        f"trust 49/91; trust_clean GT21 Obj 0.714->0.381 "
+                        f"(simple_box direct path harmful even without bleed); "
+                        f"chain is a noise compensator"),
             "link": "runs_p19/p2/evidence_adaptive_summary.json"})
     if p3 and not p3.get("adopted"):
         negatives.append({
@@ -276,18 +293,31 @@ def main(argv: list[str] | None = None) -> int:
     p1_all = read_json(P1_OUT / "arm_build" / "all.json")
     p2_all = read_json(P2_OUT / "arm_build" / "all.json")
     p3_guard = (p3_build or {}).get("arm_build_symlink_guard")
+    p3_applicable = bool((p3 or {}).get("triggered"))
+    p1_builds_gt = all(
+        (d.get("gt_free_scan", {}) or {}).get("verified", False)
+        for d in p1_builds.values() if d)
+    p2_builds = {s: read_json(P2_OUT / "arm_build" / f"{s}.json")
+                 for s in SCENES}
+    p2_builds_gt = all(
+        (d.get("gt_free_scan", {}) or {}).get("verified", False)
+        for d in p2_builds.values() if d)
     sym = {
         "stage": "phase19_p5_arm_build_symlink_guard",
         "generated_at": now(),
         "p1": p1_all.get("arm_build_symlink_guard"),
         "p2": p2_all.get("arm_build_symlink_guard"),
         "p3": p3_guard,
+        "p3_conditionally_triggered": p3_applicable,
+        "p3_note": ("P3 untriggered (P1/P2 not adopted): P3 arm not built; "
+                    "P3 module/arm builder present for conditional use"
+                    if not p3_applicable else None),
+        "gt_free_verified": bool(p1_builds_gt and p2_builds_gt),
         "passed": bool(
             (p1_all.get("arm_build_symlink_guard") or {}).get("passed")
             and (p2_all.get("arm_build_symlink_guard") or {}).get("passed")
-            and (p3_guard or {}).get("passed")
-            and all((d.get("gt_free_scan", {}) or {}).get("verified", False)
-                    for d in p1_builds.values() if d)),
+            and ((p3_guard or {}).get("passed") if p3_applicable else True)
+            and p1_builds_gt and p2_builds_gt),
     }
     write_json(P5_OUT / "arm_build_symlink_guard.json", sym)
 

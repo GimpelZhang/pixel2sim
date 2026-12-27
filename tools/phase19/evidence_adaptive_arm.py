@@ -38,7 +38,7 @@ from tools.phase19.common import (  # noqa: E402
     OFF_ARM, P2_ROOT, RUNS_P19, SCENES, now, read_json, write_json,
 )
 from tools.phase19.prompt_regen_arm import (  # noqa: E402
-    GT_FREE_MARKERS, P1_ARM, _scan_gt_free,
+    GT_FREE_MARKERS, _per_arm_scene_details, _scan_gt_free,
 )
 
 P2_OUT = RUNS_P19 / "p2"
@@ -55,7 +55,7 @@ def build_scene(scene: str) -> dict[str, Any]:
     from tools.phase16.arm_scene import update_scene_object_poses
 
     t0 = time.monotonic()
-    src_scene = P1_ARM / scene
+    src_scene = OFF_ARM / scene
     src_before = tree_digest(src_scene)
     arm_scene = P2_ARM / scene
     materialize_tree(src_scene, arm_scene)
@@ -69,7 +69,7 @@ def build_scene(scene: str) -> dict[str, Any]:
         obj_dir = arm_scene / "objects" / oid
         facts_path = obj_dir / "facts.json"
         facts = read_json(facts_path)
-        res = resolve_masks(obj_dir, force_source="regen")
+        res = resolve_masks(obj_dir, force_source="original")
         dec = dispatch_adaptive_facts(facts, obj_dir, entry,
                                       masks=res["masks"], force_switch=True)
         trust = dec.get("trust") or trust_for_object(obj_dir,
@@ -148,7 +148,7 @@ def build_scene(scene: str) -> dict[str, Any]:
         "stage": "phase19_p2_evidence_adaptive_arm_build",
         "scene_id": scene,
         "generated_at": now(),
-        "src_root": str(P1_ARM), "arm_root": str(P2_ARM),
+        "src_root": str(OFF_ARM), "arm_root": str(P2_ARM),
         "n_objects": len(pmap),
         "n_simple_box_used": n_used,
         "n_changed_pose": n_changed,
@@ -217,7 +217,7 @@ def _misjudgment() -> dict[str, Any]:
                                       gt_masks_points, gt_views, mapping0,
                                       plan_map, gt_tol)
     from tools.phase8.gap_closure_eval import transform_box
-    from tools.phase13.ceiling_arm_eval import _project_box_hull_area
+    from tools.phase18.extent_attribution import _project_box_hull_area
 
     rows: list[dict[str, Any]] = []
     for scene in SCENES:
@@ -249,7 +249,7 @@ def _misjudgment() -> dict[str, Any]:
         # plan-level runtime trust + simple box center error (aligned)
         for oid in sorted(pmap):
             obj_dir = P2_ARM / scene / "objects" / oid
-            res = resolve_masks(obj_dir, force_source="regen")
+            res = resolve_masks(obj_dir, force_source="original")
             masks = res["masks"]
             er_depths: dict[str, np.ndarray] = {}
             dd = obj_dir / "evidence" / "depth"
@@ -355,14 +355,161 @@ def _inv_mapping(mapping: dict[str, str]) -> dict[str, list[str]]:
     return out
 
 
+def _p2_stratified(trust_map: dict[tuple[str, str], bool],
+                   bleed_objects: set[tuple[str, str]]) -> dict[str, Any]:
+    """Two-state deltas split by trust path and bleed-pair membership."""
+    from tools.phase19.common import mapping0
+
+    groups = ("trust_bleed", "trust_clean", "untrusted", "mixed", "unscoped")
+    acc: dict[str, dict[str, Any]] = {
+        g: {"obj_n": 0, "obj_off": 0, "obj_on": 0,
+            "pair_n": 0, "pair_off": 0, "pair_on": 0,
+            "ocd_off": [], "ocd_on": [],
+            "cov_denom": 0.0, "cov_off": 0.0, "cov_on": 0.0}
+        for g in groups
+    }
+    gt_counts = {g: 0 for g in groups}
+    plan_counts = {"trust_bleed": 0, "trust_clean": 0, "untrusted": 0}
+    for scene in SCENES:
+        pmap = read_json(OFF_ARM / scene / "scene" / "plan.json").get(
+            "objects") or []
+        for entry in pmap:
+            oid = str(entry.get("object_id"))
+            t = bool(trust_map.get((scene, oid)))
+            b = (scene, oid) in bleed_objects
+            plan_counts["trust_bleed" if (t and b) else
+                        "trust_clean" if t else "untrusted"] += 1
+        on = _per_arm_scene_details(scene, P2_ARM,
+                                    "p19_p2_evidence_adaptive")
+        off = _per_arm_scene_details(scene, OFF_ARM, "p19_off_arm_repro")
+        mapping = mapping0(scene, on["pmap"])
+        inv: dict[str, list[str]] = {}
+        for oid, gid in mapping.items():
+            inv.setdefault(gid, []).append(oid)
+        gt_group: dict[str, str] = {}
+        for gt in on["gt_objects"]:
+            gid = str(gt["id"])
+            oids = inv.get(gid) or []
+            flags = set()
+            for o in oids:
+                t = bool(trust_map.get((scene, o)))
+                b = (scene, o) in bleed_objects
+                flags.add("trust_bleed" if (t and b) else
+                          "trust_clean" if t else "untrusted")
+            if not oids:
+                grp = "unscoped"
+            elif len(flags) == 1:
+                grp = next(iter(flags))
+            else:
+                grp = "mixed"
+            gt_group[gid] = grp
+            gt_counts[grp] += 1
+        on_obj = {str(d["object_id"]): d
+                  for d in on["placement"]["obj_at_25_details"]}
+        off_obj = {str(d["object_id"]): d
+                   for d in off["placement"]["obj_at_25_details"]}
+        on_ocd = {str(d["object_id"]): d
+                  for d in on["placement"]["ocd_details"]}
+        off_ocd = {str(d["object_id"]): d
+                   for d in off["placement"]["ocd_details"]}
+        on_pair = {tuple(sorted(d["pair"])): d
+                   for d in on["placement"]["pair_at_10cm_details"]}
+        off_pair = {tuple(sorted(d["pair"])): d
+                    for d in off["placement"]["pair_at_10cm_details"]}
+        cov_on = {str(r["gt_id"]): r for r in on["coverage"]["per_gt"]}
+        cov_off = {str(r["gt_id"]): r for r in off["coverage"]["per_gt"]}
+        for gid, grp in gt_group.items():
+            a = acc[grp]
+            a["obj_n"] += 1
+            a["obj_off"] += int(bool((off_obj.get(gid) or {}).get("passed")))
+            a["obj_on"] += int(bool((on_obj.get(gid) or {}).get("passed")))
+            oc = (off_ocd.get(gid) or {}).get("distance_cm")
+            nc = (on_ocd.get(gid) or {}).get("distance_cm")
+            if oc is not None:
+                a["ocd_off"].append(float(oc))
+            if nc is not None:
+                a["ocd_on"].append(float(nc))
+            a["cov_denom"] += float((cov_on.get(gid) or {}).get(
+                "gt_demand", 0.0))
+            a["cov_off"] += float((cov_off.get(gid) or {}).get(
+                "covered", 0.0))
+            a["cov_on"] += float((cov_on.get(gid) or {}).get(
+                "covered", 0.0))
+        for key in set(on_pair) | set(off_pair):
+            ga, gb = key
+            if gt_group.get(ga) != gt_group.get(gb):
+                continue
+            grp = gt_group.get(ga)
+            if grp not in ("trust_bleed", "trust_clean", "untrusted"):
+                continue
+            a = acc[grp]
+            a["pair_n"] += 1
+            a["pair_off"] += int(bool((off_pair.get(key) or {}).get(
+                "passed")))
+            a["pair_on"] += int(bool((on_pair.get(key) or {}).get(
+                "passed")))
+    out = {}
+    for g in groups:
+        a = acc[g]
+
+        def _rate(n, d):
+            return (n / d) if d else None
+        out[g] = {
+            "n_gt_objects": a["obj_n"],
+            "obj_off": _rate(a["obj_off"], a["obj_n"]),
+            "obj_on": _rate(a["obj_on"], a["obj_n"]),
+            "obj_delta": (_rate(a["obj_on"], a["obj_n"])
+                          - _rate(a["obj_off"], a["obj_n"])
+                          if a["obj_n"] else None),
+            "n_pairs": a["pair_n"],
+            "pair_off": _rate(a["pair_off"], a["pair_n"]),
+            "pair_on": _rate(a["pair_on"], a["pair_n"]),
+            "pair_delta": (_rate(a["pair_on"], a["pair_n"])
+                           - _rate(a["pair_off"], a["pair_n"])
+                           if a["pair_n"] else None),
+            "ocd_cm_off": (float(np.mean(a["ocd_off"]))
+                           if a["ocd_off"] else None),
+            "ocd_cm_on": (float(np.mean(a["ocd_on"]))
+                          if a["ocd_on"] else None),
+            "coverage_percent_off": (
+                100.0 * a["cov_off"] / a["cov_denom"]
+                if a["cov_denom"] else None),
+            "coverage_percent_on": (
+                100.0 * a["cov_on"] / a["cov_denom"]
+                if a["cov_denom"] else None),
+        }
+        if out[g]["ocd_cm_on"] is not None and out[g]["ocd_cm_off"] is not None:
+            out[g]["ocd_cm_delta"] = (out[g]["ocd_cm_on"]
+                                      - out[g]["ocd_cm_off"])
+        else:
+            out[g]["ocd_cm_delta"] = None
+        if (out[g]["coverage_percent_on"] is not None
+                and out[g]["coverage_percent_off"] is not None):
+            out[g]["coverage_delta_pp"] = (
+                out[g]["coverage_percent_on"]
+                - out[g]["coverage_percent_off"])
+        else:
+            out[g]["coverage_delta_pp"] = None
+    return {
+        "group_definition": (
+            "GT group by mapped plan objects: trust_bleed = trust proxy true "
+            "AND object is a member of any same-class bleed pair (P0 "
+            "bleed_pairs IoU>0.25); trust_clean = trust true and not bleed "
+            "member; untrusted = trust false; mixed/unscoped separate"),
+        "plan_object_counts": plan_counts,
+        "gt_group_counts": gt_counts,
+        "metrics": out,
+    }
+
+
 def write_summaries() -> dict[str, Any]:
     import tools.phase17.mechanism_eval as me
 
     ev = read_json(P2_OUT / "eval_p1_p2.json")
-    p1_eval = read_json(RUNS_P19 / "p1" / "eval_p1.json")
+    off_repro = read_json(RUNS_P19 / "p0" / "off_arm_reproduction.json")
     on_metrics = dict(ev.get("metrics") or {})
-    p1_metrics = dict(p1_eval.get("metrics") or {})
-    deltas_p1 = me.deltas_vs_baseline(on_metrics, p1_metrics)
+    off_metrics = dict(off_repro.get("metrics") or me.TWO_STATE_BASELINE)
+    deltas_p1 = me.deltas_vs_baseline(on_metrics, off_metrics)
     deltas_base = me.deltas_vs_baseline(on_metrics, me.TWO_STATE_BASELINE)
     guard = me.five_metric_guardrail(on_metrics, me.TWO_STATE_BASELINE)
     dino = on_metrics.get("delivered_arm_dinov3")
@@ -394,11 +541,42 @@ def write_summaries() -> dict[str, Any]:
         arm_plan = read_json(P2_ARM / scene / "scene" / "plan.json")
         delivered.update(f"{scene}::{e['object_id']}"
                          for e in arm_plan.get("objects") or [])
+    trust_map: dict[tuple[str, str], bool] = {}
+    trust_per_scene: dict[str, int] = {}
+    for scene, doc in scene_builds.items():
+        n_t = 0
+        for oid, e in (doc.get("ledger") or {}).items():
+            t = bool((e.get("trust") or {}).get("trust"))
+            trust_map[(scene, oid)] = t
+            n_t += int(t)
+        trust_per_scene[scene] = n_t
+    trust_scope = {
+        "n_objects": len(trust_map),
+        "n_trust": sum(1 for v in trust_map.values() if v),
+        "n_untrust": sum(1 for v in trust_map.values() if not v),
+        "trust_fraction": (sum(1 for v in trust_map.values() if v)
+                           / len(trust_map) if trust_map else None),
+        "per_scene_trust": trust_per_scene,
+        "design_prediction_n_trust": 47,
+        "design_prediction_note": (
+            "design independent zero-call prediction on base masks: 47/91 "
+            "trust hits; trust != bleed-free (consistent-but-bleeding masks "
+            "can be trusted)"),
+    }
+    bleed_objs: set[tuple[str, str]] = set()
+    for row in read_json(RUNS_P19 / "p0" / "bleed_pairs.json").get(
+            "rows") or []:
+        if row.get("bleed_pair"):
+            bleed_objs.add((row["scene_id"], row["object_a"]))
+            bleed_objs.add((row["scene_id"], row["object_b"]))
+    p2_stratified = _p2_stratified(trust_map, bleed_objs)
+
     summary = {
         "stage": "phase19_p2_evidence_adaptive_summary",
         "generated_at": now(),
         "arm_root": str(P2_ARM),
-        "off_arm": str(P1_ARM),
+        "off_arm": str(OFF_ARM),
+        "off_arm_note": "P1 rejected -> rollback combination: P2 off=base (design ruling 2026-12-28)",
         "implementation_flags": {
             "single_dispatch_point": True,
             "simple_box_facts_writer": True,
@@ -407,20 +585,31 @@ def write_summaries() -> dict[str, Any]:
             "unit_test_dual_paths": True,
         },
         "misjudgment": mis,
+        "trust_scope": trust_scope,
+        "trust_bleed_stratified": p2_stratified,
+        "expectation_note": (
+            "clean_chain N_dest=14 is the GT-mask (good evidence) caliber; "
+            "under base SAM masks the good-evidence set differs; design "
+            "revised conservative expectation +0~+7 objects (original "
+            "+7~+12 retained as GT-world upper bound). Risk: trust proxy is "
+            "blind to consistent bleeding; trust_bleed subset delta reported."),
         "two_state": {
-            "off_arm": "P1_on", "on_arm": "P1_plus_P2",
-            "off_metrics": p1_metrics, "on_metrics": on_metrics,
+            "off_arm": "base", "on_arm": "base_plus_P2",
+            "off_metrics": off_metrics, "on_metrics": on_metrics,
             "deltas_on_minus_off": deltas_p1,
             "deltas_on_minus_baseline": deltas_base,
         },
-        "deltas_vs_off_p1_on": deltas_p1,
+        "deltas_vs_off_base": deltas_p1,
+        "deltas_vs_off": deltas_p1,
+        "deltas_vs_off_p1_on": None,
         "deltas_vs_baseline": deltas_base,
         "guardrail": guard,
         "guardrail_passed": bool(guard["passed"]),
         "dinov3_floor": {
             "floor": me.ABSOLUTE_FLOOR_DINOV3,
             "on_measured": dino, "on_floor_passed": floor_ok},
-        "obj_delta_vs_p1_on": obj_delta_inc,
+        "obj_delta_vs_off_base": obj_delta_inc,
+        "obj_delta_vs_p1_on": None,
         "obj_delta_vs_baseline": obj_delta_base,
         "obj_delta_positive": obj_delta_positive,
         "adopted": adopted,
@@ -472,7 +661,7 @@ def main(argv: list[str] | None = None) -> int:
             "adopted": s["adopted"], "inclusion": s["delivery_arm_inclusion"],
             "misjudgment": {k: s["misjudgment"][k] for k in (
                 "n_good", "n_bad", "fp_rate", "fn_rate", "passed")},
-            "deltas_vs_p1_on": s["deltas_vs_off_p1_on"],
+            "deltas_vs_off_base": s["deltas_vs_off_base"],
             "guardrail_passed": s["guardrail_passed"],
         }, indent=1, default=str))
     return 0

@@ -119,4 +119,13 @@ eligible 分母：included 56 → eligible 37，非合格 19 排除；no_gt_coun
 - 失败归因三分：①机制无效（三门未过、覆盖+2.06pp 但 Obj −13）；②部分生效（87/91 混合
   掩码，38.7% 视图为新分割）；③一阶近似失真（42/91 size-shift，delta 中位 1.45m）。
   全强度测试（全视图 regen 无回退）列为未来线，不在 P19 内复测。
+- 子集分解（零调用，`runs_p19/p1/subset_decomposition.json`）：
+  - all_regen 4 对象：delta 中位 0.0107；方向改善 2/4=0.50；raw box Obj pass (mapped GT)
+    2/4→2/4（Δ0）；delivered Obj pass 3→3（Δ0）；
+  - zero_regen 8 对象（全回退对照）：delta=0；方向改善 0/8；raw pass 1/7→1/7（Δ0）；
+    delivered 4→2（Δ−2，来自其它对象移位后的分配竞争）；
+  - mixed 79 对象：delta 中位 0.247；方向改善 29/79=0.367；raw pass 16/66→19/66（+3）；
+    delivered 38→19（−19）。
+  判读：全强度组（4 全 regen）亦未带来 Obj 改善，机制无效为主因；部分生效与一阶近似为
+  背景/次生边界；三分列入负结果索引。
 
