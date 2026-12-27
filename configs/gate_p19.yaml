@@ -1,0 +1,499 @@
+# Phase 19 frozen gate configuration (plan v2, P0 2026-12-27).
+# Instance mask regeneration (segmentation generation layer) + evidence
+# adaptive chain.  Instrument / model configuration unchanged (gpt-6-luna /
+# mimo-v2.6-pro).  Thresholds / aggregation / denominators / comparison sets /
+# failure rules / budget / archive checklist are frozen here.
+version: phase19_gate_v1
+protocol_version: phase19_protocol_v1
+written: "2026-12-27"
+plan_version: phase19_plan_v2
+plan_path: /home/junchuan/robot/pixel2sim_phase19_plan.md
+plan_sha256: b7fc7c36d73744258d6c8004cb4665bdb7e846a0849fcdbae061985a80f49ac2
+plan_size_bytes: 27837
+plan_mtime_iso: "2026-12-27 21:25:23 +0800"
+worker_started_at: "2026-12-27T21:34:18+08:00"
+baseline_source_commit: 7c7fc8b
+baseline_runs_root: /mnt/E/pixel2sim/runs_p17
+runs_root: /mnt/E/pixel2sim/runs_p19
+regression_root: /mnt/E/pixel2sim/regression_p19
+
+instrument:
+  assignment_primary: semantic_v2
+  alignment_primary: umeyama
+  frozen: true
+  implementation_hash_file: /mnt/E/pixel2sim/runs_p19/p0/instrument_hash.json
+  combined_sha256: 5d4983dc8a8cc1971c2346caef8e8924cc4ec72290fa8050b5ec5b572d26d181
+  zero_switch: true
+
+method_deviation:
+  disclosed: true
+  paper_baseline: "A.2.1 segmentation prompt that tells it apart from its neighbors"
+  phase8_baseline: "plan_call prompt contract did not require spatial disambiguation"
+  this_phase: "P1 adds the paper requirement plus one extra planning call per scene (disclosed; counted in budget)"
+  planning_calls_per_scene: 1
+  max_retries_per_scene: 2
+  typical_model_calls: 9
+  worst_case_model_calls: 27
+
+scenes:
+  synthetic:
+    - robocasa_layout02_style01
+    - robocasa_layout03_style01
+    - robocasa_layout04_style03
+    - robocasa_layout05_style05
+    - robocasa_layout06_style01
+    - robocasa_layout07_style07
+    - robocasa_layout08_style01
+    - robocasa_layout09_style09
+    - robocasa_layout10_style01
+
+matched_set:
+  metadata_only: true
+  same_set_frozen_file: runs_p18/p0/matched_set_frozen.json
+  file_sha256: 1db3d2a70c0d74e355d9252657db8a2079a3e9e2c9f702ac45160d1b39df5c41
+  objects_count: 57
+  pairs_count: 58
+
+coverage_denominator:
+  file: runs_p18/p0/gt_composites_frozen.json
+  file_sha256: c1fa758805ceebc72d4b41c1580731b0f5380278eca5c221343e9d9069c5a4ee
+  payload_sha256: 95a845dbae27427478fd2c2d140293616e96cc465a3ae9caa8f91aa8e558fa72
+  denominator_m2: 2041.2063780542849
+
+baseline:
+  obj_at_25_full: 0.34444444444444444
+  obj_at_25_passed_full: 31
+  gt_objects_total: 90
+  obj_at_25_same_set: 0.5263157894736842
+  pair_at_10cm_full: 0.05759123805100816
+  pair_at_10cm_same_set: 0.10344827586206896
+  ocd_cm_full: 79.29250922750487
+  ocd_cm_same_set: 81.7817580348386
+  adjacency_pair_offset_median_m: 1.2898217212280234
+  measurement_residual_share: 0.8192703268828632
+  closed_coverage_fixed_denominator_percent: 47.912415341920315
+  wrong_assignment_total: 55
+  delivered_arm_dinov3_floor: 0.6584620916108925
+  delivered_arm_dinov3_measured: 0.661369156758015
+  material_delta_e_synth: 24.303651019661924
+  real_lighting_value: 0.07600044300325771
+  material_delta_e_real: 37.62726844777205
+  ycb_c5_passed: 4
+  ycb_c5_total: 5
+  lighting_scenes_passed: 9
+  lighting_total_scenes: 9
+
+aggregation:
+  equal_weight_scenes: 9
+  placement_failed_fill: 0.0
+  ocd_failed_fill: worst_observed
+  same_set_and_full_dual_column_required: true
+
+guardrail:
+  five_metrics:
+    - obj_at_25_full
+    - pair_at_10cm_full
+    - closed_coverage_fixed_denominator_percent
+    - ocd_cm_full
+    - delivered_arm_dinov3
+  higher_is_better: [obj_at_25_full, pair_at_10cm_full,
+                     closed_coverage_fixed_denominator_percent,
+                     delivered_arm_dinov3]
+  lower_is_better: [ocd_cm_full]
+  eps: 1.0e-9
+  off_arm: /mnt/E/pixel2sim/runs_p17/p0/off_arm_repaired
+  off_arm_reproduction_tolerance: 1.0e-3
+  off_arm_reproduction_dinov3_baseline: 0.661369156758015
+  off_arm_reproduction_geometry_exact_zero: true
+  absolute_floor_dinov3: 0.6584620916108925
+  two_state_baseline:
+    obj_at_25_full: 0.34444444444444444
+    pair_at_10cm_full: 0.05759123805100816
+    closed_coverage_fixed_denominator_percent: 47.912415341920315
+    ocd_cm_full: 79.29250922750487
+    delivered_arm_dinov3: 0.661369156758015
+  required_delta_fields:
+    - obj_at_25_full
+    - pair_at_10cm_full
+    - ocd_cm_full
+    - closed_coverage_fixed_denominator_percent
+    - delivered_arm_dinov3
+    - measurement_residual_share
+  incremental_two_state:
+    P1: {off: base, on: P1}
+    P2: {off: P1_on, on: P1_plus_P2}
+    P3: {off: P1_plus_P2_on, on: full_stack}
+    full_stack_vs_base: true
+  independent_switches: [P2S_PROMPT_REGEN, P2S_EVIDENCE_ADAPTIVE_CHAIN,
+                         P2S_RESIDUAL_COMPLETION]
+  adoption_semantics:
+    formula: "adopted = guardrail_all5_pass AND obj_delta > 0"
+    neutral_not_adopted_when: "obj_delta == 0"
+    positive_gate_fail_label: "mechanism_unmet"
+    guardrail_fail_label: "implemented_not_adopted_rollback"
+    disclose_realized_not_adopted: true
+
+P0_definitions:
+  source: docs/phase19/specs.md
+  machine_readable: runs_p19/p0/specs.json
+  clean_chain:
+    alpha_n_dest_min: 5
+    beta_n_dest_max: 1
+    middle_band: [2, 4]
+    residual_center_bucket_threshold: 8
+  arm2_decomposition:
+    low_recall_threshold: 0.5
+    cross_class_contamination_min: 0.25
+    same_class_bleed_iou_threshold: 0.25
+  bleed_pairs:
+    voxel_m: 0.02
+    iou_threshold: 0.25
+    adjacency_m: 1.5
+    bleed_pairs_min_branch_a: 8
+  prompt_audit:
+    undisambiguated_ratio_threshold: 0.5
+    window_tokens: 4
+  prompt_sensitivity:
+    scenes: [robocasa_layout05_style05, robocasa_layout02_style01]
+    n_pairs: 4
+    change_cloud_iou: 0.90
+    change_view_delta: 2
+    unresponsive_view_iou: 0.99
+    crossview_consistency_min: 0.80
+  cleaning_baselines:
+    probe_only_not_mechanism: true
+    voxel_m: 0.02
+    depth_edge_grad_m: 0.05
+    cc_min_fraction_largest: 0.05
+    color_k: 3
+    color_keep_rgb_distance: 60.0
+  zero_visible_point_objects_file: runs_p19/p0/zero_visible_point_objects.json
+  zero_visible_point_objects_max: 7
+
+CP0:
+  rule: "three branches after five P0 diagnostics"
+  branch_rule: "A: bleed pairs >= 8 AND undisambiguated prompt ratio >= 0.5 AND prompt_sensitivity variable; B: bleed holds but prompts discriminative OR SAM3 unresponsive; C: bleed pairs < 8"
+  cp0b:
+    rule: "1 scene re-segmentation wall clock + mask three-gate precheck: any one of the three gates over half pass AND wall <= 15 min/scene -> expand full; else branch B/C"
+    wall_seconds_max_per_scene: 900
+    scenes_probe: 1
+
+CP1:
+  rule: "mask three gates + recall gate all pass AND two-state AND five guardrails -> adopted (unified adoption semantics)"
+CP2:
+  rule: "misjudgment rate both directions <= 0.20 AND guardrail pass AND obj_delta > 0 -> adopted"
+CP3:
+  rule: "delivery arm combination table; delivery_arm_changed formula -> real-domain rerun or not"
+
+F1:
+  task: prompt_regen_and_resegmentation
+  mechanism: p1_prompt_regen
+  acceptance: F1
+  prereg:
+    planning_calls_per_scene: 1
+    max_retries_per_scene: 2
+    prompt_schema:
+      view_stable: true
+      object_anchored: true
+      positive_phrase: true
+      negation_dependent_forbidden: true
+      fallback_missing_prompt_object: original_prompt
+    mask_quality_gates:
+      same_class_adjacent_pair:
+        adjacency_m: 1.5
+        same_class_table: frozen _category_compatible both directions
+        voxel_m: 0.02
+        iou_mean_max: 0.25
+        iou_p90_max: 0.35
+        cross_class_pairs_listed: true
+      cross_view_consistency:
+        metric: median pairwise reprojection IoU of non-empty views
+        min: 0.80
+      recall_gate:
+        nonempty_mask_views_ratio_not_decreased: true
+        visible_points_not_decreased: true
+        empty_mask_rate_max: baseline
+    loader_interface:
+      switch: P2S_PROMPT_REGEN
+      priority_dir: evidence/mask_regen/
+      fallback_dir: evidence/mask/
+      record_mask_source: true
+      update_facts_mask_source_sha256: true
+      rerun_stages: [segmentation, associate, carving, recheck, facts]
+    two_state: {arms: [off, on], off_arm: base, on_arm: P1, model_calls_max: 27, scenes_total: 9}
+    prereg_obj_gain_range: [0, 3]
+    upper_bound_obj: 0.3778
+    bleed_reduction_range: [0.5, 0.8]
+    honest_reporting:
+      required_delta_fields:
+        - obj_at_25_full
+        - pair_at_10cm_full
+        - ocd_cm_full
+        - closed_coverage_fixed_denominator_percent
+        - delivered_arm_dinov3
+        - measurement_residual_share
+  gates:
+    implementation:
+      flags:
+        - prompt_regen_gt_free
+        - single_plan_call_per_scene
+        - view_stable_object_anchored_positive_prompt
+        - mask_regen_loader_with_fallback
+        - facts_mask_source_hash_updated
+    positive_gates:
+      bleed_iou_mean: {max: 0.25}
+      bleed_iou_p90: {max: 0.35}
+      cross_view_consistency_median: {min: 0.80}
+      recall_gate_passed: {equals: true}
+      adopted: {equals: true}
+
+F2:
+  task: evidence_adaptive_chain
+  mechanism: p2_evidence_adaptive_chain
+  acceptance: F2
+  prereg:
+    trust_proxy_formula: "trust(o) = (nonempty_mask_views >= 3) AND (median pairwise reprojection IoU of nonempty views >= 0.6) AND (runtime projected convex-hull mask pixel fraction >= 0.5)"
+    trust_proxy:
+      nonempty_mask_views_min: 3
+      reprojection_iou_median_min: 0.6
+      projected_convex_hull_mask_pixel_fraction_min: 0.5
+      runtime_evidence_only: true
+      gt_visible_rate_audit_only: true
+    dispatch_point: "after facts generation, by P2S_EVIDENCE_ADAPTIVE_CHAIN and trust(o)"
+    trust_path: "simple_box facts writer (5/95 percentile box; points < 32 -> fallback original chain + untrusted)"
+    non_trust_path: original_chain
+    skipped_submodules: [prior_calibration_size_inflation, scale_refit,
+                         box_refit_secondary_correction]
+    retained: [obb_orientation_estimate, delivery_pose_writing]
+    misjudgment_rate:
+      fp_max: 0.20
+      fn_max: 0.20
+      fp_definition: "|bad judged trust| / |bad|"
+      fn_definition: "|good judged untrust| / |good|"
+      eval_side_good_definition: "GT visible rate V >= 0.4 AND GT box centre error <= Obj@25 tolerance"
+    independent_switches_default_off: true
+    unit_test_dual_paths: true
+    two_state: {arms: [off, on], off_arm: P1_on, on_arm: P1_plus_P2, model_calls_max: 0, scenes_total: 9}
+    honest_reporting:
+      required_delta_fields:
+        - obj_at_25_full
+        - pair_at_10cm_full
+        - ocd_cm_full
+        - closed_coverage_fixed_denominator_percent
+        - delivered_arm_dinov3
+        - measurement_residual_share
+  gates:
+    implementation:
+      flags:
+        - single_dispatch_point
+        - simple_box_facts_writer
+        - skipped_submodules_named
+        - default_off_switches
+        - unit_test_dual_paths
+    positive_gates:
+      misjudgment_fp_rate: {max: 0.20}
+      misjudgment_fn_rate: {max: 0.20}
+      guardrail_passed: {equals: true}
+      obj_delta_positive: {equals: true}
+      adopted: {equals: true}
+
+F3:
+  task: conditional_residual_completion
+  mechanism: p3_residual_completion
+  acceptance: F3
+  conditional: true
+  prereg:
+    trigger: "P1/P2 adopted AND eval-side residual_center_bucket >= 8"
+    residual_center_bucket_threshold: 8
+    objects: "zero visible points (non-empty mask views == 0) list frozen at P0"
+    zero_visible_objects_file: runs_p19/p0/zero_visible_point_objects.json
+    prior_source: fixture_priors_gt_free
+    anti_inflation:
+      visible_surface_reprojection_iou_min: 0.90
+      area_growth_max: 1.5
+      hidden_inner_shell_count: 0
+      duplicate_faces: 0
+      self_intersections: 0
+      completion_fraction_max: 0.35
+    prereg_obj_gain_range: [0, 2]
+    two_state: {arms: [off, on], off_arm: P1_plus_P2_on, on_arm: full_stack, model_calls_max: 0, scenes_total: 9}
+    honest_reporting:
+      required_delta_fields:
+        - obj_at_25_full
+        - pair_at_10cm_full
+        - ocd_cm_full
+        - closed_coverage_fixed_denominator_percent
+        - delivered_arm_dinov3
+        - measurement_residual_share
+  gates:
+    implementation:
+      flags:
+        - conditional_trigger_checked
+        - fixture_priors_gt_free
+        - residual_completion_module
+    positive_gates:
+      anti_inflation_passed: {equals: true}
+      parity_passed: {equals: true}
+      guardrail_passed: {equals: true}
+      adopted: {equals: true}
+
+F4:
+  task: final_evaluation_and_closeout_v9
+  closeout_paper_tier_rule: "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65"
+  tier_formula_check:
+    path: configs/gate_p19.yaml
+    json_path: F4.closeout_paper_tier_rule
+    equals: "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65"
+  delivery_arm_combination:
+    hard: true
+    guardrail_five_metrics: true
+    independent_switches_two_state_table: true
+    reject_mechanism_on_any_degradation: true
+    disclose_realized_not_adopted: true
+    neutral_not_adopted_separate_list: true
+    real_domain_change_rule: "delivery_arm_changed = (any segment adopted) AND (facts/scene product hash != off arm)"
+  real_domain_non_regression:
+    hard: true
+    ycb_c5_hard_min: 4
+    ycb_c5_total: 5
+    lighting_all_scenes_passed: true
+    lighting_total_scenes: 9
+    material_delta_e_real_hard_max: 37.63
+    rerun_if_delivery_arm_changed: true
+    artifact: runs_p19/p4/real_domain_non_regression.json
+  closeout_v9:
+    required_records:
+      - tier_formula_and_verdict
+      - three_column_final_table
+      - four_arm_budget_final_table
+      - incremental_two_state_table
+      - dual_wall_and_hypothesis_parallel_record
+      - phase20_dual_recommendations
+  d1_final:
+    compare_ok_required: true
+    path: regression_p19/final/comparison.json
+  freeze_required:
+    file_level_count: 9
+    categories: [gate, protocol, final_gate, collect_gate_inputs, verify_freeze,
+                 audit, unit_test, plan_snapshot, instrument_hash]
+    manifest: docs/phase19/p0_freeze.json
+  archive_checklist:
+    - id: mechanism_results_final_table
+      checks:
+        - {path: docs/phase19/closeout_assessment_v9.md, assert: contains, value: "终表"}
+        - {path: runs_p19/p5/mechanism_summary.json, assert: json_truthy, value: "guardrail_adoption_log"}
+    - id: bridge_table_prereg
+      check: {path: runs_p19/p0/bridge_table.json, assert: json_truthy, value: "scenarios"}
+    - id: clean_chain_diagnostic
+      check: {path: runs_p19/p0/clean_chain.json, assert: json_truthy, value: "summary"}
+    - id: arm2_decomposition
+      check: {path: runs_p19/p0/arm2_decomposition.json, assert: json_truthy, value: "summary"}
+    - id: bleed_pairs_audit
+      check: {path: runs_p19/p0/bleed_pairs.json, assert: json_truthy, value: "summary"}
+    - id: prompt_audit
+      check: {path: runs_p19/p0/prompt_audit.json, assert: json_truthy, value: "summary"}
+    - id: prompt_sensitivity_probe_recorded
+      check: {path: runs_p19/p0/prompt_sensitivity.json, assert: json_truthy, value: "summary"}
+    - id: cleaning_baselines_extended
+      check: {path: runs_p19/p0/cleaning_baselines.json, assert: json_truthy, value: "results"}
+    - id: prompt_regen_gt_free
+      check: {path: runs_p19/p1/prompt_regen_summary.json, assert: json_truthy, value: "gt_free_verified"}
+    - id: mask_quality_gates
+      check: {path: runs_p19/p1/mask_quality_gates.json, assert: json_truthy, value: "gates"}
+    - id: evidence_adaptive_criteria
+      check: {path: runs_p19/p2/evidence_adaptive_summary.json, assert: json_truthy, value: "misjudgment"}
+    - id: gt_free_scans
+      check: {path: runs_p19/p2/evidence_adaptive_summary.json, assert: json_truthy, value: "gt_free_verified"}
+    - id: off_arm_repro_check
+      check: {path: runs_p19/p0/off_arm_reproduction.json, assert: json_truthy, value: "passed"}
+    - id: arm_build_symlink_guard
+      check: {path: runs_p19/p5/arm_build_symlink_guard.json, assert: json_truthy, value: "passed"}
+    - id: incremental_two_state_table
+      check: {path: docs/phase19/closeout_assessment_v9.md, assert: contains, value: "增量两态"}
+    - id: guardrail_adoption_log
+      check: {path: runs_p19/p5/mechanism_summary.json, assert: json_truthy, value: "guardrail_adoption_log"}
+    - id: neutral_not_adopted_list
+      check: {path: runs_p19/p5/mechanism_summary.json, assert: json_has_key, value: "neutral_not_adopted_list"}
+    - id: anti_inflation_assertions
+      check: {path: runs_p19/p3/residual_completion_summary.json, assert: json_has_key, value: "anti_inflation_audit"}
+    - id: anti_trust_drop_assertions
+      check: {path: runs_p19/p1/prompt_regen_summary.json, assert: json_truthy, value: "anti_trust_drop"}
+    - id: negative_results_index
+      check: {path: runs_p19/p5/negative_results_index.json, assert: json_truthy, value: "all_linked"}
+    - id: tier_rule_formula_frozen
+      check: {path: configs/gate_p19.yaml, assert: json_equals, value: "F4.closeout_paper_tier_rule", equals: "F1(1) obj_at_25_full >= 0.42 AND delivered_arm_dinov3 >= 0.65"}
+    - id: budget_receipts
+      check: {path: runs_p19/p5/budget_receipts.json, assert: json_le, value: "total_receipts", limit: 1000}
+    - id: migration_matrix_updated
+      check: {path: runs_p19/p5/migration_matrix.json, assert: json_truthy, value: "mechanisms"}
+    - id: consistency_checklist_recorded
+      check: {path: docs/phase19/plan_conformance_checklist.md, assert: exists}
+    - id: clean_sixth_check
+      check: {path: runs_p19/p5/clean_sixth_check.json, assert: json_truthy, value: "passed"}
+    - id: prior_mechanisms_not_reopened
+      check: {path: runs_p19/p5/mechanism_summary.json, assert: json_truthy, value: "prior_mechanisms_not_reopened"}
+    - id: method_layer_distinction_disclosed
+      check: {path: docs/phase19/protocol.md, assert: contains, value: "方法偏离论文"}
+    - id: foundation_provenance_frozen
+      check: {path: docs/phase19/p0_freeze.json, assert: json_truthy, value: "evidence_provenance"}
+    - id: oracle_arm_flaws_disclosed
+      check: {path: runs_p18/p0/oracle_arm_audit.json, assert: json_truthy, value: "flaw_1_runtime_mask_fallback"}
+    - id: p13_verdict_readonly_and_parallel
+      check: {path: docs/phase19/closeout_assessment_v9.md, assert: contains, value: "P13"}
+    - id: archive_override_recorded
+      check: {path: docs/phase19/p0_freeze.json, assert: json_truthy, value: "archive_override"}
+    - id: real_domain_non_regression
+      check: {path: runs_p19/p4/real_domain_non_regression.json, assert: json_truthy, value: "passed"}
+    - id: d1_final_freeze_verify
+      checks:
+        - {path: regression_p19/final/comparison.json, assert: json_truthy, value: "ok"}
+        - {path: docs/phase19/freeze_verify.json, assert: json_truthy, value: "ok"}
+    - id: phase20_dual_recommendation_and_merge
+      checks:
+        - {path: runs_p19/p5/phase20_recommendations.json, assert: json_truthy, value: "recommended_branch"}
+        - {path: runs_p19/p5/closeout_summary.json, assert: json_truthy, value: "merged_to_main"}
+
+budget:
+  counting_unit: receipts
+  table:
+    p0_diagnostics_p2_p3: {api_typical: 0, api_worst_case_max: 0,
+                           local_gpu: "P0 five diagnostics <= 30 min; local SAM3 prompt probe; P3 evaluation-side"}
+    p1_prompt_regen:
+      api_typical: 9
+      api_worst_case_max: 27
+      local_gpu: "SAM3 re-segmentation 90 objects x 16 views; CP0b wall <= 15 min/scene"
+    p4_real_domain_conditional:
+      api_typical: 0
+      api_worst_case_max: 700
+      conditional: true
+    spare: {api_typical: 10, api_worst_case_max: 20}
+    total:
+      typical_no_rerun: 10
+      typical_with_rerun: 350
+      worst_case_max: 747
+      hard_ceiling: 1000
+  fuse_rule: "budget fuse: stop and report consumption"
+
+discipline:
+  gate_tightening_only: true
+  no_threshold_change_mid_phase: true
+  no_trust_drop: true
+  no_score_inflation: true
+  instrument_zero_switch: true
+  semantic_v2_evaluator_frozen: true
+  texture_discipline_v2: true
+  clean_audit_five_check: true
+  clean_sixth_check: true
+  arm_build_symlink_guard: true
+  arm_build_materialized_no_symlinks: true
+  gt_free_runtime: true
+  method_deviation_disclosed: true
+  amendment_rule: "thresholds/denominators/comparison sets must not loosen; only design+user approved disclosure/implementation bug fixes with before/after hash and re-freeze verify"
+  sealed_phases_8_to_18_no_retroactive_rejudging: true
+  p13_verdict_not_rejudged: true
+  p18_record_not_rewritten: true
+  prior_mechanisms_not_reopened: true
+  five_ceiling_lineage_maintained: true
+  ceiling4_maintained: true
+  pixel_cleaning_probe_only: true
+  archive_override_recorded: true
