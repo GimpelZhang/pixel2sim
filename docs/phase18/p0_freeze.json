@@ -1,0 +1,45 @@
+{
+  "stage": "phase18_p0_freeze",
+  "frozen_at": "2026-12-27T16:52:28+08:00",
+  "plan": "phase18_plan_v2",
+  "plan_path": "/home/junchuan/robot/pixel2sim_phase18_plan.md",
+  "plan_sha256": "1e12526b1f079663bf9b8d00f0a3cac237e8df9bc86ef6b387299b64e965c7fb",
+  "plan_mtime_ns": 1798358441096594769,
+  "plan_mtime_iso": "2026-12-27T16:00:41.096595+08:00",
+  "plan_size_bytes": 28362,
+  "worker_started_at": "2026-12-27T15:33:24+08:00",
+  "baseline_source_commit": "635156c",
+  "matched_set_file": "/mnt/E/pixel2sim/runs_p18/p0/matched_set_frozen.json",
+  "matched_set_file_sha256": "1db3d2a70c0d74e355d9252657db8a2079a3e9e2c9f702ac45160d1b39df5c41",
+  "gt_composites_file": "/mnt/E/pixel2sim/runs_p18/p0/gt_composites_frozen.json",
+  "gt_composites_file_sha256": "c1fa758805ceebc72d4b41c1580731b0f5380278eca5c221343e9d9069c5a4ee",
+  "files": {
+    "configs/gate_p18.yaml": "8341f60d59928f02cd4fddcf393facce466336a12fdc1b3e92d8f1f7438a6927",
+    "docs/phase18/protocol.md": "6776d7d9dec286d4390778a90bef091ff727bc45e9c115fdd35c28f108684cfa",
+    "tools/phase18/final_gate.py": "2110eafbbcaaf250a5568078c586ec015cd2b24d46eedffc071398f81ff1bff9",
+    "tools/phase18/collect_gate_inputs.py": "f2ae796c69d40f4e1e578401204371fa2d37dbdf5abab5925ed8315ec0314fb5",
+    "tools/phase18/verify_freeze.py": "62e7c731dbca757aca5b203de56a8644154ad8fd0c2f3f395a9a6389c0ae80cb",
+    "tools/phase18/clean_render_audit.py": "55e21fe93d46f554affb424b50fcbba0b6a893e4f40819e6490623f21ce9a64f",
+    "tests/unit/metrics/test_phase18_gate.py": "df1b162e5fab4e391832783e2a56099ec43c56aa33e709a1e1edf73b37bb194e",
+    "tools/phase18/p0_freeze.py": "bb2acaafcb50198c3edcb832698574c4362750c917714a82d7f27f1b4fcd7cbf",
+    "/mnt/E/pixel2sim/runs_p18/p0/instrument_hash.json": "cfaa2d44ebd9de2db995afc227644bac9997ef78c7cc7c47b746b342d927a24d"
+  },
+  "attached_files": {
+    "docs/phase18/bridge_table.md": "8930cfc692a4ee0ad604bb8194e1e9e5ffd8a0a804d8ec16c3759118ebe4bf86",
+    "/mnt/E/pixel2sim/runs_p18/p0/bridge_table.json": "ffdb8426e130847214833c56f922f15271dc3154b9c43bb7c4ffb249e6468d16",
+    "docs/phase18/specs.md": "bb4cdca1c23bfd8a4a4565ddddb06aacd74d5333f13165892e6dad3456eb380f",
+    "/mnt/E/pixel2sim/runs_p18/p0/specs.json": "09b00e74e2a61fb87382efa31f978c1a080d98dbe87eabafbfc30bb44ee1264b"
+  },
+  "frozen_categories": {
+    "configs/gate_p18.yaml": "gate",
+    "docs/phase18/protocol.md": "protocol",
+    "tools/phase18/final_gate.py": "final_gate",
+    "tools/phase18/collect_gate_inputs.py": "collect_gate_inputs",
+    "tools/phase18/verify_freeze.py": "verify_freeze",
+    "tools/phase18/clean_render_audit.py": "audit",
+    "tests/unit/metrics/test_phase18_gate.py": "unit_test",
+    "tools/phase18/p0_freeze.py": "plan_snapshot",
+    "/mnt/E/pixel2sim/runs_p18/p0/instrument_hash.json": "instrument_hash"
+  },
+  "amendments": {}
+}

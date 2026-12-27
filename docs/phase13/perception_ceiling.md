@@ -1,5 +1,12 @@
 # Phase 13 P4 · 感知天花板双臂诊断（F4，CP0③ 已批准）
 
+> **Phase 18 P0 只读注记（2026-12-27，措辞更正，不改判）**：§1 工程臂描述中
+> 「GT 框投影生成的 oracle 掩码」措辞更正为「GT 深度反投影 + GT 盒包含的
+> 可见性掩码」：oracle 掩码由 `tools/phase13/ceiling_arm_eval.py::
+> _oracle_masks_for_scene` 以 GT z-buffer 深度反投影点逐点落入 GT 盒（最小体积盒
+> 优先）生成，不是框投影。本节及全文件其余数值（Obj 0.3778 / OCD 60.38 等）、
+> F4 判词与 `method_gap_dominant` 结论**全部维持不变**，不做追溯改判。
+
 - 运行根：`/mnt/E/pixel2sim/runs_p13/p4/`（`ceiling_arm_summary.json`、
   `oracle_perception/`（工程臂交付跑）、`oracle_input/`、`oracle_p1/`、
   `oracle_p2/`（oracle 感知下的同方法测量产物）、`cache/`（GT depth/masks））。
@@ -22,8 +29,9 @@
   **上界实验**；真实强感知（非 GT）的性能将落在复现臂与 oracle 上界之间，本臂不表示可
   获得的实际增益）：**oracle 感知诊断**（天花板探针）：
   同一 SAM3 风格/同测量方法（P12 prior_calibration + scale consensus + OBB 拟合 +
-  prior 置信加权约束），但感知输入替换为**GT 相机 + GT 渲染深度 + GT 框投影生成的
-  oracle 掩码**（`oracle_input/`）；测得盒经冻结对齐逆变换回运行时帧，移位交付
+  prior 置信加权约束），但感知输入替换为**GT 相机 + GT 渲染深度 + GT 深度反投影 +
+  GT 盒包含的可见性掩码**（`oracle_input/`；P18 措辞更正见文首注记）；测得盒经冻结
+  对齐逆变换回运行时帧，移位交付
   物体（`oracle_perception/`）。自由探针物体（`p3_free*`，GT scene.xml 不含）保持
   原感知输入不变，且仅在工程臂使用。工程臂使用 GT 感知输入，仅作诊断分栏，不进入
   复现臂、不作论文可比结论。

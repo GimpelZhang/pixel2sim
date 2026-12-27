@@ -1,0 +1,70 @@
+{
+  "ok": true,
+  "files": {
+    "configs/gate_p18.yaml": {
+      "ok": true,
+      "hash": "8341f60d59928f02cd4fddcf393facce466336a12fdc1b3e92d8f1f7438a6927",
+      "status": "unchanged"
+    },
+    "docs/phase18/protocol.md": {
+      "ok": true,
+      "hash": "6776d7d9dec286d4390778a90bef091ff727bc45e9c115fdd35c28f108684cfa",
+      "status": "unchanged"
+    },
+    "tools/phase18/final_gate.py": {
+      "ok": true,
+      "hash": "2110eafbbcaaf250a5568078c586ec015cd2b24d46eedffc071398f81ff1bff9",
+      "status": "unchanged"
+    },
+    "tools/phase18/collect_gate_inputs.py": {
+      "ok": true,
+      "hash": "f2ae796c69d40f4e1e578401204371fa2d37dbdf5abab5925ed8315ec0314fb5",
+      "status": "unchanged"
+    },
+    "tools/phase18/verify_freeze.py": {
+      "ok": true,
+      "hash": "62e7c731dbca757aca5b203de56a8644154ad8fd0c2f3f395a9a6389c0ae80cb",
+      "status": "unchanged"
+    },
+    "tools/phase18/clean_render_audit.py": {
+      "ok": true,
+      "hash": "55e21fe93d46f554affb424b50fcbba0b6a893e4f40819e6490623f21ce9a64f",
+      "status": "unchanged"
+    },
+    "tests/unit/metrics/test_phase18_gate.py": {
+      "ok": true,
+      "hash": "df1b162e5fab4e391832783e2a56099ec43c56aa33e709a1e1edf73b37bb194e",
+      "status": "unchanged"
+    },
+    "tools/phase18/p0_freeze.py": {
+      "ok": true,
+      "hash": "bb2acaafcb50198c3edcb832698574c4362750c917714a82d7f27f1b4fcd7cbf",
+      "status": "unchanged"
+    },
+    "/mnt/E/pixel2sim/runs_p18/p0/instrument_hash.json": {
+      "ok": true,
+      "hash": "cfaa2d44ebd9de2db995afc227644bac9997ef78c7cc7c47b746b342d927a24d",
+      "status": "unchanged"
+    }
+  },
+  "attached_files": {
+    "docs/phase18/bridge_table.md": {
+      "ok": true,
+      "hash": "8930cfc692a4ee0ad604bb8194e1e9e5ffd8a0a804d8ec16c3759118ebe4bf86"
+    },
+    "/mnt/E/pixel2sim/runs_p18/p0/bridge_table.json": {
+      "ok": true,
+      "hash": "ffdb8426e130847214833c56f922f15271dc3154b9c43bb7c4ffb249e6468d16"
+    },
+    "docs/phase18/specs.md": {
+      "ok": true,
+      "hash": "bb4cdca1c23bfd8a4a4565ddddb06aacd74d5333f13165892e6dad3456eb380f"
+    },
+    "/mnt/E/pixel2sim/runs_p18/p0/specs.json": {
+      "ok": true,
+      "hash": "09b00e74e2a61fb87382efa31f978c1a080d98dbe87eabafbfc30bb44ee1264b"
+    }
+  },
+  "n_files": 9,
+  "n_amended": 0
+}
