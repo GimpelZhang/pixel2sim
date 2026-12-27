@@ -111,7 +111,7 @@ P19_P0_EVIDENCE = [
     "clean_chain.json", "arm2_decomposition.json", "bleed_pairs.json",
     "prompt_audit.json", "prompt_sensitivity.json", "cleaning_baselines.json",
     "zero_visible_point_objects.json", "specs.json", "bridge_table.json",
-    "off_arm_reproduction.json", "cp0_decision.json",
+    "off_arm_reproduction.json", "cp0_decision.json", "no_plan_link_rows.json",
 ]
 
 
@@ -293,6 +293,40 @@ def _specs_payload(evidence_hashes: dict[str, str],
             "new_prompt_style": "view-stable object-anchored positive phrase; "
                                 "stable appliance anchor; no negation; no "
                                 "image direction words",
+            "prompt_rule_v2": {
+                "phrase_first_max_words": 8,
+                "visible_attribute_plus_stable_appliance_anchor": True,
+                "avoid_long_compound_spatial_clauses": True,
+                "negation_forbidden": True,
+                "image_direction_words_forbidden": True,
+                "positioning": "probe wording is an in-sample schema "
+                               "validation, not the P1 prompt set",
+            },
+            "p1_prompt_source": "planning call under frozen principles",
+            "recall_gate_definition": {
+                "metric": "evaluation-side GT visible surface coverage: "
+                          "fraction of GT visible points covered by SAM mask "
+                          "2 cm nearest-neighbour coverage",
+                "neighbor_radius_m": 0.02,
+                "require_per_object": "recall_new >= recall_old",
+                "nonempty_mask_views_ratio": "disclose_only_not_a_gate",
+            },
+            "cleaning_sealed": {
+                "sealed_as_probe": True,
+                "best_gain_objects_arm2": 5,
+                "best_gain_objects_arm3": 4,
+                "cross_view_majority_negative": "arm2 17/90 (-3), arm3 9/90 (-10)",
+                "optional_later_postprocess_candidate": "neighbor_mask_subtract",
+            },
+            "p1_expectation_scope": {
+                "arm2_failures_total": 70,
+                "no_plan_link_true_coverage_gap": 31,
+                "mask_lever_failures": 39,
+                "mask_lever_buckets": {
+                    "empty_mask": 1, "same_class_bleed": 7,
+                    "cross_class_bleed": 9, "low_recall": 16,
+                    "non_bleed_centroid_offset": 6, "other": 0},
+            },
             "final_prompts": {
                 "robocasa_layout05_style05::sink_side_cabinet_run":
                     "the sink cabinet run",
@@ -474,6 +508,78 @@ def _bridge_table(p0_results: dict[str, Any]) -> dict[str, Any]:
             },
         },
         "cp0_evidence": p0_results.get("cp0_branch_conditions"),
+        "residual_source": {
+            "arm2_failures_total":
+                p0_results["arm2_decomposition"]["arm2_failures"],
+            "no_plan_link_structural_residual":
+                p0_results["arm2_decomposition"][
+                    "no_plan_link_arm2_failures"],
+            "mask_lever_failures":
+                p0_results["arm2_decomposition"]["mask_lever_failures"],
+            "mask_lever_buckets":
+                p0_results["arm2_decomposition"]["mask_lever_buckets"],
+            "chain_lever_n_dest": p0_results["N_dest"],
+            "no_plan_link_appendix": "runs_p19/p0/no_plan_link_rows.json",
+            "note": ("three-column expectation: mask 39 / chain N_dest 14 / "
+                     "structural residual 31"),
+        },
+        "prompt_rule_v2": {
+            "phrase_first_max_words": 8,
+            "visible_attribute_plus_stable_appliance_anchor": True,
+            "avoid_long_compound_spatial_clauses": True,
+            "negation_forbidden": True,
+            "image_direction_words_forbidden": True,
+        },
+        "recall_gate_v2": {
+            "metric": "evaluation-side GT visible surface coverage (2 cm "
+                      "nearest-neighbour coverage of GT visible points by "
+                      "SAM mask)",
+            "require_per_object": "recall_new >= recall_old",
+            "nonempty_mask_views_ratio": "disclose_only_not_a_gate",
+        },
+        "cleaning_baselines_sealed": {
+            "sealed_as_probe": True,
+            "best_gain_objects_arm2": 5,
+            "best_gain_objects_arm3": 4,
+            "cross_view_majority_harmful": "arm2 17/90 (-3), arm3 9/90 (-10)",
+            "optional_later_postprocess_candidate": "neighbor_mask_subtract",
+        },
+        "amendment_A5_consistency": {
+            "definition": (
+                "occlusion-aware reprojection precision: consistency(A->B) = "
+                "|{p in pts(A): p visible in B (|z-depth_B(pi)|<=0.03 m) and "
+                "pi(p) in mask(B)}| / |{p in pts(A): p visible in B}|; "
+                "ordered pairs, denominator visible points >=32; object = "
+                "median over qualifying ordered pairs"),
+            "thresholds_unchanged": {"cross_view_consistency": 0.80,
+                                     "trust_reprojection": 0.6},
+            "visibility_depth_tol_m": 0.03,
+            "min_visible_points_per_ordered_pair": 32,
+            "eligible_denominator": {
+                "rule": "GT visible views >=2 AND visible rate V >=0.2",
+                "noneligible_excluded_from_f1_gate_ratios": True,
+                "no_gt_counterpart_excluded": True,
+            },
+            "recompute": {
+                "P0_5_consistency_old_range": [0.1, 0.3],
+                "P0_5_consistency_new_range": [0.93, 0.99],
+                "CP0b_consistency_old_median": 0.04611565738835323,
+                "CP0b_consistency_new_median": 0.6498026027196958,
+                "CP0b_pass_consistency_old": 0.0,
+                "CP0b_pass_consistency_new": 0.5,
+                "CP0b_max_pass": 0.6,
+                "CP0b_passed": True,
+            },
+        },
+        "amendment_A6_p1_disclosures": {
+            "raw_orig_guard_anchor_m": 0.7612691532318121,
+            "raw_orig_guard_anchor_note": (
+                "clean_chain |measurement-simple| median (raw->refined "
+                "displacement scale); replaces 0.099/0.3 m misfit anchor"),
+            "size_shift_stratified_required": True,
+            "delta_direction_sanity_warning_threshold": 0.5,
+            "application_fidelity_required": True,
+        },
     }
 
 
@@ -607,6 +713,17 @@ def main(argv: list[str] | None = None) -> int:
                 ab["decomposition_all_arm2_failures"]["buckets"],
             "arm1good_arm2fail_buckets":
                 ab["decomposition_arm1_good_arm2_fail"]["buckets"],
+            "no_plan_link_arm2_failures":
+                ab["decomposition_all_arm2_failures"]["buckets"][
+                    "no_plan_link"],
+            "mask_lever_failures": (
+                ab["arm2_failures"]
+                - ab["decomposition_all_arm2_failures"]["buckets"][
+                    "no_plan_link"]),
+            "mask_lever_buckets": {
+                k: v for k, v in
+                ab["decomposition_all_arm2_failures"]["buckets"].items()
+                if k != "no_plan_link"},
             "sensitivity": {
                 k: {"passed": v["passed"], "obj_at_25": v["obj_at_25"]}
                 for k, v in ab["sensitivity_columns"].items()},

@@ -3,18 +3,21 @@
   "files": {
     "configs/gate_p19.yaml": {
       "ok": true,
-      "hash": "2bbbab88fbdd0f99dcbf84201f40bc8770bde9ccb1e7d5b8e9255b56e47504f5",
-      "status": "unchanged"
+      "hash": "a383a48208dacf9d09717f591dc864074a7c239397355daeb239316be877e477",
+      "status": "amended",
+      "reason": "P0 amendment A1/A2/A3/A5 (design ruling 2026-12-27/28): recall gate v2 (GT visible surface coverage, per-object recall_new>=recall_old; nonempty view ratio disclosure-only), prompt rule v2 (phrase-first <=8 words, visible attribute + stable anchor, no long compound clauses), cleaning baselines sealed as probe; F3 positive gate parity removed (not in plan); A5 occlusion-aware reprojection precision (visible |z-depth|<=0.03m, ordered pairs denom>=32) + eligible GT denominator (visible views>=2 & V>=0.2). No threshold loosening."
     },
     "docs/phase19/protocol.md": {
       "ok": true,
-      "hash": "451dcf66c70422290b9feb8b87a32a6f499f2f08179c18dc3d9dc954b09b0831",
-      "status": "unchanged"
+      "hash": "2107658175849ff7592afec07d7c189ecf35a88db21f47454e42670a842f90e3",
+      "status": "amended",
+      "reason": "P0 amendment A1-A6: recall gate v2, prompt rule v2, cleaning probe sealed, residual-source three-column statement (mask 39 / chain 14 / structural 31), A5 consistency instrument correction, A6 raw_orig guard anchor correction + stratified/sanity/fidelity disclosures. No threshold loosening."
     },
     "tools/phase19/final_gate.py": {
       "ok": true,
-      "hash": "72d092767acca49b1b789bfffe0a2911cda36e20d606f81c5a64107a9de06854",
-      "status": "unchanged"
+      "hash": "a8f2b48a5e166b361c4ee219c984302f806f5c441048aecb31cc6c61469cc777",
+      "status": "amended",
+      "reason": "P0 amendment: F3 gate aligned to plan (parity not required); supported combined checklist checks (d1+freeze, phase20+merge). No threshold loosening."
     },
     "tools/phase19/collect_gate_inputs.py": {
       "ok": true,
@@ -33,13 +36,15 @@
     },
     "tests/unit/metrics/test_phase19_gate.py": {
       "ok": true,
-      "hash": "c27bc9b50ea307fa397813a28b7997517e17504ef621be83a371bf3ebf30c8d3",
-      "status": "unchanged"
+      "hash": "ddfd34746101d14053ee1b5f486f39617e5d9ba5931d53c7e1da48f228b56ac7",
+      "status": "amended",
+      "reason": "P0 amendment: unit tests updated for recall gate v2, prompt rule v2, cleaning sealed."
     },
     "tools/phase19/p0_freeze.py": {
       "ok": true,
-      "hash": "f5087948f68a70cb6fd56752796f18e9afc81c5020f6da604f452661549ad73b",
-      "status": "unchanged"
+      "hash": "db7af9c1042a705531acd7523d47984fc31a9f4afa05842744fc8621817e95ac",
+      "status": "amended",
+      "reason": "P0 amendment: attached evidence list includes no_plan_link_rows.json and exposed attached_keys()."
     },
     "/mnt/E/pixel2sim/runs_p19/p0/instrument_hash.json": {
       "ok": true,
@@ -50,8 +55,9 @@
   "attached_files": {
     "docs/phase19/bridge_table.md": {
       "ok": true,
-      "hash": "4b43e8ea5ebff04a0423c6646e70c232f3ca7599a4eeac53921681886adac7e3",
-      "status": "unchanged"
+      "hash": "52ee8c8c87e111f7e56bf06fab612df289297c2ba530b0ca7a740e61886a8934",
+      "status": "amended",
+      "reason": "P0 amendment: residual-source section 2b (mask 39/chain 14/structural 31; cleaning sealed; recall/prompt rule v2)."
     },
     "docs/phase19/specs.md": {
       "ok": true,
@@ -60,13 +66,15 @@
     },
     "runs_p19/p0/bridge_table.json": {
       "ok": true,
-      "hash": "2b7751a110d5d271d46b9e958fb32e2928a703428ee20528688d99e44601907d",
-      "status": "unchanged"
+      "hash": "c910f37cfec5b80f4a4149423d01e76db97011b207dc316bf2abde1c462a63bc",
+      "status": "amended",
+      "reason": "P0 amendment A1-A4: residual-source fields + prompt rule v2 + recall gate v2 + sealed cleaning."
     },
     "runs_p19/p0/specs.json": {
       "ok": true,
-      "hash": "6db6bdc9b4b91988092ee13a219404958c1c378a4e5f68672bc8dc0d14ecb2c1",
-      "status": "unchanged"
+      "hash": "f3fa6ac02d0d59112981bbdbec68120cb0acd62d94817408f501c75a9b454663",
+      "status": "amended",
+      "reason": "P0 amendment A1-A6: machine-readable recall gate v2, prompt rule v2, cleaning sealed, residual-source fields, no_plan_link appendix, A5 occlusion-aware consistency + eligible denominator, A6 P1 disclosure parameters."
     },
     "runs_p19/p0/clean_chain.json": {
       "ok": true,
@@ -90,8 +98,9 @@
     },
     "runs_p19/p0/prompt_sensitivity.json": {
       "ok": true,
-      "hash": "fe28776f6c7c35965b3f2a2233a1585d56bf1915eb3338c2812f20628818448e",
-      "status": "unchanged"
+      "hash": "a2541806e90a1ebab614ceb0359ab025809d75255e1ed11409086ca1649edfaf",
+      "status": "amended",
+      "reason": "P0 amendment A2: prompt_design_notes updated (in-sample schema validation, not P1 prompt set; prompt rule v2)."
     },
     "runs_p19/p0/cleaning_baselines.json": {
       "ok": true,
@@ -100,13 +109,15 @@
     },
     "runs_p19/p0/zero_visible_point_objects.json": {
       "ok": true,
-      "hash": "b2cd1636f11988d0d90320d7e01d987b31accc80198bb5403c00e897cc66280e",
-      "status": "unchanged"
+      "hash": "09eab79c60e2e9a632565a9d9a7365e5ce8948156f1f504981d2a4203cf0d3c0",
+      "status": "amended",
+      "reason": "P0 amendment (design ruling 2026-12-27)"
     },
     "runs_p19/p0/baseline.json": {
       "ok": true,
-      "hash": "e2cbdc243d3aa6ebb58e0c2544cf0ae2bfee4802318e790e20c006e80a513a7f",
-      "status": "unchanged"
+      "hash": "d47a365f1eb8bf5173e70004ffb9b06d75e8b61378daae991912e7ae1160b225",
+      "status": "amended",
+      "reason": "P0 amendment (design ruling 2026-12-27)"
     },
     "runs_p19/p0/off_arm_reproduction.json": {
       "ok": true,
@@ -115,13 +126,15 @@
     },
     "runs_p19/p0/cp0_decision.json": {
       "ok": true,
-      "hash": "ef4d8467660c14f579f8a960ee27f49efc208e4718001faccf34bc85ba977099",
-      "status": "unchanged"
+      "hash": "0ae5490a5925c5c335bbd31b735db9b32453a885763c3913763a0277cd101ba2",
+      "status": "amended",
+      "reason": "P0 amendment (design ruling 2026-12-27)"
     },
     "runs_p19/p0/p0_baseline.json": {
       "ok": true,
-      "hash": "588ccc298158dd293549231745240ee582107090fa9563fe4b639c4c793a1eef",
-      "status": "unchanged"
+      "hash": "78f5ae77505bb906f0976cb1ab5f97ecc59045c82cc3e89a73e88b8f0f3918c7",
+      "status": "amended",
+      "reason": "P0 amendment (design ruling 2026-12-27)"
     },
     "runs_p18/p0/gap_budget.json": {
       "ok": true,
@@ -167,8 +180,13 @@
       "ok": true,
       "hash": "77deae84e96dee310cd9e9feca34ff3e272db2199289afb41f873a558eef47f7",
       "status": "unchanged"
+    },
+    "runs_p19/p0/no_plan_link_rows.json": {
+      "ok": true,
+      "hash": "3ddfc2a0336057cdbd200e9dbf99b01c21b16939ce1d68879fc5a42004c75d8e",
+      "status": "unchanged"
     }
   },
   "n_files": 9,
-  "n_amended": 0
+  "n_amended": 5
 }

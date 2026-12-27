@@ -367,10 +367,21 @@ def remeasure_object_dir(object_dir: str | Path, *,
     try:
         cameras = json.loads(cameras_path.read_text(encoding="utf-8"))
         masks = {}
-        mask_dir = evidence / "mask"
-        if mask_dir.is_dir():
-            masks = {p.stem: np.load(p).astype(bool)
-                     for p in sorted(mask_dir.glob("*.npy"))}
+        mask_source = None
+        try:
+            from p2s.perception.prompt_regen import (prompt_regen_enabled,
+                                                     resolve_masks)
+            if prompt_regen_enabled():
+                resolved = resolve_masks(object_dir)
+                masks = dict(resolved["masks"])
+                mask_source = resolved["mask_source"]
+        except Exception:
+            mask_source = None
+        if mask_source is None:
+            mask_dir = evidence / "mask"
+            if mask_dir.is_dir():
+                masks = {p.stem: np.load(p).astype(bool)
+                         for p in sorted(mask_dir.glob("*.npy"))}
         depths = {}
         depth_dir = evidence / "depth"
         if depth_dir.is_dir():
@@ -387,6 +398,8 @@ def remeasure_object_dir(object_dir: str | Path, *,
             previous_bbox=facts.get("bbox"), scale_align=scale_align)
         new_facts["remeasure"]["previous_method"] = facts_method(facts)
         new_facts["remeasure"]["previous_bbox"] = facts.get("bbox")
+        if mask_source is not None:
+            new_facts["mask_source"] = mask_source
         write_facts(facts_path, new_facts)
         report.update({
             "rechecked": True,

@@ -36,9 +36,12 @@ def test_mask_quality_gates_frozen():
     assert mg["same_class_adjacent_pair"]["iou_p90_max"] == 0.35
     assert mg["same_class_adjacent_pair"]["adjacency_m"] == 1.5
     assert mg["cross_view_consistency"]["min"] == 0.80
-    assert mg["recall_gate"]["nonempty_mask_views_ratio_not_decreased"] is True
-    assert mg["recall_gate"]["visible_points_not_decreased"] is True
-    assert mg["recall_gate"]["empty_mask_rate_max"] == "baseline"
+    rg = mg["recall_gate"]
+    assert rg["neighbor_radius_m"] == 0.02
+    assert rg["require_per_object"] == "recall_new >= recall_old"
+    assert rg["nonempty_mask_views_ratio"] == "disclose_only_not_a_gate"
+    assert rg["visible_points"] == "disclose_only_not_a_gate"
+    assert "nearest-neighbour" in rg["metric"]
     assert g["F1"]["prereg"]["two_state"]["model_calls_max"] == 27
 
 
@@ -123,4 +126,9 @@ def test_p0_definitions_and_cp0_frozen():
     assert ps["n_pairs"] == 4
     assert ps["change_cloud_iou"] == 0.90
     assert ps["unresponsive_view_iou"] == 0.99
+    assert ps["prompt_rule_v2"]["phrase_first_max_words"] == 8
+    assert ps["prompt_rule_v2"]["avoid_long_compound_spatial_clauses"] is True
+    assert p0["cleaning_baselines"]["sealed_as_probe"] is True
+    assert p0["cleaning_baselines"]["best_gain_objects_arm2"] == 5
+    assert p0["cleaning_baselines"]["best_gain_objects_arm3"] == 4
     assert g["CP0"]["cp0b"]["wall_seconds_max_per_scene"] == 900

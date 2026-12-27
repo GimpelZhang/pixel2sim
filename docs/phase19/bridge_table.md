@@ -36,6 +36,28 @@
 - 档线 +7 位于情形甲折扣区间内（下沿 +4 / 上沿 +14）；**不承诺**达到档线。
 - 任一段回退即回落至情形乙量级（如实记录）。
 
+## 2b. 残余主源与三分列（设计裁定 2026-12-27）
+
+- ARM2 失败 70 分解：**no_plan_link 31**（真实规划/映射覆盖缺口：raw `_plan_to_gt_mapping`
+  无任何 plan 对象映射到该 GT；**29** 个结构 GT 子实体 cab/stack/top/counter/coffee_machine +
+  **2** 个 free box 缺 off 臂 scene.xml body（off 臂既有工件属性，非本阶段引入））
+  + **掩码类 39**（P1 真实作用面：empty 1 + same_class_bleed 7 + cross_class_bleed 9 +
+  low_recall 16 + non_bleed_centroid_offset 6）+ 3 个 no_plan_link 行经合并 assignment
+  通过单列（layout06 stack_1/stack_2、layout07 stack_2）。
+- 期望三分列：**掩码杠杆 39 / 链杠杆 14（N_dest）/ 结构残余 31**。P1/P2/P3 预注册区间
+  不变（P1 +0~+3、P2 = N_dest 14×[0.5,0.8] = +7~+12、P3 +0~+2）。
+- 31 行明细：`runs_p19/p0/no_plan_link_rows.json`（含 `mapped_oids=[]`/`attributed_oid=None`
+  判定式与逐行 scene::gt_id）。
+- 像素级清洗扩基线（P0-4）**封存为探针**：确定性清洗至多 +5（arm2
+  `neighbor_mask_subtract`）/ +4（arm3 `depth_gate`），均 < +7 档线；`cross_view_majority`
+  有害（arm2 −3 / arm3 −10）记负结果；`neighbor_mask_subtract` 仅记后续可选确定性后处理
+  候选（不作独立机制、不重开）。
+- **召回门 v2（P0 amendment A1）**：评测侧 GT 可见表面覆盖率
+  `recall(o)=|GT 可见点中被 SAM 掩码 2cm 最近邻覆盖|/|GT 可见点|`，逐对象
+  `recall_new ≥ recall_old`；非空视图数/可见点数仅披露。提示措辞规则 v2：短语优先
+  ≤8 词、可见属性+稳定器具锚、避免长复合空间从句、禁否定/图像方位词；P0-5 可响应措辞为
+  in-sample schema 验证样例（非 P1 提示集）。
+
 ## 3. 机制预注册
 
 | 机制 | 验收 | 目标 | 预注册区间 / 判据 | 失败判据 |

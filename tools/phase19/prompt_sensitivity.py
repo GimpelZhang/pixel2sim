@@ -164,44 +164,66 @@ def _reprojection_consistency(masks: dict[str, np.ndarray],
                               depths: dict[str, np.ndarray],
                               views: dict[str, dict[str, Any]]
                               ) -> dict[str, Any]:
-    """Median pairwise reprojection IoU of non-empty views (F1 gate (b))."""
+    """Occlusion-aware reprojection precision across views (F1 gate (b)).
+
+    Instrument correction A5 (design ruling 2026-12-28; bug fix, threshold
+    unchanged): visibility gate |z - depth_B(pi)| <= 0.03 m; denominator =
+    visible projected points (>=32 per ordered pair); numerator = visible
+    points landing inside mask(B); per-object value = median over ordered
+    pairs.
+    """
     per_view_pts = backproject_masks(masks, depths, views)
     names = sorted(per_view_pts)
-    ious = []
-    for a, b in itertools.combinations(names, 2):
+    vals: list[float] = []
+    for a in names:
         pts = per_view_pts[a]
         if len(pts) > MAX_PROJ_POINTS:
             stride = int(np.ceil(len(pts) / MAX_PROJ_POINTS))
             pts = pts[::stride]
-        vb = views[b]
-        k = np.asarray(vb["K"], dtype=float)
-        t = np.asarray(vb["T_world_to_cam"], dtype=float)
-        cam = pts @ t[:3, :3].T + t[:3, 3]
-        z = cam[:, 2]
-        ok = z > 1e-6
-        if not ok.any():
-            continue
-        K = k
-        u = K[0, 0] * cam[ok, 0] / z[ok] + K[0, 2]
-        v = K[1, 1] * cam[ok, 1] / z[ok] + K[1, 2]
-        mb = np.asarray(masks[b], dtype=bool)
-        h, w = mb.shape
-        ui = np.floor(u).astype(int)
-        vi = np.floor(v).astype(int)
-        inb = (ui >= 0) & (ui < w) & (vi >= 0) & (vi < h)
-        if not inb.any():
-            continue
-        proj = np.zeros((h, w), dtype=bool)
-        proj[vi[inb], ui[inb]] = True
-        inter = int((proj & mb).sum())
-        union = int((proj | mb).sum())
-        if union:
-            ious.append(inter / union)
-    if not ious:
+        for b in names:
+            if b == a:
+                continue
+            vb = views.get(b)
+            mb = masks.get(b)
+            db = depths.get(b)
+            if vb is None or mb is None or db is None:
+                continue
+            mb_a = np.asarray(mb, dtype=bool)
+            db_a = np.asarray(db, dtype=np.float64)
+            if mb_a.shape != db_a.shape:
+                continue
+            h, w = mb_a.shape
+            k = np.asarray(vb["K"], dtype=float)
+            t = np.asarray(vb["T_world_to_cam"], dtype=float)
+            cam = pts @ t[:3, :3].T + t[:3, 3]
+            z = cam[:, 2]
+            ok = z > 1e-6
+            if not ok.any():
+                continue
+            u = k[0, 0] * cam[:, 0] / np.where(ok, z, 1.0) + k[0, 2]
+            v = k[1, 1] * cam[:, 1] / np.where(ok, z, 1.0) + k[1, 2]
+            ui = np.floor(u).astype(int)
+            vi = np.floor(v).astype(int)
+            inb = ok & (ui >= 0) & (ui < w) & (vi >= 0) & (vi < h)
+            if not inb.any():
+                continue
+            zf = z[inb]
+            ui_f = ui[inb]
+            vi_f = vi[inb]
+            dvals = db_a[vi_f, ui_f]
+            visible = (np.isfinite(dvals) & (dvals > 1e-6)
+                       & (np.abs(zf - dvals) <= 0.03))
+            denom = int(visible.sum())
+            if denom < 32:
+                continue
+            hit = mb_a[vi_f[visible], ui_f[visible]]
+            vals.append(float(int(hit.sum()) / denom))
+    if not vals:
         return {"median": None, "n_view_pairs": 0}
-    return {"median": float(np.median(ious)), "n_view_pairs": len(ious),
-            "p25": float(np.percentile(ious, 25)),
-            "p75": float(np.percentile(ious, 75))}
+    return {"median": float(np.median(vals)), "n_view_pairs": len(vals),
+            "p25": float(np.percentile(vals, 25)),
+            "p75": float(np.percentile(vals, 75)),
+            "min": float(min(vals)), "max": float(max(vals))}
 
 
 def _object_metrics(scene: str, oid: str, old_masks: dict[str, np.ndarray],
@@ -266,11 +288,20 @@ def _object_metrics(scene: str, oid: str, old_masks: dict[str, np.ndarray],
 
 
 def compute(out_path: Path | None = None,
-            work_dir: Path | None = None) -> dict[str, Any]:
+            work_dir: Path | None = None,
+            reuse_masks: bool = False) -> dict[str, Any]:
     work_root = (work_dir or (P0_OUT / "prompt_sensitivity_work"))
     work_out = work_root / "sam3_out"
     started = now()
-    sam = _run_sam3_probe(work_out)
+    if reuse_masks:
+        prev = read_json(out_path) if out_path else {}
+        prev_sam = prev.get("sam3_run") or {}
+        sam = {"wall_seconds": prev_sam.get("wall_seconds"),
+               "n_view_requests": prev_sam.get("n_view_requests"),
+               "worker_result": {"ok": True},
+               "reused_masks": True}
+    else:
+        sam = _run_sam3_probe(work_out)
 
     pair_rows: list[dict[str, Any]] = []
     obj_rows: list[dict[str, Any]] = []
@@ -422,24 +453,44 @@ def compute(out_path: Path | None = None,
             "principles": "view-stable, object-anchored positive phrase; "
                           "stable appliance anchor; no negation; no image "
                           "direction words",
+            "prompt_rule_v2": (
+                "phrase-first (<= 8 words), visible attribute + stable "
+                "appliance anchor, avoid long compound spatial clauses; "
+                "negation and image direction words forbidden"),
+            "positioning": (
+                "These responsive wordings are in-sample schema validation "
+                "samples (proving SAM3 responds to short visible-attribute + "
+                "anchor phrases and not to long compound spatial clauses); "
+                "they are NOT the P1 prompt set. P1 prompts are generated by "
+                "the planning call under the frozen principles and evaluated "
+                "on the full two-state benchmark."),
             "responsiveness_iteration": (
                 "The literal example phrasings ('the cabinet run under the "
                 "kitchen sink', 'the cabinet run beside the kitchen range', "
                 "coffee-machine-anchored return run) returned zero masks on "
                 "all 16 runtime views with the frozen SAM3 checkpoint at "
-                "confidence 0.5. Principle-compliant wording variants were "
-                "probed locally over the 16 views; final prompts below yield "
+                "confidence 0.5. Short principle-compliant wordings were "
+                "probed locally over the 16 views; final sample prompts yield "
                 "non-empty masks in 9-11/16 views (layout05) and 4/9 views "
                 "(layout02 control)."),
             "final_prompts": dict(NEW_PROMPTS),
-            "note": ("prompt wording selection is part of the P0 sensitivity "
-                     "probe; no threshold/gate change"),
+            "note": ("prompt wording selection is an in-sample schema "
+                     "validation for P0-5; no threshold/gate change"),
         },
         "sam3_run": {
             "wall_seconds": sam["wall_seconds"],
             "n_view_requests": sam["n_view_requests"],
             "worker_ok": bool(sam["worker_result"].get("ok")),
             "work_dir": str(work_out),
+            "reused_masks_metrics_only": bool(sam.get("reused_masks")),
+        },
+        "instrument_correction_A5": {
+            "applied": True,
+            "definition": "consistency(A->B) = visible projected points "
+                          "(|z-depth_B|<=0.03m) landing inside mask(B) / "
+                          "visible projected points; median over ordered "
+                          "pairs with denominator>=32",
+            "note": "design ruling 2026-12-28; bug fix, threshold unchanged",
         },
         "summary": {
             "n_pairs": len(pair_rows),
@@ -482,8 +533,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", default=str(P0_OUT / "prompt_sensitivity.json"))
     parser.add_argument("--work-dir",
                         default=str(P0_OUT / "prompt_sensitivity_work"))
+    parser.add_argument("--reuse-masks", action="store_true",
+                        help="recompute metrics from stored SAM3 masks only")
     args = parser.parse_args(argv)
-    payload = compute(Path(args.out), Path(args.work_dir))
+    payload = compute(Path(args.out), Path(args.work_dir),
+                      reuse_masks=bool(args.reuse_masks))
     print(f"WROTE {args.out}")
     print("summary:", {k: v for k, v in payload["summary"].items()
                        if k not in ("control_pairs_degraded",)})

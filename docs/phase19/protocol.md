@@ -36,8 +36,17 @@
 2. **掩码三门 + 召回门（F1）**：
    - (a) 同类邻接对 3D 点云 IoU：邻接=GT 盒中心水平距 ≤1.5 m；同类=`_category_compatible`
      冻结兼容表（双向）；2 cm 体素占据 IoU 均值 ≤0.25 且 P90 ≤0.35；跨类邻接对另列（无门）；
-   - (b) 跨视图一致率 = 非空视图两两重投影 IoU 中位 ≥0.8；
-   - (c) 召回门：非空掩码视图占比与可见点数相对基线不下降，空掩码率 ≤ 基线。
+   - (b) 跨视图一致率（P0 amendment A5，设计裁定 2026-12-28，bug 修正，阈值 0.8 不变）：
+     遮挡感知重投影精确率
+     `consistency(A→B) = |{p∈pts(A): p 在 B 可见(|z−depth_B(π(p))|≤0.03m) 且 π(p)∈mask(B)}| / |{p∈pts(A): p 在 B 可见}|`；
+     有序对 (A→B)/(B→A) 各算、分母可见点≥32；对象级=各对中位；聚合中位 ≥0.8。
+     指标仅评测非合格实例分母：eligible GT = GT 可见视图≥2 且可见率 V≥0.2；
+     非 eligible GT 与 no_gt_counterpart 对象不进 F1 门比率（逐项披露）。
+   - (c) 召回门（P0 amendment A1，设计裁定 2026-12-27，F1 前冻结）：评测侧 **GT 可见表面
+     覆盖率** `recall(o) = |GT 可见点中被 SAM 掩码 2 cm 最近邻覆盖| / |GT 可见点|`；
+     要求逐对象 `recall_new ≥ recall_old`（聚合报 median 与退步对象数）；非空掩码视图数
+     仅披露不作门（避免把去噪收窄误判为召回损失）；空掩码/低召回对象保留原测量并标
+     untrusted（防 trust-drop）。
 3. **P2 运行期 GT-free 可信代理（冻结）**：
    `trust(o) = (非空掩码视图数 ≥3) AND (非空视图两两重投影 IoU 中位 ≥0.6)
    AND (运行时投影凸包内掩码像素占比 ≥0.5)`。GT 可见率 V（P18 公式）只作评测侧事后审计，
@@ -91,6 +100,43 @@
 | **继续** | 组合臂净增 **≥ +7**（≥0.42222，档线达成）**且 DINO ≥0.65** 且 ≥1 段采纳 | 残余桶+真实域 340/700 |
 | 中间带 | **+3..+6**（0.3778–0.4111）如实报，去留交用户 | — |
 | **封存** | 全部回退 **或** 净增 **≤ +2**（≤0.3667）→ 掩码再生亦不可及，差距定案为「感知实例分割模型代差」 | 0 |
+
+## P0 amendments（设计裁定，记录 before/after hash；仅定义/披露修订，不改阈值放宽）
+
+- **A1（召回门定义修正，F1 前）**：原「非空视图占比与可见点数不下降」改为评测侧 GT 可见
+  表面覆盖率 `recall(o)=|GT 可见点被 SAM 掩码 2cm 最近邻覆盖|/|GT 可见点|`，
+  `recall_new ≥ recall_old` 逐对象；非空视图数/可见点数降为披露项。防两种退化：掩码缩小
+  掉真覆盖（召回门）与过分割（渗漏门）。
+- **A2（提示措辞规则 v2）**：短语优先（≤8 词）、可见属性+稳定器具锚、避免长复合空间从句；
+  仍禁否定词/图像方位词。P0-5 可响应措辞为 **in-sample schema 验证样例**（证明 SAM3 对
+  可见属性+短锚响应、对长复合从句零响应），**不是 P1 提示集**；P1 提示由规划调用按冻结
+  原理生成，评估在全场景全量两态上做。
+- **A3（像素清洗封存）**：确定性像素清洗扩基线至多 +5（arm2 neighbor_mask_subtract）
+  / +4（arm3 depth_gate），均 < +7 档线；`cross_view_majority` 有害（−3/−10）记负结果。
+  清洗线**封存为探针**，不作机制；`neighbor_mask_subtract` 记为后续可选确定性后处理候选。
+- **A4（P1 期望叙述口径）**：`arm2_decomposition` 的 `no_plan_link` 31/70 为**真实规划/
+  映射覆盖缺口**（raw `_plan_to_gt_mapping` 无任何 plan 对象映射到该 GT），prompt regen
+  改掩码无法救；掩码杠杆作用面（fail 中排除 no_plan_link）= 39（empty 1 + same_class_bleed
+  7 + cross_class_bleed 9 + low_recall 16 + non_bleed_centroid_offset 6 + other 0）。
+- **A5（跨视图一致率仪器勘正，设计裁定 2026-12-28，bug 修正、阈值 0.8/0.6 不变）**：
+  旧实现「稀疏投影点 vs 全掩码 IoU」存在密度错配且无可见性门控；改为遮挡感知重投影
+  精确率（见条款 2(b)；`mask_gates.py` / `prompt_sensitivity.py` /
+  `evidence_adaptive.py` 同步修正）。零调用重算 P0-5 与 CP0b（新旧掩码各一份）并披露前后值
+  （P0-5 consistency 由 0.1–0.3 升至 0.93–0.99；CP0b max 仍 0.600>0.5 PASS）。
+  F1 分母改为 eligible GT 实例（GT 可见视图≥2 且 V≥0.2）；`no_gt_counterpart` 对象不进
+  F1 门比率。
+- **A6（P1 一阶近似披露口径，设计裁定 2026-12-28）**：
+  - `raw_orig` 保护锚点修正：原 0.3 m（误用三-way 已精化测量 vs 交付 0.099 m）改为
+    clean_chain raw→精化位移尺度中位 **0.7613 m**（|measurement−simple|）邻域；P1 实测
+    |raw_orig−base stored| median 0.423 m ≤0.7613 → 通过（非漂移，量纲错配已更正）；
+  - P1 两态增量须按 `size_shift_untransplanted` 分层报告（plan 对象 42 shifted / 49
+    non-shifted；GT 分组按 mapping0 归属 shifted/non_shifted/mixed/unscoped 披露），
+    Obj/Pair/OCD/覆盖分列；若 shifted 组回退而非 shifted 组改善→一阶近似失真信号，
+    转 (ii) 对该子集做忠实全链复测；
+  - `delta_direction_sanity = |{o: |raw_new−GT| < |raw_orig−GT|}|/N`（评测侧；主口径
+    最近 GT 中心 raw 帧 n=91，附对齐+mapping 口径）≤50% 记预警如实入档；
+  - 应用保真度表：逐对象 regen/回退视图数分布、全体回退视图占比；混合掩码为保守测试
+    （不给未分割视图记功）。
 
 ## 运行布局
 

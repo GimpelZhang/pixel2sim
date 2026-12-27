@@ -312,9 +312,6 @@ def evaluate_f3(summary: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
     ai_ok = bool(ai) and bool(ai.get("passed"))
     if not ai_ok:
         reasons.append("F3 anti-inflation four assertions failed/missing")
-    parity = summary.get("parity") or {}
-    if not parity.get("passed"):
-        reasons.append("F3 parity/anti-inflation gate not passed")
     if not summary.get("two_state"):
         reasons.append("F3 two-state table missing")
     if summary.get("guardrail_passed") is not True:
@@ -327,7 +324,6 @@ def evaluate_f3(summary: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
     values = {"implementation_flags_ok": flags_ok,
               "triggered": summary.get("triggered"),
               "anti_inflation_passed": ai_ok,
-              "parity_passed": bool(parity.get("passed")),
               "two_state_present": bool(summary.get("two_state")),
               "guardrail_passed": bool(summary.get("guardrail_passed")),
               "adopted": bool(summary.get("adopted")),

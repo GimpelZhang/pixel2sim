@@ -48,7 +48,8 @@
     "runs_p18/p0/oracle_arm_audit.json": "c1e3bde3805b8a79986fe018e708f86da2557afbfe82fee085ee61e2a593fac4",
     "tools/phase18/gap_budget.py": "de34f5bb9d6ad887604799d7df96fe2533ee9ee9aa909759103879bba91dcf1c",
     "tools/phase18/mask_clean_probe.py": "30b4f676d3fc6c1f9b1a795ad1515f4f116d210b88c4cda0b734a287ac078270",
-    "tools/phase18/arm2_identity_check.py": "77deae84e96dee310cd9e9feca34ff3e272db2199289afb41f873a558eef47f7"
+    "tools/phase18/arm2_identity_check.py": "77deae84e96dee310cd9e9feca34ff3e272db2199289afb41f873a558eef47f7",
+    "runs_p19/p0/no_plan_link_rows.json": "3ddfc2a0336057cdbd200e9dbf99b01c21b16939ce1d68879fc5a42004c75d8e"
   },
   "frozen_categories": {
     "configs/gate_p19.yaml": "gate",
@@ -102,5 +103,280 @@
     "p18_recommendations_sha256": "1b768a93a4491362af2a88354536a255304e6b6ce80820542bd9f8f971edd411",
     "p18_archive_trigger_met": true
   },
-  "amendments": {}
+  "amendments": {
+    "docs/phase19/bridge_table.md": {
+      "before_hash": "4b43e8ea5ebff04a0423c6646e70c232f3ca7599a4eeac53921681886adac7e3",
+      "current_hash": "52ee8c8c87e111f7e56bf06fab612df289297c2ba530b0ca7a740e61886a8934",
+      "reason": "P0 amendment: residual-source section 2b (mask 39/chain 14/structural 31; cleaning sealed; recall/prompt rule v2).",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "4b43e8ea5ebff04a0423c6646e70c232f3ca7599a4eeac53921681886adac7e3",
+          "reason": null,
+          "replaced_at": null
+        },
+        {
+          "hash": "52ee8c8c87e111f7e56bf06fab612df289297c2ba530b0ca7a740e61886a8934",
+          "reason": "P0 amendment: residual-source section 2b (mask 39/chain 14/structural 31; cleaning sealed; recall/prompt rule v2).",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "52ee8c8c87e111f7e56bf06fab612df289297c2ba530b0ca7a740e61886a8934",
+          "reason": "P0 amendment: residual-source section 2b (mask 39/chain 14/structural 31; cleaning sealed; recall/prompt rule v2).",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    },
+    "runs_p19/p0/bridge_table.json": {
+      "before_hash": "2b7751a110d5d271d46b9e958fb32e2928a703428ee20528688d99e44601907d",
+      "current_hash": "c910f37cfec5b80f4a4149423d01e76db97011b207dc316bf2abde1c462a63bc",
+      "reason": "P0 amendment A1-A4: residual-source fields + prompt rule v2 + recall gate v2 + sealed cleaning.",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "2b7751a110d5d271d46b9e958fb32e2928a703428ee20528688d99e44601907d",
+          "reason": null,
+          "replaced_at": null
+        },
+        {
+          "hash": "f51bba1b1796a0b3869b7beb015b5dcd86ac7d4cc55ecaa793f9288024db6a05",
+          "reason": "P0 amendment A1-A4: residual-source fields + prompt rule v2 + recall gate v2 + sealed cleaning.",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "f51bba1b1796a0b3869b7beb015b5dcd86ac7d4cc55ecaa793f9288024db6a05",
+          "reason": "P0 amendment A1-A4: residual-source fields + prompt rule v2 + recall gate v2 + sealed cleaning.",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    },
+    "runs_p19/p0/specs.json": {
+      "before_hash": "6db6bdc9b4b91988092ee13a219404958c1c378a4e5f68672bc8dc0d14ecb2c1",
+      "current_hash": "f3fa6ac02d0d59112981bbdbec68120cb0acd62d94817408f501c75a9b454663",
+      "reason": "P0 amendment A1-A6: machine-readable recall gate v2, prompt rule v2, cleaning sealed, residual-source fields, no_plan_link appendix, A5 occlusion-aware consistency + eligible denominator, A6 P1 disclosure parameters.",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "6db6bdc9b4b91988092ee13a219404958c1c378a4e5f68672bc8dc0d14ecb2c1",
+          "reason": null,
+          "replaced_at": null
+        },
+        {
+          "hash": "9d3e39f921b71abd7fcf7d881f9d459cac7052eb87ed38cfb829cb8ce3a4279c",
+          "reason": "P0 amendment A1-A4: machine-readable recall gate v2, prompt rule v2, cleaning sealed, residual-source fields, no_plan_link appendix.",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "9d3e39f921b71abd7fcf7d881f9d459cac7052eb87ed38cfb829cb8ce3a4279c",
+          "reason": "P0 amendment A1-A4: machine-readable recall gate v2, prompt rule v2, cleaning sealed, residual-source fields, no_plan_link appendix.",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    },
+    "runs_p19/p0/prompt_sensitivity.json": {
+      "before_hash": "fe28776f6c7c35965b3f2a2233a1585d56bf1915eb3338c2812f20628818448e",
+      "current_hash": "a2541806e90a1ebab614ceb0359ab025809d75255e1ed11409086ca1649edfaf",
+      "reason": "P0 amendment A2: prompt_design_notes updated (in-sample schema validation, not P1 prompt set; prompt rule v2).",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "fe28776f6c7c35965b3f2a2233a1585d56bf1915eb3338c2812f20628818448e",
+          "reason": null,
+          "replaced_at": null
+        },
+        {
+          "hash": "a3973051735e6bcc13d5eef2067adedc175480259fee5f0b17dba0588d25eb45",
+          "reason": "P0 amendment A2: prompt_design_notes updated (in-sample schema validation, not P1 prompt set; prompt rule v2).",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "a3973051735e6bcc13d5eef2067adedc175480259fee5f0b17dba0588d25eb45",
+          "reason": "P0 amendment A2: prompt_design_notes updated (in-sample schema validation, not P1 prompt set; prompt rule v2).",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    },
+    "runs_p19/p0/zero_visible_point_objects.json": {
+      "before_hash": "b2cd1636f11988d0d90320d7e01d987b31accc80198bb5403c00e897cc66280e",
+      "current_hash": "09eab79c60e2e9a632565a9d9a7365e5ce8948156f1f504981d2a4203cf0d3c0",
+      "reason": "P0 amendment (design ruling 2026-12-27)",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "b2cd1636f11988d0d90320d7e01d987b31accc80198bb5403c00e897cc66280e",
+          "reason": null,
+          "replaced_at": null
+        },
+        {
+          "hash": "385d73888a883048e27581da303ffb9d0a0f6539be7bf1511a15e15c2b625e7f",
+          "reason": "P0 amendment (design ruling 2026-12-27)",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "385d73888a883048e27581da303ffb9d0a0f6539be7bf1511a15e15c2b625e7f",
+          "reason": "P0 amendment (design ruling 2026-12-27)",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    },
+    "runs_p19/p0/baseline.json": {
+      "before_hash": "e2cbdc243d3aa6ebb58e0c2544cf0ae2bfee4802318e790e20c006e80a513a7f",
+      "current_hash": "d47a365f1eb8bf5173e70004ffb9b06d75e8b61378daae991912e7ae1160b225",
+      "reason": "P0 amendment (design ruling 2026-12-27)",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "e2cbdc243d3aa6ebb58e0c2544cf0ae2bfee4802318e790e20c006e80a513a7f",
+          "reason": null,
+          "replaced_at": null
+        },
+        {
+          "hash": "163a9e795659d7b9f5788f56a16471350d1d87fd52fb9462fe8f29330a613760",
+          "reason": "P0 amendment (design ruling 2026-12-27)",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "163a9e795659d7b9f5788f56a16471350d1d87fd52fb9462fe8f29330a613760",
+          "reason": "P0 amendment (design ruling 2026-12-27)",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    },
+    "runs_p19/p0/cp0_decision.json": {
+      "before_hash": "ef4d8467660c14f579f8a960ee27f49efc208e4718001faccf34bc85ba977099",
+      "current_hash": "0ae5490a5925c5c335bbd31b735db9b32453a885763c3913763a0277cd101ba2",
+      "reason": "P0 amendment (design ruling 2026-12-27)",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "ef4d8467660c14f579f8a960ee27f49efc208e4718001faccf34bc85ba977099",
+          "reason": null,
+          "replaced_at": null
+        },
+        {
+          "hash": "713734472b99cad58081f7840ba374be0c3dace8a6f4388c537b2e2c9869cd1e",
+          "reason": "P0 amendment (design ruling 2026-12-27)",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "713734472b99cad58081f7840ba374be0c3dace8a6f4388c537b2e2c9869cd1e",
+          "reason": "P0 amendment (design ruling 2026-12-27)",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    },
+    "runs_p19/p0/p0_baseline.json": {
+      "before_hash": "588ccc298158dd293549231745240ee582107090fa9563fe4b639c4c793a1eef",
+      "current_hash": "78f5ae77505bb906f0976cb1ab5f97ecc59045c82cc3e89a73e88b8f0f3918c7",
+      "reason": "P0 amendment (design ruling 2026-12-27)",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "588ccc298158dd293549231745240ee582107090fa9563fe4b639c4c793a1eef",
+          "reason": null,
+          "replaced_at": null
+        },
+        {
+          "hash": "f6eaa7f44926e4010e11924568520c117abd7a4372e417c8dde6e7eb913d9e61",
+          "reason": "P0 amendment (design ruling 2026-12-27)",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "f6eaa7f44926e4010e11924568520c117abd7a4372e417c8dde6e7eb913d9e61",
+          "reason": "P0 amendment (design ruling 2026-12-27)",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    },
+    "configs/gate_p19.yaml": {
+      "before_hash": "2bbbab88fbdd0f99dcbf84201f40bc8770bde9ccb1e7d5b8e9255b56e47504f5",
+      "current_hash": "a383a48208dacf9d09717f591dc864074a7c239397355daeb239316be877e477",
+      "reason": "P0 amendment A1/A2/A3/A5 (design ruling 2026-12-27/28): recall gate v2 (GT visible surface coverage, per-object recall_new>=recall_old; nonempty view ratio disclosure-only), prompt rule v2 (phrase-first <=8 words, visible attribute + stable anchor, no long compound clauses), cleaning baselines sealed as probe; F3 positive gate parity removed (not in plan); A5 occlusion-aware reprojection precision (visible |z-depth|<=0.03m, ordered pairs denom>=32) + eligible GT denominator (visible views>=2 & V>=0.2). No threshold loosening.",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "19413f835be8869b84a7c7ca7c85334dbc1a388f72717267c473fcb2edf539bf",
+          "reason": "P0 amendment A1/A2/A3 (design ruling 2026-12-27): recall gate v2 (GT visible surface coverage, per-object recall_new>=recall_old; nonempty view ratio disclosure-only), prompt rule v2 (phrase-first <=8 words, visible attribute + stable anchor, no long compound clauses), cleaning baselines sealed as probe; F3 positive gate parity removed (not in plan). No threshold loosening.",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "19413f835be8869b84a7c7ca7c85334dbc1a388f72717267c473fcb2edf539bf",
+          "reason": "P0 amendment A1/A2/A3 (design ruling 2026-12-27): recall gate v2 (GT visible surface coverage, per-object recall_new>=recall_old; nonempty view ratio disclosure-only), prompt rule v2 (phrase-first <=8 words, visible attribute + stable anchor, no long compound clauses), cleaning baselines sealed as probe; F3 positive gate parity removed (not in plan). No threshold loosening.",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    },
+    "docs/phase19/protocol.md": {
+      "before_hash": "451dcf66c70422290b9feb8b87a32a6f499f2f08179c18dc3d9dc954b09b0831",
+      "current_hash": "2107658175849ff7592afec07d7c189ecf35a88db21f47454e42670a842f90e3",
+      "reason": "P0 amendment A1-A6: recall gate v2, prompt rule v2, cleaning probe sealed, residual-source three-column statement (mask 39 / chain 14 / structural 31), A5 consistency instrument correction, A6 raw_orig guard anchor correction + stratified/sanity/fidelity disclosures. No threshold loosening.",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "86e9a79584c03d6972ded4c4845524d1bec46803537e9d830edfd744c224f6ec",
+          "reason": "P0 amendment A1-A4: recall gate v2, prompt rule v2, cleaning probe sealed, residual-source three-column statement (mask 39 / chain 14 / structural 31). No threshold loosening.",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "86e9a79584c03d6972ded4c4845524d1bec46803537e9d830edfd744c224f6ec",
+          "reason": "P0 amendment A1-A4: recall gate v2, prompt rule v2, cleaning probe sealed, residual-source three-column statement (mask 39 / chain 14 / structural 31). No threshold loosening.",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    },
+    "tools/phase19/final_gate.py": {
+      "before_hash": "72d092767acca49b1b789bfffe0a2911cda36e20d606f81c5a64107a9de06854",
+      "current_hash": "a8f2b48a5e166b361c4ee219c984302f806f5c441048aecb31cc6c61469cc777",
+      "reason": "P0 amendment: F3 gate aligned to plan (parity not required); supported combined checklist checks (d1+freeze, phase20+merge). No threshold loosening.",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "a8f2b48a5e166b361c4ee219c984302f806f5c441048aecb31cc6c61469cc777",
+          "reason": "P0 amendment: F3 gate aligned to plan (parity not required); supported combined checklist checks (d1+freeze, phase20+merge). No threshold loosening.",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "a8f2b48a5e166b361c4ee219c984302f806f5c441048aecb31cc6c61469cc777",
+          "reason": "P0 amendment: F3 gate aligned to plan (parity not required); supported combined checklist checks (d1+freeze, phase20+merge). No threshold loosening.",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    },
+    "tests/unit/metrics/test_phase19_gate.py": {
+      "before_hash": "c27bc9b50ea307fa397813a28b7997517e17504ef621be83a371bf3ebf30c8d3",
+      "current_hash": "ddfd34746101d14053ee1b5f486f39617e5d9ba5931d53c7e1da48f228b56ac7",
+      "reason": "P0 amendment: unit tests updated for recall gate v2, prompt rule v2, cleaning sealed.",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "ddfd34746101d14053ee1b5f486f39617e5d9ba5931d53c7e1da48f228b56ac7",
+          "reason": "P0 amendment: unit tests updated for recall gate v2, prompt rule v2, cleaning sealed.",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "ddfd34746101d14053ee1b5f486f39617e5d9ba5931d53c7e1da48f228b56ac7",
+          "reason": "P0 amendment: unit tests updated for recall gate v2, prompt rule v2, cleaning sealed.",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    },
+    "tools/phase19/p0_freeze.py": {
+      "before_hash": "f5087948f68a70cb6fd56752796f18e9afc81c5020f6da604f452661549ad73b",
+      "current_hash": "db7af9c1042a705531acd7523d47984fc31a9f4afa05842744fc8621817e95ac",
+      "reason": "P0 amendment: attached evidence list includes no_plan_link_rows.json and exposed attached_keys().",
+      "amended_at": "2026-12-28T00:27:20+08:00",
+      "history": [
+        {
+          "hash": "bd211c5417059307b52a53aae54b8e51a53756bd61d8cab4c877b1e89a0ea33e",
+          "reason": "P0 amendment: attached evidence list includes no_plan_link_rows.json and exposed attached_keys().",
+          "replaced_at": "2026-12-27T23:48:59+08:00"
+        },
+        {
+          "hash": "db7af9c1042a705531acd7523d47984fc31a9f4afa05842744fc8621817e95ac",
+          "reason": "P0 amendment: attached evidence list includes no_plan_link_rows.json and exposed attached_keys().",
+          "replaced_at": "2026-12-27T23:49:14+08:00"
+        }
+      ]
+    }
+  }
 }

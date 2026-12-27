@@ -38,6 +38,7 @@ P19_EVIDENCE = [
     "runs_p19/p0/baseline.json",
     "runs_p19/p0/off_arm_reproduction.json",
     "runs_p19/p0/cp0_decision.json",
+    "runs_p19/p0/no_plan_link_rows.json",
     "runs_p19/p0/p0_baseline.json",
 ]
 FROZEN_FILES = [
@@ -68,6 +69,19 @@ def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def attached_keys() -> list[str]:
+    keys = [
+        "docs/phase19/bridge_table.md",
+        "docs/phase19/specs.md",
+        "runs_p19/p0/bridge_table.json",
+        "runs_p19/p0/specs.json",
+        *P19_EVIDENCE,
+        *P18_EVIDENCE,
+        *P18_SCRIPTS,
+    ]
+    return list(dict.fromkeys(keys))
+
+
 def _resolve(key: str) -> Path:
     p = Path(key)
     if p.is_absolute():
@@ -92,15 +106,7 @@ def main(argv: list[str] | None = None) -> int:
             "(and record an amendment reason) if re-freezing is intentional")
     plan_stat = PLAN.stat()
     p18_rec = Path("/mnt/E/pixel2sim/runs_p18/p5/phase19_recommendations.json")
-    attached_keys = [
-        "docs/phase19/bridge_table.md",
-        "docs/phase19/specs.md",
-        "runs_p19/p0/bridge_table.json",
-        "runs_p19/p0/specs.json",
-        *P19_EVIDENCE,
-        *P18_EVIDENCE,
-        *P18_SCRIPTS,
-    ]
+    attached_keys_list = attached_keys()
     payload = {
         "stage": "phase19_p0_freeze",
         "frozen_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -121,7 +127,8 @@ def main(argv: list[str] | None = None) -> int:
         "gt_composites_file_sha256": sha(Path(
             "/mnt/E/pixel2sim/runs_p19/p0/gt_composites_frozen.json")),
         "files": {key: sha(_resolve(key)) for key in FROZEN_FILES},
-        "attached_files": {key: sha(_resolve(key)) for key in attached_keys},
+        "attached_files": {key: sha(_resolve(key))
+                           for key in attached_keys_list},
         "frozen_categories": dict(CATEGORIES),
         "evidence_provenance": {
             "p18_scripts": {key: sha(_resolve(key)) for key in P18_SCRIPTS},

@@ -395,7 +395,15 @@ class RealBackend:
 
         mask_dir = evidence_dir / "mask"
         depth_dir = evidence_dir / "depth"
-        mask_missing = not any(mask_dir.glob("*.npy"))
+        try:
+            from p2s.perception.prompt_regen import prompt_regen_enabled
+            p19_prompt_regen = prompt_regen_enabled()
+        except Exception:
+            p19_prompt_regen = False
+        regen_dir = evidence_dir / "mask_regen"
+        mask_missing = (not any(mask_dir.glob("*.npy"))
+                        and not (p19_prompt_regen
+                                 and any(regen_dir.glob("*.npy"))))
         need_segment = segment or (mask_missing and bool(prompt))
         need_depth = not any(depth_dir.glob("*.npy"))
         if need_segment:
@@ -405,7 +413,19 @@ class RealBackend:
         if need_depth:
             self._depth(object_dir, evidence_dir, cameras)
 
-        masks = {p.stem: np.load(p).astype(bool) for p in sorted(mask_dir.glob("*.npy"))}
+        masks = None
+        mask_source = None
+        if p19_prompt_regen and not need_segment:
+            try:
+                from p2s.perception.prompt_regen import resolve_masks
+                resolved = resolve_masks(object_dir)
+                masks = resolved["masks"]
+                mask_source = resolved["mask_source"]
+            except Exception:
+                masks = None
+        if masks is None:
+            masks = {p.stem: np.load(p).astype(bool)
+                     for p in sorted(mask_dir.glob("*.npy"))}
         depths = {p.stem: np.load(p).astype(np.float32)
                   for p in sorted(depth_dir.glob("*.npy"))}
         if not masks or not depths:
@@ -547,6 +567,8 @@ class RealBackend:
                                   f"untrusted={carved.get('untrusted')}"],
                            confidence=confidence,
                            extra={"carving": carved})
+        if mask_source is not None:
+            facts["mask_source"] = mask_source
         write_facts(object_dir / "facts.json", facts)
         if measure_mode:
             # Phase 16 P4: dispatch the declared measure mode.
