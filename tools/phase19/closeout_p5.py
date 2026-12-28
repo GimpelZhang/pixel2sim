@@ -46,7 +46,29 @@ PRIOR_TWELVE = [
     ("P17_P2a", "局部位姿精修（±0.2 m/±20°）"),
     ("P17_P2b", "重对应/重定位（8 重绑定）"),
     ("P17_P3b", "几何丰富度创作（Blender 原生）"),
-    ("P18_P1_P2_P3", "几何重建+补全+程序归纳（观测约束）"),
+    ("P18_P1_P2_P3", "几何重建+补全+程序归纳（观测约束，合成口径 1 条）"),
+]
+# full P15-P18 mechanism arms (15) as counted by design final review
+PRIOR_FULL_15 = [
+    ("P15_P1", "观测统计指纹（分配消歧）"),
+    ("P15_P2", "中心精度回收（重查/支撑/双开）"),
+    ("P15_P3", "覆盖/邻接护栏重试"),
+    ("P16_P1", "相机校正联合拟合（±2°/3cm）"),
+    ("P16_P2", "拟合链补全（重拟合/加宽/hinge）"),
+    ("P16_P3", "问题发现（shape discovery/escapes/camera check）"),
+    ("P16_P4", "测量模式（horizontal top/repeated kind）"),
+    ("P17_P1", "身份绑定重建"),
+    ("P17_P2a", "局部位姿精修（±0.2 m/±20°）"),
+    ("P17_P2b", "重对应/重定位（8 重绑定）"),
+    ("P17_P3b", "几何丰富度创作（Blender 原生）"),
+    ("P18_P1", "逐实例几何重建（TSDF）"),
+    ("P18_P2a", "事实取自几何"),
+    ("P18_P2b", "交付链条件修（移位修）"),
+    ("P18_P3", "程序归纳（观测约束）"),
+]
+P19_REJECTED = [
+    ("P19_P1", "提示再生 + 重分割（机制未达+护栏回退）"),
+    ("P19_P2", "证据自适应链（off=base；机制未达+护栏回退）"),
 ]
 
 
@@ -98,6 +120,16 @@ def main(argv: list[str] | None = None) -> int:
         "prior_mechanisms_not_reopened": True,
         "prior_mechanisms_twelve": [
             {"id": i, "mechanism": m} for i, m in PRIOR_TWELVE],
+        "prior_mechanisms_p15_p18_full_15": [
+            {"id": i, "mechanism": m} for i, m in PRIOR_FULL_15],
+        "p19_rejected_mechanisms": [
+            {"id": i, "mechanism": m} for i, m in P19_REJECTED],
+        "all_rejected_mechanisms_17": [
+            {"id": i, "mechanism": m, "phase": "P15-P18"}
+            for i, m in PRIOR_FULL_15] + [
+            {"id": i, "mechanism": m, "phase": "P19"}
+            for i, m in P19_REJECTED],
+        "all_rejected_mechanisms_count": 17,
         "p13_verdict_not_rejudged": True,
         "p13_verdict_readonly_note": (
             "P13 method_gap_dominant and 0.3778 remain read-only; Phase 19 "
@@ -113,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     negatives = [
         {"id": f"prior_{i}", "finding": f"{m}（P15–P18 终局证伪链）",
          "link": "runs_p18/p5/negative_results_index.json"}
-        for i, m in PRIOR_TWELVE
+        for i, m in PRIOR_FULL_15
     ]
     negatives += [
         {"id": "cleaning_baselines_sealed",

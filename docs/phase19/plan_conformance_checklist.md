@@ -54,7 +54,7 @@
 - [x] archive_checklist 34/34（D1 最终后；合并项）。
 - [x] 收官 v9（`docs/phase19/closeout_assessment_v9.md`）、验收报告、Phase 20 handoff。
 - [x] Phase 20 双建议：archive 触发（`runs_p19/p5/phase20_recommendations.json`）。
-- [ ] 用户批准合并、merge main、推送、closeout_summary merged 回填（待完成）。
+- [x] 用户批准合并、merge main（merge commit `6b5d10f`）、推送 origin（main + phase19）、closeout_summary merged 回填。
 - [x] 计划偏差与外溢记录（§5）。
 
 ## 5. 偏差与外溢记录
@@ -88,6 +88,7 @@
 - P2：F2 机制未达+已实现未采纳（误判率双向失败，护栏 3 项拒；Obj −9）。
 - P3：条件未触发如实记（triggered=false）。
 - P4：采纳 ∅，交付臂=base；delivery_arm_changed=false；真实域 v11 不回归 passed。
-- P5：final_gate F1/F2/F3 false 如实、F4 归档级；archive_checklist 34/34；budget receipts 11；
+- P5：final_gate F1/F2/F3 false 如实、F4 归档级 PASS；archive_checklist 34/34；budget receipts 11；
   clean 六查 passed；arm symlink guard passed；negative index 20 条 linked；收官 v9；
-  Phase 20 archive 触发；D1 最终见 `docs/phase19/p0_d1.md`。
+  Phase 20 archive 触发；D1 最终见 `docs/phase19/p0_d1.md`；合并 merge commit `6b5d10f`
+  （2026-12-28），17 机制全拒（P15–P19）。

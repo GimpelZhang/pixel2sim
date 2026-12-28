@@ -15,7 +15,7 @@
 | 机制层 F3（P3 条件残余补全） | **条件未触发**（P1/P2 均未采纳；触发式不改）→ 未运行，如实记 `triggered=false` |
 | 档线层 | Obj 0.3444（31/90）<0.42；DINO 0.661369 ≥0.65 → **未达论文基线档** |
 | 交付臂 | 采纳集 ∅ → 离线基臂 `runs_p17/p0/off_arm_repaired`（真实域 v11 沿用免重跑） |
-| F4 归档 | archive_checklist 34/34、D1 最终 compare ok、真实域不回归、收官 v9、Phase 20 建议 archive → 待用户批准合并 |
+| F4 归档 | archive_checklist 34/34、D1 最终 compare ok、真实域不回归、收官 v9、Phase 20 建议 archive → **PASS**（`final_gate` F4=true；merge `6b5d10f`，已推送 origin） |
 
 ## 1. P0（五诊断+清洗扩基线+探针+冻结）
 
@@ -104,4 +104,9 @@
   三列终表、四臂预算终表、增量两态、两层判定、证伪链更新、P13 只读并列记录）。
 - Phase 20 双建议：continue/intermediate 未触发；**archive 触发**（净增 0，采纳 ∅）。
 - D1 最终：见 `docs/phase19/p0_d1.md` 与 `regression_p19/final/comparison.json`。
-- 用户批准合并后：`phase19` → `main` merge；推送 origin；回填 closeout_summary。
+- 合并完成（2026-12-28）：`phase19` → `main` `--no-ff` merge commit **`6b5d10f`**
+  （author GimpelZhang）；`final_gate.json` F1/F2/F3=false 如实、F4=true、archive 34/34；
+  `closeout_summary.json` merged=true、merge_commit `6b5d10f`、d1_compare_ok=true；
+  origin 推送 main + phase19。
+- 机制计数：P15–P19 **17 机制全拒**（P15 3 + P16 4 + P17 4 + P18 4 + P19 2；
+  合成口径 12 列 + P19 P1/P2），名单见 `runs_p19/p5/mechanism_summary.json::all_rejected_mechanisms_17`。

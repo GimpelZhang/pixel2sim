@@ -1,7 +1,12 @@
 # Phase 19 → Phase 20 交接
 
-- 阶段：Phase 19（分支 `phase19`，自 `main@7c7fc8b` 拉出；计划 v2 sha256 `b7fc7c36…`）；
+- 阶段：Phase 19（分支 `phase19`，自 `main@7c7fc8b` 拉出；已 `--no-ff` 合并入 `main`
+  merge commit **`6b5d10f`**（2026-12-28）；计划 v2 sha256 `b7fc7c36…`）；
   收官 2026-12-28。
+- 终审结论：P15–P19 **17 机制全拒**（P15 3 + P16 4 + P17 4 + P18 4 + P19 2）；
+  `final_gate` F1/F2/F3=false 如实、F4=true、archive_checklist 34/34；D1 最终
+  854 passed/30 skipped/0 failed ×2 compare ok；归因合成文档
+  `~/robot/pixel2sim_gap_attribution_synthesis.md` 已更新至 P19 终章。
 - 运行根：`/mnt/E/pixel2sim/runs_p19/{p0,p1,p2,p3,p4,p5}`；回归
   `/mnt/E/pixel2sim/regression_p19/{baseline,final}`。
 - 结果：F1/F2 机制未达 + 已实现未采纳（护栏回退），F3 条件未触发如实记，F4 归档级；
