@@ -1,0 +1,192 @@
+{
+  "ok": true,
+  "files": {
+    "configs/gate_p19.yaml": {
+      "ok": true,
+      "hash": "a383a48208dacf9d09717f591dc864074a7c239397355daeb239316be877e477",
+      "status": "amended",
+      "reason": "P0 amendment A1/A2/A3/A5 (design ruling 2026-12-27/28): recall gate v2 (GT visible surface coverage, per-object recall_new>=recall_old; nonempty view ratio disclosure-only), prompt rule v2 (phrase-first <=8 words, visible attribute + stable anchor, no long compound clauses), cleaning baselines sealed as probe; F3 positive gate parity removed (not in plan); A5 occlusion-aware reprojection precision (visible |z-depth|<=0.03m, ordered pairs denom>=32) + eligible GT denominator (visible views>=2 & V>=0.2). No threshold loosening."
+    },
+    "docs/phase19/protocol.md": {
+      "ok": true,
+      "hash": "2107658175849ff7592afec07d7c189ecf35a88db21f47454e42670a842f90e3",
+      "status": "amended",
+      "reason": "P0 amendment A1-A6: recall gate v2, prompt rule v2, cleaning probe sealed, residual-source three-column statement (mask 39 / chain 14 / structural 31), A5 consistency instrument correction, A6 raw_orig guard anchor correction + stratified/sanity/fidelity disclosures. No threshold loosening."
+    },
+    "tools/phase19/final_gate.py": {
+      "ok": true,
+      "hash": "a8f2b48a5e166b361c4ee219c984302f806f5c441048aecb31cc6c61469cc777",
+      "status": "amended",
+      "reason": "P0 amendment: F3 gate aligned to plan (parity not required); supported combined checklist checks (d1+freeze, phase20+merge). No threshold loosening."
+    },
+    "tools/phase19/collect_gate_inputs.py": {
+      "ok": true,
+      "hash": "40471c14bef182b48575618774657f2d2f5f025543248189cb2f5c187a87522f",
+      "status": "unchanged"
+    },
+    "tools/phase19/verify_freeze.py": {
+      "ok": true,
+      "hash": "77bed0b686a33f0b50d5f2d2e2173217b2f348e62d4479ce55fc692e6c0b3acd",
+      "status": "unchanged"
+    },
+    "tools/phase19/clean_render_audit.py": {
+      "ok": true,
+      "hash": "f30779be1d1ef86401ad5c21540a918c83b5f7f68e4c5594d341108ccf7e5059",
+      "status": "unchanged"
+    },
+    "tests/unit/metrics/test_phase19_gate.py": {
+      "ok": true,
+      "hash": "ddfd34746101d14053ee1b5f486f39617e5d9ba5931d53c7e1da48f228b56ac7",
+      "status": "amended",
+      "reason": "P0 amendment: unit tests updated for recall gate v2, prompt rule v2, cleaning sealed."
+    },
+    "tools/phase19/p0_freeze.py": {
+      "ok": true,
+      "hash": "db7af9c1042a705531acd7523d47984fc31a9f4afa05842744fc8621817e95ac",
+      "status": "amended",
+      "reason": "P0 amendment: attached evidence list includes no_plan_link_rows.json and exposed attached_keys()."
+    },
+    "/mnt/E/pixel2sim/runs_p19/p0/instrument_hash.json": {
+      "ok": true,
+      "hash": "cfaa2d44ebd9de2db995afc227644bac9997ef78c7cc7c47b746b342d927a24d",
+      "status": "unchanged"
+    }
+  },
+  "attached_files": {
+    "docs/phase19/bridge_table.md": {
+      "ok": true,
+      "hash": "52ee8c8c87e111f7e56bf06fab612df289297c2ba530b0ca7a740e61886a8934",
+      "status": "amended",
+      "reason": "P0 amendment: residual-source section 2b (mask 39/chain 14/structural 31; cleaning sealed; recall/prompt rule v2)."
+    },
+    "docs/phase19/specs.md": {
+      "ok": true,
+      "hash": "bc29a2e0dc42824f79cfdc738386a8583174e659fcb7a7178d944570bb1eaad6",
+      "status": "unchanged"
+    },
+    "runs_p19/p0/bridge_table.json": {
+      "ok": true,
+      "hash": "c910f37cfec5b80f4a4149423d01e76db97011b207dc316bf2abde1c462a63bc",
+      "status": "amended",
+      "reason": "P0 amendment A1-A4: residual-source fields + prompt rule v2 + recall gate v2 + sealed cleaning."
+    },
+    "runs_p19/p0/specs.json": {
+      "ok": true,
+      "hash": "f3fa6ac02d0d59112981bbdbec68120cb0acd62d94817408f501c75a9b454663",
+      "status": "amended",
+      "reason": "P0 amendment A1-A6: machine-readable recall gate v2, prompt rule v2, cleaning sealed, residual-source fields, no_plan_link appendix, A5 occlusion-aware consistency + eligible denominator, A6 P1 disclosure parameters."
+    },
+    "runs_p19/p0/clean_chain.json": {
+      "ok": true,
+      "hash": "d98bed52035b599d46eef914a8492ba0e03aacc993889ce1cb716d76a1a2bc8c",
+      "status": "unchanged"
+    },
+    "runs_p19/p0/arm2_decomposition.json": {
+      "ok": true,
+      "hash": "cad8413e7898aaadd34aae86e8637382d230fadbb1b13e155d3912f2dd695e1a",
+      "status": "unchanged"
+    },
+    "runs_p19/p0/bleed_pairs.json": {
+      "ok": true,
+      "hash": "3763c67fa26e383f384ecd6e80ea1405dd10d6c11f3a7c813fbabd3db3bd9d6e",
+      "status": "unchanged"
+    },
+    "runs_p19/p0/prompt_audit.json": {
+      "ok": true,
+      "hash": "99bd269605b4c3b778c4257f4bef876d68f21dfa13c94652d29b56f6a22b3497",
+      "status": "unchanged"
+    },
+    "runs_p19/p0/prompt_sensitivity.json": {
+      "ok": true,
+      "hash": "a2541806e90a1ebab614ceb0359ab025809d75255e1ed11409086ca1649edfaf",
+      "status": "amended",
+      "reason": "P0 amendment A2: prompt_design_notes updated (in-sample schema validation, not P1 prompt set; prompt rule v2)."
+    },
+    "runs_p19/p0/cleaning_baselines.json": {
+      "ok": true,
+      "hash": "eb4e75ba6f3bb53a55b6a602a22ffecb28bde0d0755c1b43eac0410ff51a65d9",
+      "status": "unchanged"
+    },
+    "runs_p19/p0/zero_visible_point_objects.json": {
+      "ok": true,
+      "hash": "09eab79c60e2e9a632565a9d9a7365e5ce8948156f1f504981d2a4203cf0d3c0",
+      "status": "amended",
+      "reason": "P0 amendment (design ruling 2026-12-27)"
+    },
+    "runs_p19/p0/baseline.json": {
+      "ok": true,
+      "hash": "d47a365f1eb8bf5173e70004ffb9b06d75e8b61378daae991912e7ae1160b225",
+      "status": "amended",
+      "reason": "P0 amendment (design ruling 2026-12-27)"
+    },
+    "runs_p19/p0/off_arm_reproduction.json": {
+      "ok": true,
+      "hash": "86ace71ddaa894fd17b47beea2e11e237be732818d59717d42e3278bdd618065",
+      "status": "unchanged"
+    },
+    "runs_p19/p0/cp0_decision.json": {
+      "ok": true,
+      "hash": "0ae5490a5925c5c335bbd31b735db9b32453a885763c3913763a0277cd101ba2",
+      "status": "amended",
+      "reason": "P0 amendment (design ruling 2026-12-27)"
+    },
+    "runs_p19/p0/p0_baseline.json": {
+      "ok": true,
+      "hash": "78f5ae77505bb906f0976cb1ab5f97ecc59045c82cc3e89a73e88b8f0f3918c7",
+      "status": "amended",
+      "reason": "P0 amendment (design ruling 2026-12-27)"
+    },
+    "runs_p18/p0/gap_budget.json": {
+      "ok": true,
+      "hash": "5edca55e7e6c668bb21139f12eadebbdffefede69050ea4d72c747045c952327",
+      "status": "unchanged"
+    },
+    "runs_p18/p0/mask_clean_probe.json": {
+      "ok": true,
+      "hash": "5117392e206d8483885d13e37f85a886dce8c7c9de5a39b4d4cea82380636570",
+      "status": "unchanged"
+    },
+    "runs_p18/p0/arm2_identity_check.json": {
+      "ok": true,
+      "hash": "7e0b8e0d26c5ab9d3906d2c5b0d4b155c4e8d1de8a8c1e80d5225835c1715c0d",
+      "status": "unchanged"
+    },
+    "runs_p18/p0/attribution_disambiguation.json": {
+      "ok": true,
+      "hash": "05d748afe33c850be40acd53e05468365114bd46c7fb9a1cc383f290924cc527",
+      "status": "unchanged"
+    },
+    "runs_p18/p0/extent_attribution.json": {
+      "ok": true,
+      "hash": "ec6af8c790ee2326ced8cbe96d595997ced0d39cf6cae59de549c221774fd1d2",
+      "status": "unchanged"
+    },
+    "runs_p18/p0/oracle_arm_audit.json": {
+      "ok": true,
+      "hash": "c1e3bde3805b8a79986fe018e708f86da2557afbfe82fee085ee61e2a593fac4",
+      "status": "unchanged"
+    },
+    "tools/phase18/gap_budget.py": {
+      "ok": true,
+      "hash": "de34f5bb9d6ad887604799d7df96fe2533ee9ee9aa909759103879bba91dcf1c",
+      "status": "unchanged"
+    },
+    "tools/phase18/mask_clean_probe.py": {
+      "ok": true,
+      "hash": "30b4f676d3fc6c1f9b1a795ad1515f4f116d210b88c4cda0b734a287ac078270",
+      "status": "unchanged"
+    },
+    "tools/phase18/arm2_identity_check.py": {
+      "ok": true,
+      "hash": "77deae84e96dee310cd9e9feca34ff3e272db2199289afb41f873a558eef47f7",
+      "status": "unchanged"
+    },
+    "runs_p19/p0/no_plan_link_rows.json": {
+      "ok": true,
+      "hash": "3ddfc2a0336057cdbd200e9dbf99b01c21b16939ce1d68879fc5a42004c75d8e",
+      "status": "unchanged"
+    }
+  },
+  "n_files": 9,
+  "n_amended": 5
+}
